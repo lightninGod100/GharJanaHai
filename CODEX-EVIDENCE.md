@@ -1,0 +1,44 @@
+# GharJanaHai Codex evidence log
+
+Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Check the participant kit for the required submission format. [Official event page](https://www.geeksforgeeks.org/build-with-codex)
+
+## 2026-12-07 · Pune MVP requirements review
+
+**Prompt excerpt from the project chat**
+
+> Explicitly note whether nearby `markets`, `clubs/pubs`, `cafés`, `gyms`, and `metro` are **display-only** in v1 or also **filter toggles** so there's zero ambiguity during implementation.
+
+In the same message, the participant requested manual fallback for AI imports, a usable listing view during map tile failures, and limits on contact requests. Codex edited [requirement.md](requirement.md) and selected display-only amenities for v1.
+
+| Requirement | Verified document change |
+|---|---|
+| F-004-FR2 | Extraction failure or a daily AI cap preserves the draft and opens manual entry. |
+| NFR-005 | Visitors can browse cards and apply filters when basemap tiles fail. |
+| F-005-FR2 | Each seeker can have one active request per listing. Tenants may decline. Only acceptance reveals the handle. |
+| F-002-FR4 | Nearby amenities are display-only in v1. |
+
+**Verification performed.** Codex read back all four requirements from the saved file. Reproduce from the project directory with the command below. This milestone verifies the written scope. Runtime verification belongs with each implemented feature.
+
+```powershell
+rg -n 'NFR-005|F-002-FR4|F-004-FR2|F-005-FR2' requirement.md
+```
+
+For each build milestone, append a dated prompt excerpt, the change Codex made, a commit or diff when available, and the observed test result or demo capture.
+
+## 2026-12-07 · Pune MVP implementation spec
+
+The participant replied “do it” to the proposed requirements approval and MVP implementation spec. Codex marked the requirements approved and drafted [the implementation spec](implementation-spec.md), including the schema, screens, access rules, eight ordered slices and acceptance checks.
+
+Codex extracted the 22 functional requirement IDs and five project-wide NFR IDs from the approved requirements and checked for each in both the build slices and the verification matrix. All 27 matched. This verifies document traceability; the build and runtime checks are planned.
+
+## 2026-12-07 · Pre-build design clarifications
+
+Following the participant's five pre-build questions, Codex revised the spec for scheduled Storage API cleanup, waitlist throttling and deduplication, a stable discovery contract, owner-only source images and the local container preflight. A Windows check found no Docker/Podman CLI on PATH, running container desktop process or Docker/Podman named pipe. Local Supabase startup remains unverified.
+
+## 2026-12-07 · Independent Codex design review
+
+Participant instruction: “okay do codex review”. Two read-only Codex reviewers examined the approved requirements and implementation spec. One reviewed contracts, permissions, retention and verification; the other traced user journeys and data handling. Codex evaluated their reports and edited the spec. All review work used Codex.
+
+Both reviewers traced a PG marker with no vacancy to a detail/save contract that required a listing ID. The revised design gives places and vacancies distinct references and tests saving a place through a vacancy appearing and expiring. Other accepted changes clarify tenant and seeker permissions, linkless sharing consent, screenshot access expiry versus physical deletion, extraction retry and edit recovery, curator reconfirmation, and pilot measurement. Existing MVP scope and eight slices were retained.
+
+Verification performed: Codex checked all 27 approved requirement IDs against both the revised build slices and verification matrix. All matched. Stage status is Reviewed, pending participant approval. Runtime behavior and provider costs still require implementation and measurement.
