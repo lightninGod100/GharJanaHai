@@ -1,0 +1,141 @@
+import type { Charge, RentBasis } from '../domain/costs'
+import { supabase } from '../supabase'
+
+export const PUNE_EXTENT: Extent = [73.7, 18.4, 74.05, 18.7]
+export type Extent = [number, number, number, number]
+export type Category = 'room' | 'flat' | 'pg'
+type Kind = 'vacancy' | 'place'
+type Precision = 'exact_society' | 'approx_area'
+export type CatalogRef = { kind: Kind; id: string }
+
+export type Pin = CatalogRef & {
+  title: string
+  category: Category
+  point: [number, number]
+  precision: Precision
+  rent_inr: number | null
+  rent_basis: RentBasis | null
+}
+
+export type Card = Pin & {
+  locality: string
+  is_demo: boolean
+  is_broker: boolean | null
+  contact_kind: 'tenant_request' | 'source_url' | 'poster_permission' | null
+  bhk: number | null
+  pg_sharing: number | null
+  gender: 'male' | 'female' | 'any' | null
+  furnishing: 'unfurnished' | 'semi_furnished' | 'furnished' | null
+  available_on: string | null
+  diet: 'veg_only' | 'veg_preferred' | 'no_restriction' | null
+  no_smoking: boolean | null
+  no_alcohol: boolean | null
+  attached_washroom: boolean | null
+  vibe: 'peaceful' | 'balanced' | 'social' | null
+  posted_at: string | null
+  bumped_at: string | null
+  last_confirmed_at: string | null
+}
+
+type Detail = Card & { charges: Charge[]; source_url: string | null; source_access: string | null }
+type Cursor = { sort_at: string; key: string; scope: object }
+type CatalogPage = { cards: Card[]; pins: Pin[]; pins_truncated: boolean; next_cursor: Cursor | null }
+
+export type Filters = Partial<{
+  min_rent: number
+  max_rent: number
+  bhk: number
+  pg_sharing: number
+  gender: NonNullable<Card['gender']>
+  furnishing: NonNullable<Card['furnishing']>
+  move_in_by: string
+  show_brokers: boolean
+  veg_only: boolean
+  no_smoking: boolean
+  no_alcohol: boolean
+  attached_washroom: boolean
+  vibe: NonNullable<Card['vibe']>
+}>
+
+const catalogCategories = new Set(['room', 'flat', 'pg'])
+const rentBases = new Set(['bed', 'room', 'flat'])
+const chargeTypes = new Set(['rent', 'maintenance', 'deposit', 'setup', 'brokerage'])
+const chargeStates = new Set(['amount', 'included', 'zero', 'unknown'])
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+function isPin(value: unknown): value is Pin {
+  return isRecord(value) && (value.kind === 'place' || value.kind === 'vacancy') &&
+    typeof value.id === 'string' && typeof value.title === 'string' &&
+    typeof value.category === 'string' && catalogCategories.has(value.category) &&
+    (value.precision === 'exact_society' || value.precision === 'approx_area') &&
+    (value.rent_inr === null || Number.isInteger(value.rent_inr)) &&
+    (value.rent_basis === null || (typeof value.rent_basis === 'string' && rentBases.has(value.rent_basis))) &&
+    Array.isArray(value.point) && value.point.length === 2 && value.point.every(Number.isFinite)
+}
+
+function isCard(value: unknown): value is Card {
+  return isRecord(value) && isPin(value) && 'locality' in value && typeof value.locality === 'string' &&
+    'is_demo' in value && typeof value.is_demo === 'boolean' && 'is_broker' in value &&
+    (value.is_broker === null || typeof value.is_broker === 'boolean')
+}
+
+function isCursor(value: unknown): value is Cursor {
+  return isRecord(value) && typeof value.sort_at === 'string' && typeof value.key === 'string' && isRecord(value.scope)
+}
+
+function isCharge(value: unknown): value is Charge {
+  return isRecord(value) && typeof value.type === 'string' && chargeTypes.has(value.type) &&
+    typeof value.state === 'string' && chargeStates.has(value.state) && (value.amount_inr === null || Number.isInteger(value.amount_inr)) &&
+    (value.due === null || value.due === 'signing' || value.due === 'monthly' || value.due === 'later') &&
+    (value.multiplier_months === null || Number.isFinite(value.multiplier_months)) &&
+    (value.multiplier_basis === null || (typeof value.multiplier_basis === 'string' && rentBases.has(value.multiplier_basis))) &&
+    (value.first_payment_at_signing === null || typeof value.first_payment_at_signing === 'boolean')
+}
+
+async function request(name: 'discover' | 'listing_detail', payload: object, signal: AbortSignal): Promise<unknown> {
+  if (!supabase) throw new Error('Set the hosted Supabase URL and publishable key to load the catalog.')
+  const { data, error } = await supabase.rpc(name, payload).abortSignal(signal)
+  if (error) throw new Error('The Pune catalog could not be loaded. Try again.')
+  return data
+}
+
+export async function fetchCatalog(
+  extent: Extent, category: Category | null, filters: Filters, cursor: Cursor | null, signal: AbortSignal,
+): Promise<CatalogPage> {
+  const response = await request('discover', { p_query: { extent, category, filters, cursor } }, signal)
+  if (!isRecord(response) || !Array.isArray(response.cards) || !response.cards.every(isCard) ||
+    !Array.isArray(response.pins) || !response.pins.every(isPin) || typeof response.pins_truncated !== 'boolean' ||
+    (response.next_cursor !== null && !isCursor(response.next_cursor))) throw new Error('Unexpected catalog response.')
+  return {
+    cards: response.cards, pins: response.pins,
+    pins_truncated: response.pins_truncated, next_cursor: response.next_cursor,
+  }
+}
+
+export async function fetchDetail(ref: CatalogRef, signal: AbortSignal): Promise<Detail | null> {
+  const response = await request('listing_detail', { p_ref: ref }, signal)
+  if (response === null) return null
+  if (!isRecord(response) || !Array.isArray(response.charges) || !response.charges.every(isCharge) ||
+    (response.source_url !== null && (typeof response.source_url !== 'string' || !response.source_url.startsWith('https://'))) ||
+    (response.source_access !== null && typeof response.source_access !== 'string') || !isCard(response)) {
+    throw new Error('Unexpected listing response.')
+  }
+  return response as Detail
+}
+
+export const catalogKey = (ref: CatalogRef) => `${ref.kind}:${ref.id}`
+export const catalogPath = (ref: CatalogRef) => `/${ref.kind === 'place' ? 'place' : 'listing'}/${ref.id}`
+export const precisionLabel = (pin: Pin) => pin.precision === 'exact_society' ? 'Exact Society' : 'Approx. Area'
+export const categories: Record<Category, string> = { room: 'Room', flat: 'Full flat', pg: 'PG' }
+
+const money = new Intl.NumberFormat('en-IN')
+export const formatMoney = (value: number) => `₹${money.format(value)}`
+export const formatRentBasis = (basis: RentBasis | null) => basis === 'flat' ? 'whole flat' : basis
+export function rentText(pin: Pin) {
+  if (pin.rent_inr === null) return 'Rent not listed'
+  const basis = formatRentBasis(pin.rent_basis)
+  return `${formatMoney(pin.rent_inr)}${basis ? ` / ${basis}` : ''}`
+}

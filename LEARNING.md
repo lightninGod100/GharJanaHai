@@ -3,3 +3,5 @@
 - An imported WhatsApp screenshot can yield a dead public listing if its only contact is removed. Check the contact path before publication.
 - In Pune commute estimates, “bike” means a motorized two-wheeler. Verify the routing profile and distinguish baseline duration from peak traffic.
 - Compress screenshots before upload, then check small digits for readability. A blurred rent or phone number makes the smaller file unusable.
+- With MapLibre 6 and Vite, bundle the map worker explicitly and verify the production bundle with real tile requests. A successful basemap request alone cannot prove that listing pins render.
+- Use a block body when a React effect calls `window.scrollTo`. Recent Chromium can return a promise, which React would otherwise treat as an effect cleanup.

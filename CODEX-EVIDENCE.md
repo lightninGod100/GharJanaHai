@@ -52,3 +52,11 @@ The participant identified three schema blockers and specified changes to discov
 After the participant confirmed Supabase sign-in, a single Codex coder scaffolded the React/Vite app, Vitest and Playwright, Wrangler and the Supabase CLI configuration. Codex linked the healthy hosted development project in Mumbai without Docker. Supabase CLI 3.5 generated `supabase/config.jsonc`, which the spec now names.
 
 Observed checks: typecheck, lint and production build passed. Chromium passed both boot and direct-route reload tests. Wrangler served the home route and a direct SPA route with HTTP 200. The linked hosted Auth health endpoint returned HTTP 200; PostgREST returned its expected missing-table response on the empty catalog. Vitest ran with zero unit cases for the setup slice. Vite reported a 502 kB minified chunk above its default warning threshold.
+
+## 2026-12-08 · Slice 1 anonymous Pune discovery
+
+The participant said “do it” to the Slice 1 plan to write failing tests for anonymous map discovery, filters and move-in costs before implementing the feature. Codex ran four real hosted RPC tests, four Chromium journeys, the transaction-scoped pin-cap check and pure calculation cases before writing feature code. The checks reached the expected missing endpoints, controls, table and costs module.
+
+Codex applied two reviewed migrations and a labeled synthetic catalog to the verified hosted dev project. The production smoke caught a MapLibre worker 404. Explicitly bundling the worker restored rendering with the real basemap. The acceptance checks remained intact. A canvas shim typing correction and additional cost-completeness assertions were recorded during review.
+
+Observed results: typecheck, lint and production build passed, Vitest passed 4 hosted and 2 pure calculation tests, and Chromium passed all 6 tests. The hosted 2,000/2,001 pin boundary passed with zero leftover fixture rows. The production bundle loaded real OpenFreeMap tiles and rendered the selected pin. Scope is anonymous discovery with synthetic listings. The production build still warns about MapLibre and entry chunk sizes.

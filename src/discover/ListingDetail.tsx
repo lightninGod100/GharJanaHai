@@ -1,0 +1,78 @@
+import { useQuery } from '@tanstack/react-query'
+import { useEffect } from 'react'
+import { Link, useParams } from 'react-router-dom'
+import { calculateCosts, chargeAmount, type Charge, type ChargeType } from '../domain/costs'
+import { categories, fetchDetail, formatMoney, precisionLabel, rentText, type CatalogRef } from './catalog'
+
+const chargeLabels: Record<ChargeType, string> = {
+  rent: 'Rent', maintenance: 'Maintenance', deposit: 'Deposit', setup: 'One-time setup', brokerage: 'Brokerage',
+}
+const timingLabels: Record<NonNullable<Charge['due']>, string> = {
+  monthly: 'Monthly', signing: 'Due at signing', later: 'Due later',
+}
+const dates = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' })
+
+function displayCharge(charge: Charge, amount: number | null) {
+  if (charge.state === 'included') return 'Included'
+  if (amount === null) return charge.multiplier_months === null
+    ? 'Unknown' : `${charge.multiplier_months}× rent · basis unconfirmed`
+  return formatMoney(amount)
+}
+
+export function ListingDetail({ kind }: { kind: CatalogRef['kind'] }) {
+  const { id } = useParams()
+  useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [kind, id])
+  const valid = !!id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)
+  const detail = useQuery({
+    queryKey: ['public-listing', kind, id],
+    queryFn: ({ signal }) => fetchDetail({ kind, id: id! }, signal),
+    enabled: valid,
+    retry: false,
+  })
+  const listing = detail.data
+  const costs = listing && calculateCosts(listing.charges, listing.rent_basis)
+  return (
+    <main className="detail-shell">
+      <header className="app-banner"><Link to="/">GharJanaHai</Link><span>Pune</span></header>
+      <div className="detail-content">
+        <Link to="/" className="back-link">← Back to listings</Link>
+        {valid && detail.isPending ? <p role="status">Loading listing…</p> :
+          detail.isError ? <div role="alert"><p>Couldn’t load this listing.</p>
+            <button type="button" onClick={() => void detail.refetch()}>Try again</button></div> :
+          !listing || !costs ? <h1>Listing isn’t available</h1> :
+          <article className="detail-card">
+            <p className="detail-meta">{categories[listing.category]} · {listing.locality} · {precisionLabel(listing)}</p>
+            <h1>{listing.title}</h1>
+            {listing.is_demo && <p className="demo-notice">Demo listing · example data only</p>}
+            {listing.kind === 'place' ? <p>Availability unknown</p> : <>
+              <p className="detail-price">{rentText(listing)}</p>
+              <dl className="cost-totals">
+                <div><dt>Recurring monthly cost</dt><dd>{formatMoney(costs.monthly.amount)}{!costs.monthly.complete && <small>Known subtotal</small>}</dd></div>
+                <div><dt>Cash due at signing</dt><dd>{formatMoney(costs.signing.amount)}{!costs.signing.complete && <small>Known subtotal</small>}</dd></div>
+              </dl>
+              <dl className="charge-breakdown">
+                {(Object.entries(chargeLabels) as [ChargeType, string][]).flatMap(([type, label]) => {
+                  const matching = listing.charges.filter((charge) => charge.type === type)
+                  if (matching.length === 0) return [<div key={type}><dt>{label}</dt><dd>Unknown</dd></div>]
+                  return matching.map((charge, index) => (
+                    <div key={`${type}:${index}`}><dt>{label}<small>{charge.due ? timingLabels[charge.due] : 'Timing unknown'}</small></dt>
+                      <dd>{displayCharge(charge, chargeAmount(charge, listing.rent_inr, listing.rent_basis))}</dd></div>
+                  ))
+                })}
+              </dl>
+              <dl className="listing-dates">
+                {([
+                  ['Posted', listing.posted_at], ['Bumped', listing.bumped_at], ['Last confirmed', listing.last_confirmed_at],
+                ] as const).map(([label, timestamp]) => timestamp &&
+                  <div key={label}><dt>{label}</dt><dd><time dateTime={timestamp}>{dates.format(new Date(timestamp))}</time></dd></div>)}
+              </dl>
+              {listing.source_url && <p><a href={listing.source_url} rel="noopener noreferrer" target="_blank">View source</a>
+                {listing.source_access && <> · {listing.source_access}</>}</p>}
+            </>}
+          </article>}
+      </div>
+    </main>
+  )
+}
