@@ -18,7 +18,7 @@ Use npm with a lockfile, strict TypeScript, ESLint, Vitest, SQL migrations and P
 
 ## 2. Architecture and data flow
 
-`src/{discover,auth,hunt,commute,import,post,connect,curation,waitlist}` own their screens. Shared types and price arithmetic live in `src/domain`. Use Supabase-generated DB types and validate external JSON at runtime. Keep migrations ordered under `supabase/migrations`, provider adapters and credentials in server/operator code, and fixtures free of personal data. Deploy one static frontend and one Supabase project per environment. Failed data refreshes retain the last successful snapshot.
+`src/{discover,auth,hunt,commute,import,post,connect,curation,waitlist}` own their screens. Shared types and price arithmetic live in `src/domain`. Use Supabase-generated DB types and validate external JSON at runtime. Use fixed-width 14-digit UTC timestamp prefixes for new SQL migrations starting with Slice 3. Preserve the versions already recorded on Dev. Keep provider adapters and credentials in server/operator code, and fixtures free of personal data. Deploy one static frontend and one Supabase project per environment. Failed data refreshes retain the last successful snapshot.
 
 - Discovery reads a bounded public catalog projection. Cards render independently of the map. Both consume the same filters, extent and stable IDs. Use the Pune extent on startup or when WebGL fails. Debounce viewport changes, discard superseded responses, cluster client-side for pilot volume, and use keyset pagination for cards. Sort by last_confirmed_or_bumped DESC, id ASC; derive the timestamp from the latest confirmation/bump with posted/first-seen fallback. Use a globally unique typed catalog ID as tie-breaker. Bind cursor to the sort tuple and query parameters; reset on filter/extent changes, deduplicate updates by ID. Page 50 cards. Permit up to 1° width and 1° height. At broader zoom keep cards available for the last valid extent (initially Pune), label that extent and ask the user to zoom in. For valid extents fetch at most 2,001 matching pin rows; return at most 2,000 and a truncation flag. Prompt to zoom at the cap; label partial clusters on overflow. Card pages remain independently accessible with the same filters, and selecting an off-cap card highlights its point separately.
 - Private saves/imports write owner-only snapshots. Sharing copies an allowlisted structured preview into moderation. For a linkless lead the hunter may separately authorize sending a poster-supplied contact to the assigned curator solely to ask permission. Store it in a restricted review field, excluded from the public snapshot. Sharing it with the reviewer never grants publication permission. With no way to reach the poster, keep the lead private and explain why. Curators see only the approved structured fields of a hunter's submission. Direct tenant posts use a separate, explicit publish action.
@@ -125,7 +125,7 @@ Build only F-001 through F-007. No public solo-hunter profiles, compatibility sc
 
 - **Covers:** F-002-FR1, F-002-FR2, F-002-FR3, F-002-FR4, NFR-004
 - **Parallelizable:** No. Build in order; each slice extends the integrated app and migration history.
-- **Files:** `scripts/refresh-commutes.ts`, `scripts/import-pois.ts`, `src/commute/`, `supabase/migrations/003_geo.sql`, `tests/commute/`.
+- **Files:** `scripts/refresh-commutes.ts`, `scripts/import-pois.ts`, `src/commute/`, `supabase/migrations/<timestamp>_geo.sql`, `tests/commute/`.
 - **Logic and exit checks:** Seed office entrances and locality aliases, load Pune POIs, publish complete versioned matrices and load commute/POI enrichment separately by visible IDs; reuse Slice 1 cities/localities and the discovery contract. Test unreachable cells, custom pin and unsupported peak estimates.
 - **Tests to write:** Implement the unit, integration and smoke cases assigned to this slice in the matrix below.
 
@@ -133,7 +133,7 @@ Build only F-001 through F-007. No public solo-hunter profiles, compatibility sc
 
 - **Covers:** F-004-FR1, F-004-FR2, NFR-002, NFR-003
 - **Parallelizable:** No. Build in order; each slice extends the integrated app and migration history.
-- **Files:** `src/import/`, `supabase/functions/extract/index.ts`, `supabase/functions/attachment/index.ts`,  `supabase/migrations/004_import.sql`, `tests/import/`.
+- **Files:** `src/import/`, `supabase/functions/extract/index.ts`, `supabase/functions/attachment/index.ts`,  `supabase/migrations/<timestamp>_import.sql`, `tests/import/`.
 - **Logic and exit checks:** Implement private uploads, quotas, extraction and correction. Register the attachment cleanup manifest before upload. Test limits shared across roles, concurrent reservations, Kolkata midnight, single refund on definitive 4xx/5xx and consumption on ambiguous timeout. Assert store:false and inline images in the recorded fixture request. Exercise failure/manual recovery, board GPS denial, repeated submissions and extraction attempts after another user guesses a draft ID.
 - **Tests to write:** Implement the unit, integration and smoke cases assigned to this slice in the matrix below.
 
@@ -141,7 +141,7 @@ Build only F-001 through F-007. No public solo-hunter profiles, compatibility sc
 
 - **Covers:** F-005-FR1, F-005-FR2, NFR-001
 - **Parallelizable:** No. Build in order; each slice extends the integrated app and migration history.
-- **Files:** `src/post/`, `src/connect/`, `supabase/migrations/005_tenant.sql`, `tests/connect/`.
+- **Files:** `src/post/`, `src/connect/`, `supabase/migrations/<timestamp>_tenant.sql`, `tests/connect/`.
 - **Logic and exit checks:** Reuse import review. Deliver own-room publication, authenticated inbox and transactional contact decisions. Verify the public upload path with an authorized tenant photo, both generated variants and takedown behavior. Test owner-only decisions, seeker-only reveals, actor mismatch and concurrent duplicate taps.
 - **Tests to write:** Implement the unit, integration and smoke cases assigned to this slice in the matrix below.
 
@@ -149,7 +149,7 @@ Build only F-001 through F-007. No public solo-hunter profiles, compatibility sc
 
 - **Covers:** F-006-FR1, F-006-FR2, F-006-FR3, F-006-FR4, F-006-FR5, NFR-002
 - **Parallelizable:** No. Build in order; each slice extends the integrated app and migration history.
-- **Files:** `src/curation/`, `scripts/import-pgs.ts`, `supabase/migrations/006_supply.sql`, `supabase/functions/cleanup-imports/index.ts`, `tests/cleanup/`, `tests/curation/`.
+- **Files:** `src/curation/`, `scripts/import-pgs.ts`, `supabase/migrations/<timestamp>_supply.sql`, `supabase/functions/cleanup-imports/index.ts`, `tests/cleanup/`, `tests/curation/`.
 - **Logic and exit checks:** Seed real attributed PG places, moderate opt-in snapshots, verify contact paths, handle takedowns, expiry and attachment cleanup. Install and verify the scheduled cleanup trigger. Test unreserved writes, overwrite rejection, missed jobs while paused, catch-up after resume, logical expiry before physical removal and a late upload racing cleanup. Extend contact_paths with permission evidence and moderation history behind the existing public projection. Replay Slice 1 contract fixtures. Test curator denial of list/read/sign operations on hunter uploads before and after sharing; test authorized cleanup invocation, expiry boundary, repeat runs, partial failure/retry and survival of notes.
 - **Tests to write:** Implement the unit, integration and smoke cases assigned to this slice in the matrix below.
 
@@ -157,7 +157,7 @@ Build only F-001 through F-007. No public solo-hunter profiles, compatibility sc
 
 - **Covers:** F-007-FR1
 - **Parallelizable:** No. Build in order; each slice extends the integrated app and migration history.
-- **Files:** `src/waitlist/`, `functions/api/waitlist.ts`, `tests/waitlist/`, `supabase/migrations/007_waitlist.sql`, `tests/smoke/pune-hunt.spec.ts`, `CODEX-EVIDENCE.md`.
+- **Files:** `src/waitlist/`, `functions/api/waitlist.ts`, `tests/waitlist/`, `supabase/migrations/<timestamp>_waitlist.sql`, `tests/smoke/pune-hunt.spec.ts`, `CODEX-EVIDENCE.md`.
 - **Logic and exit checks:** Under local Wrangler test explicit local identity fallback, production-mode missing-header rejection and the shared-IP limit boundary. Test normalized contact deduplication under concurrent submissions, 429/window reset, client header handling and denied direct database writes. Ship the public waitlist then run the full EON IT Park scenario with desktop/mobile and two accounts. Record observed results and evidence after execution.
 - **Tests to write:** Implement the unit, integration and smoke cases assigned to this slice in the matrix below.
 
@@ -194,3 +194,9 @@ Build only F-001 through F-007. No public solo-hunter profiles, compatibility sc
 | NFR-005 | 1 | Runtime smoke | Block tile/style requests and simulate unavailable WebGL; initial cards, filters and detail remain usable. |
 
 **Release smoke.** Browse EON IT Park anonymously, select no smoking and attached washroom, inspect both baselines, save through login, import a permissioned WhatsApp lead, correct its charge basis and compare costs. Use a second account to prove record and image isolation. Attempt a share without a usable contact path and verify it remains off the public map. For the pilot, compare a permissioned screenshot and street-board photo against their compressed versions, check extracted rent and phone digits by hand, and record aggregate errors, billed tokens and cost per usable extraction. Use redacted evidence only. Record command output, observed outcome and a redacted screenshot or commit reference in CODEX-EVIDENCE.md.
+
+## Pre-launch verification
+
+- On a clean, disposable Supabase database, dry-run the full migration chain and verify dependency order. Existing migrations require `001` → `00101` → `002` → `00201` → `00202`. If the CLI orders them differently, resolve the bootstrap order and history before deploying. Apply from empty and verify that a second dry run reports no pending migrations. Record the result in `CODEX-EVIDENCE.md`.
+- In Slices 4 and 6, verify owner-only source attachment deletion, immediate denial of access after deletion, and physical removal through the scheduled Storage API cleanup. A lead marked Rejected remains in the tracker.
+- Configure the Google provider and allowlist the deployed `/auth/callback` URL. Verify an actual Google sign-in returns to the app and resumes the original save action.

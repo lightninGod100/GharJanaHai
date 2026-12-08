@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { calculateCosts, chargeAmount, type Charge, type ChargeType } from '../domain/costs'
-import { categories, fetchDetail, formatMoney, precisionLabel, rentText, type CatalogRef } from './catalog'
+import { categories, fetchDetail, formatCatalogDate, formatMoney, precisionLabel, rentText, type CatalogRef } from './catalog'
 import { SaveListing } from '../hunt/SaveListing'
 
 const chargeLabels: Record<ChargeType, string> = {
@@ -11,7 +11,6 @@ const chargeLabels: Record<ChargeType, string> = {
 const timingLabels: Record<NonNullable<Charge['due']>, string> = {
   monthly: 'Monthly', signing: 'Due at signing', later: 'Due later',
 }
-const dates = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' })
 
 function displayCharge(charge: Charge, amount: number | null) {
   if (charge.state === 'included') return 'Included'
@@ -68,7 +67,7 @@ export function ListingDetail({ kind }: { kind: CatalogRef['kind'] }) {
                 {([
                   ['Posted', listing.posted_at], ['Bumped', listing.bumped_at], ['Last confirmed', listing.last_confirmed_at],
                 ] as const).map(([label, timestamp]) => timestamp &&
-                  <div key={label}><dt>{label}</dt><dd><time dateTime={timestamp}>{dates.format(new Date(timestamp))}</time></dd></div>)}
+                  <div key={label}><dt>{label}</dt><dd><time dateTime={timestamp}>{formatCatalogDate(timestamp)}</time></dd></div>)}
               </dl>
               {listing.source_url && <p><a href={listing.source_url} rel="noopener noreferrer" target="_blank">View source</a>
                 {listing.source_access && <> · {listing.source_access}</>}</p>}

@@ -79,6 +79,17 @@ it('S2-03 protects both private leads against direct guest and second-account re
       const directWrite = await dev.request(`hunt_items?id=eq.${id}`, {
         token, method: 'PATCH', body: { notes: 'unauthorized synthetic edit' },
       })
+      const [privateRead, privateWrite] = await Promise.all([
+        dev.request(`hunt_items?id=eq.${id}&select=*`, { token, schema: 'private' }),
+        dev.request(`hunt_items?id=eq.${id}`, {
+          token, schema: 'private', method: 'PATCH', body: { notes: 'unauthorized synthetic edit' },
+        }),
+      ])
+      for (const response of [privateRead, privateWrite]) {
+        expect(response.status).toBe(406)
+        expect(response.data).toMatchObject({ code: 'PGRST106' })
+        expect(JSON.stringify(response.data)).not.toContain(lead.notes)
+      }
       const rpcRead = await dev.rpc('get_hunt', { p_id: id }, token)
       const rpcWrite = await dev.rpc('save_hunt', {
         p_item: { ...lead, id, notes: 'unauthorized synthetic edit' },

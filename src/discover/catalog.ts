@@ -19,6 +19,7 @@ export type Pin = CatalogRef & {
 
 export type Card = Pin & {
   locality: string
+  cost_complete: boolean
   is_demo: boolean
   is_broker: boolean | null
   contact_kind: 'tenant_request' | 'source_url' | 'poster_permission' | null
@@ -78,6 +79,7 @@ function isPin(value: unknown): value is Pin {
 
 function isCard(value: unknown): value is Card {
   return isRecord(value) && isPin(value) && 'locality' in value && typeof value.locality === 'string' &&
+    'cost_complete' in value && typeof value.cost_complete === 'boolean' &&
     'is_demo' in value && typeof value.is_demo === 'boolean' && 'is_broker' in value &&
     (value.is_broker === null || typeof value.is_broker === 'boolean')
 }
@@ -130,6 +132,9 @@ export const catalogKey = (ref: CatalogRef) => `${ref.kind}:${ref.id}`
 export const catalogPath = (ref: CatalogRef) => `/${ref.kind === 'place' ? 'place' : 'listing'}/${ref.id}`
 export const precisionLabel = (pin: Pin) => pin.precision === 'exact_society' ? 'Exact Society' : 'Approx. Area'
 export const categories: Record<Category, string> = { room: 'Room', flat: 'Full flat', pg: 'PG' }
+
+const dates = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' })
+export const formatCatalogDate = (timestamp: string) => dates.format(new Date(timestamp))
 
 const money = new Intl.NumberFormat('en-IN')
 export const formatMoney = (value: number) => `₹${money.format(value)}`

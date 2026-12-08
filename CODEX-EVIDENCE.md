@@ -78,3 +78,9 @@ The participant said “ok do it” to implementing the Slice 2 feature code aft
 The hosted run caught a permission issue with the managed Auth schema and an incomplete custom error payload. Corrective migrations preserved owner-only access and returned the expected status for unavailable leads. The browser tests caught map hit-testing and accessible label issues. One test was corrected to wait for a confirmed save before navigating or reloading, with the persistence assertions retained.
 
 Observed results: typecheck, lint and build passed. Vitest passed all 10 tests, including two-account isolation, expired-source snapshot retention and idempotent retries. Chromium passed all 11 tests, including five Slice 2 journeys. Both temporary users and their records were removed. Google OAuth provider configuration and callback allowlisting remain unverified. The production build still has chunk size warnings.
+
+## Discovery and hunt follow-up
+
+The Discovery Playwright regression failed first on the missing posted date. It then passed with freshness dates, an incomplete-cost badge and an empty-results filter reset. S2-03 verified that the hosted Data API returned PGRST106 for direct private-schema reads and writes as both a guest and a second user.
+
+Typecheck, lint, build, all 10 Vitest tests and all 12 Chromium tests passed. The build reported the existing chunk-size warning. Both synthetic users and their fixture rows were removed. The clean migration replay and real Google OAuth checks are tracked in the implementation spec.

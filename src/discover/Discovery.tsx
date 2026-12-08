@@ -3,7 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import {
   PUNE_EXTENT, type Category, type Extent, type Filters, type Pin,
-  catalogKey, catalogPath, categories, fetchCatalog, precisionLabel, rentText,
+  catalogKey, catalogPath, categories, fetchCatalog, formatCatalogDate, precisionLabel, rentText,
 } from './catalog'
 import { DiscoveryFilters } from './DiscoveryFilters'
 import './discovery.css'
@@ -78,6 +78,12 @@ export function Discovery() {
     })
   }
 
+  function clearFilters() {
+    setSelected(null)
+    setCategory(null)
+    setFilters({})
+  }
+
   return (
     <main className="discover-shell">
       <header className="app-banner">
@@ -85,7 +91,7 @@ export function Discovery() {
         <nav className="app-links" aria-label="Main"><span>Pune</span><Link to="/hunt">My Hunt</Link></nav>
       </header>
       <div className="discovery-intro"><h2>Find a place in Pune</h2></div>
-      <DiscoveryFilters category={category} filters={filters} onCategory={changeCategory}
+      <DiscoveryFilters category={category} filters={filters} onCategory={changeCategory} onClear={clearFilters}
         onChange={(value) => { setSelected(null); setFilters(value) }} />
       <div className="discovery-columns">
         <div className="map-panel">
@@ -107,7 +113,11 @@ export function Discovery() {
             : result.isError && !result.data ? <div className="result-message" role="alert">
               <p>Listings couldn’t load.</p><button type="button" onClick={() => void result.refetch()}>Try again</button>
             </div>
-            : cards.length === 0 ? <p className="result-message">No listings match this area and filters.</p> :
+            : cards.length === 0 ? <div className="result-message">
+              <p>No listings match this area and filters.</p>
+              {(category !== null || Object.keys(filters).length > 0) &&
+                <button type="button" onClick={clearFilters}>Clear filters</button>}
+            </div> :
               <ul className="listing-grid" aria-label="Pune listings">
                 {cards.map((card) => {
                   const key = catalogKey(card)
@@ -119,6 +129,13 @@ export function Discovery() {
                     }} to={catalogPath(card)} onFocus={() => setSelected(card)} onPointerEnter={() => setSelected(card)}>{card.title}</Link></h4>
                     <p>{card.locality} <span aria-hidden="true">·</span> {precisionLabel(card)}</p>
                     <p className="listing-price">{card.kind === 'place' ? 'Availability unknown' : rentText(card)}</p>
+                    {card.kind === 'vacancy' && <>
+                      {!card.cost_complete && <p><span className="cost-badge">Incomplete costs</span></p>}
+                      {([
+                        ['Posted', card.posted_at], ['Bumped', card.bumped_at], ['Last confirmed', card.last_confirmed_at],
+                      ] as const).map(([label, timestamp]) => timestamp &&
+                        <p key={label}>{label} <time dateTime={timestamp}>{formatCatalogDate(timestamp)}</time></p>)}
+                    </>}
                     {card.is_broker === true && <p>Broker listing</p>}
                     {card.kind === 'vacancy' && card.is_broker === null && <p>Brokerage status unknown</p>}
                   </li>

@@ -18,9 +18,10 @@ type Props = {
   filters: Filters
   onCategory: (category: Category | null) => void
   onChange: (filters: Filters) => void
+  onClear: () => void
 }
 
-export function DiscoveryFilters({ category, filters, onCategory, onChange }: Props) {
+export function DiscoveryFilters({ category, filters, onCategory, onChange, onClear }: Props) {
   function set<Key extends keyof Filters>(key: Key, value: Filters[Key]) {
     const next = { ...filters }
     if (value === undefined || value === false) delete next[key]
@@ -36,7 +37,7 @@ export function DiscoveryFilters({ category, filters, onCategory, onChange }: Pr
             <button key={label} type="button" aria-pressed={category === value} onClick={() => onCategory(value)}>{label}</button>
           ))}
         </div>
-        <button className="text-control" type="button" onClick={() => { onCategory(null); onChange({}) }}>Clear filters</button>
+        <button className="text-control" type="button" onClick={onClear}>Clear filters</button>
       </div>
       <div className="filter-fields">
         <label>Min rent (₹)<input type="number" min="0" max="999999999" step="1" value={filters.min_rent ?? ''}

@@ -105,7 +105,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 }
 .listing-card.is-active { border-color: #a54722; box-shadow: inset 3px 0 #a54722; }
 .listing-meta { display: flex; align-items: center; gap: .4rem; color: var(--soft-ink); font-size: .75rem; font-weight: 700; }
-.listing-meta span + span { color: #81431c; background: #faead4; padding: .1rem .35rem; border-radius: .25rem; }
+.listing-meta span + span, .cost-badge { color: #81431c; background: #faead4; padding: .1rem .35rem; border-radius: .25rem; }
 .listing-card h4, .listing-card p { margin: 0; }
 .listing-card h4 a { text-decoration: none; }
 .listing-card h4 a:hover { text-decoration: underline; }
