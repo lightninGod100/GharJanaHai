@@ -3,7 +3,7 @@ import { catalogPath, type CatalogRef } from '../discover/catalog'
 const key = 'gharjanahai:save-intent'
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const uuidPattern = new RegExp(`^${uuid}$`, 'i')
-const huntPath = new RegExp(`^/hunt(?:/(?:new|${uuid}))?$`, 'i')
+const huntPath = new RegExp(`^/(?:hunt(?:/(?:new|${uuid}))?|import(?:/${uuid})?)$`, 'i')
 
 export type Intent = { kind: 'save'; source: CatalogRef } | { kind: 'hunt'; path: string }
 

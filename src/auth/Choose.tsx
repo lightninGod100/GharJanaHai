@@ -24,9 +24,10 @@ export function Choose() {
   const [error, setError] = useState('')
 
   function cancel() {
-    const destination = intentPath(readIntent())
+    const pending = readIntent()
+    const destination = intentPath(pending)
     clearIntent()
-    navigate(destination.startsWith('/hunt') ? '/' : destination, { replace: true })
+    navigate(pending?.kind === 'hunt' ? '/' : destination, { replace: true })
   }
 
   async function google() {

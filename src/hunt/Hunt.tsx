@@ -7,6 +7,7 @@ import { categories, catalogPath } from '../discover/catalog'
 import { supabase } from '../supabase'
 import { ChargesEditor } from './charges'
 import { Comparison } from './Comparison'
+import { ImportSources } from '../import/Import'
 import { loadHunt, loadLead, saveHunt, statuses, type HuntFields, type HuntItem, type Status } from './data'
 import './hunt.css'
 
@@ -82,8 +83,12 @@ export function HuntList({ owner }: { owner: string }) {
   return <>
     <div className="hunt-title">
       <div><p className="hunt-eyebrow">Private tracker</p><h1>My Hunt</h1></div>
-      <Link className="hunt-primary" to="/hunt/new">Add manual lead</Link>
+      <div className="hunt-actions">
+        <Link className="hunt-secondary" to="/hunt/new">Add manual lead</Link>
+        <Link className="hunt-primary" to="/import">Import a lead</Link>
+      </div>
     </div>
+    <ImportSources owner={owner}/>
     {leads.isPending && <p role="status">Loading your saved places…</p>}
     {leads.isError && <div role="alert"><p>{leads.error.message}</p>
       <button className="hunt-secondary" type="button" onClick={() => void leads.refetch()}>Try again</button></div>}

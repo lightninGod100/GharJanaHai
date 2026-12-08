@@ -92,3 +92,11 @@ Observed RED on hosted Dev. S3-02 through S3-04 returned PGRST202 for the missin
 Observed GREEN. Typecheck, lint and build passed with the existing bundle-size warning. All 13 Vitest and 15 Chromium tests passed. The follow-up distance migration reran all three commute integration tests successfully, and the strengthened stale-response browser test passed. The rollback SQL proved atomic publication, failed-refresh isolation, idempotent replay and denied browser-role writes. The import loaded 166 real OpenStreetMap amenities around Kharadi, Wakad and Baner in Dev. A rollback-only property probe confirmed that real points enrich a real-location record independently of demo POIs.
 
 The operator verified mode mapping and partial response handling with synthetic provider data. Live route durations require a Geoapify key and a successful matrix refresh. Uncovered routes show straight-line distance. Peak estimates display as unavailable. Verify each representative office road approach before the live refresh.
+
+## Slice 4 · Private imports and AI review
+
+Observed RED. Four integration tests reached the missing import RPC on hosted Dev after the real Auth and tracker checks. Three browser journeys reached the absent import screen using a verified Dev session.
+
+Observed GREEN. All 18 Vitest and 19 Chromium tests passed, along with typecheck, lint, Deno check and build. The rollback SQL verified Kolkata midnight, recovery before dispatch, ambiguous dispatch, single refunds, global and account limits, and expiry. Real Dev Storage denied unreserved uploads, overwrites, direct reads and signing. The owner-only handler used the verified canonical object key, and the wrong MIME content never reached the provider. Browser coverage verified paste, screenshot, camera input, denied GPS, manual editing, persistence, EXIF orientation and JPEG fallback. The paid provider boundary used deterministic responses.
+
+Both Edge Functions were deployed to Dev. A separate smoke check through the deployed endpoints compared the owner's image bytes, checked guest and second-account denial, and confirmed that logical deletion blocked another read. The deployed extraction function preserved a private draft with the provider disabled. A live OpenAI run, physical removal by the Slice 6 cleanup job and the permissioned legibility pilot remain pending.

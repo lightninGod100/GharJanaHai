@@ -3,6 +3,7 @@ import { Discovery } from './discover/Discovery'
 import { ListingDetail } from './discover/ListingDetail'
 import { AuthCallback, Choose } from './auth/Choose'
 import { HuntAccess, HuntList, Lead } from './hunt/Hunt'
+import { ImportPage } from './import/Import'
 
 export default function App() {
   return (
@@ -15,6 +16,7 @@ export default function App() {
         <Route path="/hunt" element={<HuntAccess>{(owner) => <HuntList owner={owner} />}</HuntAccess>} />
         <Route path="/hunt/new" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
         <Route path="/hunt/:id" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
+        <Route path="/import/:id?" element={<HuntAccess>{(owner) => <ImportPage owner={owner} />}</HuntAccess>} />
         <Route
           path="*"
           element={
