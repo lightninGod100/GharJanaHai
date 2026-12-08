@@ -1,0 +1,2 @@
+# Used by the local Pages Functions emulator.
+ENV=local

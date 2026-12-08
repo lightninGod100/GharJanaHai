@@ -6,11 +6,13 @@
 
 ## 1. Stack and decisions
 
-Build a mobile-first React/TypeScript SPA with Vite and MapLibre GL JS. Deploy static assets and SPA history fallback on Cloudflare Pages. Use Supabase Auth (Google OAuth in production, local test sessions), Postgres/PostGIS, private Storage, SQL RPCs and Edge Functions for extraction and attachment cleanup, and a Cloudflare Pages Function for anonymous waitlist intake. Use OpenFreeMap with visible map attribution. Use Geoapify for a scheduled or operator-run Pune route matrix. The browser never calls a routing or AI provider. Keep secrets in server/operator environment variables. Only the Supabase URL and publishable key belong in the browser.
+Provision hosted Supabase for the Pune MVP in South Asia (Mumbai), `ap-south-1`, for Postgres, Auth and Storage. Cloudflare Pages serves the static frontend via CDN. The waitlist and Supabase functions remain request-time services. [Supabase regions](https://supabase.com/regions)
+
+Build a mobile-first React/TypeScript SPA with Vite and MapLibre GL JS. Deploy static assets and SPA history fallback on Cloudflare Pages. Use Supabase Auth (Google OAuth in production, hosted dev test sessions), Postgres/PostGIS, private Storage, SQL RPCs and Edge Functions for extraction and attachment cleanup, and a Cloudflare Pages Function for anonymous waitlist intake. Use OpenFreeMap with visible map attribution. Use Geoapify for a scheduled or operator-run Pune route matrix. The browser never calls a routing or AI provider. Keep secrets in server/operator environment variables. Only the Supabase URL and publishable key belong in the browser.
 
 **Slice 0 dependency baseline.** Pin react and react-dom 19.3.1, react-router-dom 7.18.7, @tanstack/react-query 5.108.6, maplibre-gl 6.21.0, @supabase/supabase-js 2.120.0, vite 8.4.1 and wrangler 4.171.1 exactly and commit the lockfile. Use browser-history routing, query keys scoped to filters/extent/destination and user, clear private caches on sign-out, MapLibre GeoJSON clustering (radius 50 px, max zoom 14), and Supabase Auth PKCE with an allowlisted callback. Verify the pins together with a clean install, build and browser smoke in Slice 0.
 
-Use npm with a lockfile, strict TypeScript, ESLint, Vitest, local Supabase migrations/SQL tests and Playwright. Planned scripts from the project directory: `npm ci`, `npx supabase start`, `npx supabase db reset`, `npm run dev`, `npm run build`, `npm run typecheck`, `npm run lint`, `npm test`, `npx supabase test db`, `npm run test:e2e`. Before Slice 0, start Docker Desktop or a compatible Linux-container engine and confirm the local Docker-compatible API responds with server information (e.g., `docker info`). A CLI version alone cannot establish readiness. After scaffolding, run `npx supabase start` and `npx supabase status` against that engine. For local extraction serve the function with `npx supabase functions serve extract`. Use deterministic provider fixtures in tests. Production checks use a consented example and an explicit small budget.
+Use npm with a lockfile, strict TypeScript, ESLint, Vitest, SQL migrations and Playwright. Use hosted `gharjanahai-dev` in Mumbai (`ap-south-1`) for development and real integration/E2E tests. Reserve a separate `gharjanahai-prod` for launch. Run `npm ci`, `npm run dev`, `npm run build`, `npm run typecheck`, `npm run lint`, `npm test` and `npm run test:e2e` locally. Link with `npx supabase link --project-ref <dev-ref>`, confirm the dev ref, and apply migrations with `npx supabase db push`. Deploy Edge Functions to the verified dev ref with `npx supabase functions deploy <name> --project-ref <dev-ref> --use-api`. Run SQL assertions through a dev database connection and test REST, Auth and Storage using actual test-user JWTs. Refuse test execution unless the configured Supabase URL matches the expected dev ref. Use synthetic per-run users, rows and object prefixes, clean up only fixtures belonging to that run, and keep test credentials out of Git. Use deterministic provider fixtures in dev tests. Production checks use a consented example and an explicit small budget. [Supabase CLI](https://supabase.com/docs/reference/cli/supabase-db-remote)
 
 **Proposed operating defaults for approval.** Expire vacancies 14 days after confirmation. End user access to uploaded source images at seven days, or immediately when the owner deletes an attachment. Physical deletion is due at the next daily cleanup run; monitor overdue retries separately. Preserve reviewed structured fields and notes. Peak estimates require dated traffic-aware provider evidence for the same origin, destination, direction, mode and weekday time band; reserve evidence fields for future use. MVP defaults to morning home → office and always displays “Peak estimate unavailable” alongside available baselines. Start with 10 AI attempts shared across hunter, tenant and curator actions per account per Asia/Kolkata calendar day and a configurable project-wide limit of 100/day. Manual entry remains available. Benchmark actual token costs and extraction errors on permissioned samples before setting production budgets.
 
@@ -70,6 +72,8 @@ UUID keys unless a source key is specified. Use timestamptz for events, date for
 
 ## 4. Screens and UX
 
+**Public listing photos.** Deliver explicitly authorized listing photos through a separate public Supabase Storage bucket and its CDN. Publish versioned, content-hashed keys. Generate a 480 px thumbnail targeting 35–50 KB and a 1,200 px detail image targeting 150–200 KB in WebP, with JPEG fallback. Lazy-load offscreen images. Use a short browser cache TTL (pilot default five minutes) so takedowns take effect sooner. Remove photo references when the listing or permission is withdrawn. Delete blobs via the Storage API when no published listing references them. CDN invalidation cannot evict bytes already cached in browsers. Raw hunt uploads stay in the private bucket and authenticated downloads use `Cache-Control: private, no-store`. Never copy a private import into the public bucket. [Supabase CDN behavior](https://supabase.com/docs/guides/storage/cdn/smart-cdn)
+
 | Route | Main action and states |
 |---|---|
 | / | Office selector, category tabs, cost and deal-breaker filters, synchronized cards/price pins. Desktop split screen, mobile map with bottom sheet. On tile failure keep cards and filters, show retry. Empty results offer clear filters. |
@@ -82,11 +86,13 @@ UUID keys unless a source key is specified. Use timestamptz for events, date for
 
 ## 5. Guardrails
 
+Follow the test-first rules in [AGENTS.md](AGENTS.md). Define the slice's acceptance checks from the verification matrix, run them to confirm the expected failure, then implement and rerun them. Exercise authorization and persistence through the real hosted Supabase dev project and user-facing flows through Playwright.
+
 Build only F-001 through F-007. No public solo-hunter profiles, compatibility scoring, other public cities, monetization, owner dashboard, advanced POI filters or social scraping. Keep public reads independent of sign-in and the basemap. Preserve data-source attribution. Disable provider calls in CI. Check operating limits before the demo, including a live sign-in and a permissioned import after Supabase idle periods. Evidence entries must distinguish planned tests from observed results.
 
 ## Stage: MVP
 
-**Stage status:** Revised after Codex review; awaiting participant approval.
+**Stage status:** Approved
 **Scope:** F-001 through F-007 and NFR-001 through NFR-005.
 
 ### Build slices
@@ -95,8 +101,8 @@ Build only F-001 through F-007. No public solo-hunter profiles, compatibility sc
 
 - **Covers:** Foundational harness for NFR-005; behavior delivered in Slice 1.
 - **Parallelizable:** No. Run first.
-- **Files:** `package.json`, `package-lock.json`, `vite.config.ts`, `src/main.tsx`, `src/App.tsx`, `supabase/config.toml`, `.env.example`, `tests/smoke/boot.spec.ts`, Wrangler config and `.dev.vars.example`. Define `npm run dev:pages` as `npm run build && wrangler pages dev dist --ip 127.0.0.1` with local bindings. Use it for Pages Functions integration tests. [Wrangler local development](https://developers.cloudflare.com/pages/functions/local-development/)
-- **Logic and exit checks:** Require a reachable local container engine first; verify Supabase starts and reports healthy local services. Boot the empty shell with local configuration. Supply env validation, history fallback and test runners. Exercise build, types, lint, one unit test and a browser reload.
+- **Files:** `package.json`, `package-lock.json`, `vite.config.ts`, `src/main.tsx`, `src/App.tsx`, `supabase/config.jsonc`, `.env.example`, `tests/smoke/boot.spec.ts`, Wrangler config and `.dev.vars.example`. Define `npm run dev:pages` as `npm run build && wrangler pages dev dist --ip 127.0.0.1` with local bindings. Use it for Pages Functions integration tests. [Wrangler local development](https://developers.cloudflare.com/pages/functions/local-development/)
+- **Logic and exit checks:** Verify the hosted dev project ref and connectivity, then boot the local frontend against it. Supply env validation, history fallback and test runners. Exercise build, types, lint, test runner configuration and a browser reload.
 - **Tests to write:** Boot, reload and toolchain checks above.
 
 #### Slice 1 — Anonymous map and costs
@@ -136,7 +142,7 @@ Build only F-001 through F-007. No public solo-hunter profiles, compatibility sc
 - **Covers:** F-005-FR1, F-005-FR2, NFR-001
 - **Parallelizable:** No. Build in order; each slice extends the integrated app and migration history.
 - **Files:** `src/post/`, `src/connect/`, `supabase/migrations/005_tenant.sql`, `tests/connect/`.
-- **Logic and exit checks:** Reuse import review. Deliver own-room publication, authenticated inbox and transactional contact decisions. Test owner-only decisions, seeker-only reveals, actor mismatch and concurrent duplicate taps.
+- **Logic and exit checks:** Reuse import review. Deliver own-room publication, authenticated inbox and transactional contact decisions. Verify the public upload path with an authorized tenant photo, both generated variants and takedown behavior. Test owner-only decisions, seeker-only reveals, actor mismatch and concurrent duplicate taps.
 - **Tests to write:** Implement the unit, integration and smoke cases assigned to this slice in the matrix below.
 
 #### Slice 6 — Curated supply and lifecycle
@@ -161,10 +167,10 @@ Build only F-001 through F-007. No public solo-hunter profiles, compatibility sc
 |---|---|---|---|
 | F-001-FR1 | 1 | Runtime smoke | Desktop tabs and mobile sheet show Pune rooms, flats and PGs anonymously. |
 | F-001-FR2 | 1 | Integration + runtime smoke | Pan then quickly change a filter; late responses never restore stale cards or pins. Check tied dates and stable cursor pagination, 2,000 vs 2,001 pins, off-cap card selection and oversize extent fallback. |
-| F-001-FR3 | 1 | Unit + runtime smoke | Society-level and locality-only fixtures display the correct precision in both card and pin detail. |
+| F-001-FR3 | 1 | Integration + runtime smoke | Society-level and locality-only fixtures display the correct precision in both card and pin detail. |
 | F-002-FR1 | 3 | Runtime smoke | Select each seeded entrance, then a custom pin. Only one destination is active. |
 | F-002-FR2 | 3 | Integration | Known pair returns separate car and motorcycle times; custom pin returns labelled straight-line distance. |
-| F-002-FR3 | 3 | Unit + integration | Verify evidence schema exists; even with a populated fixture MVP renders peak unavailable. Assert morning home-to-office baseline direction. |
+| F-002-FR3 | 3 | Integration | Verify evidence schema exists; even with a populated fixture MVP renders peak unavailable. Assert morning home-to-office baseline direction. |
 | F-002-FR4 | 3 | Integration + runtime smoke | Fixture POIs for each category show on detail with metric straight-line distances; no POI filter is offered. |
 | F-003-FR1 | 1 | Integration | Exercise rent, category, BHK/sharing, gender, furnishing, date and broker filters individually and in combination. |
 | F-003-FR2 | 1 | Integration | Only confirmed matches pass each deal-breaker; vegetarian preferred does not pass vegetarian-only. |
@@ -183,7 +189,7 @@ Build only F-001 through F-007. No public solo-hunter profiles, compatibility sc
 | F-007-FR1 | 7 | Integration + runtime smoke | Open owner CTA anonymously, submit city/type plus email or phone, reject invalid input; anonymous users cannot read entries. |
 | NFR-001 | 1, 2, 5 | Runtime smoke | Browse filters/commute signed out; save/connect/post each survives path selection and login, including cancellation and retry. |
 | NFR-002 | 2, 4, 6 | Integration | Owner, another hunter, curator and guest attempt direct REST, RPC and object access by known IDs before and after sharing, expiry and owner deletion. Instrument authorize_attachment under each caller JWT and the subsequent service-role fetch. Denials cause zero Storage reads; successes fetch only the returned key. Even the owner loses access after expiry/deletion, including before physical purge. |
-| NFR-003 | 4 | Unit + runtime smoke | Test EXIF rotation, JPEG fallback and rejection at the bucket for wrong MIME or 400,001 bytes. Inspect actual uploaded dimensions, MIME, bytes and model input; read small rent/phone digits in permissioned fixtures. |
+| NFR-003 | 4 | Integration + runtime smoke | Test EXIF rotation, JPEG fallback and rejection at the bucket for wrong MIME or 400,001 bytes. Inspect actual uploaded dimensions, MIME, bytes and model input; read small rent/phone digits in permissioned fixtures. |
 | NFR-004 | 3 | Integration | Disable provider/network credentials during browsing; cached commute still works on pan, filter and detail. |
 | NFR-005 | 1 | Runtime smoke | Block tile/style requests and simulate unavailable WebGL; initial cards, filters and detail remain usable. |
 

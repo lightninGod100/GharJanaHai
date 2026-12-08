@@ -46,3 +46,9 @@ Verification performed: Codex checked all 27 approved requirement IDs against bo
 ## 2026-12-08 · Pre-Slice 1 contract revision
 
 The participant identified three schema blockers and specified changes to discovery, access control, retention, quotas and local testing. Codex updated the implementation spec, including the two-month deposit example, bounded map queries, tenant contact lifecycle and planned acceptance checks. Frontend version pins were read from npm package metadata. This milestone is a design revision awaiting participant approval; its runtime checks belong to the build slices.
+
+## 2026-12-08 · Slice 0 walking skeleton
+
+After the participant confirmed Supabase sign-in, a single Codex coder scaffolded the React/Vite app, Vitest and Playwright, Wrangler and the Supabase CLI configuration. Codex linked the healthy hosted development project in Mumbai without Docker. Supabase CLI 3.5 generated `supabase/config.jsonc`, which the spec now names.
+
+Observed checks: typecheck, lint and production build passed. Chromium passed both boot and direct-route reload tests. Wrangler served the home route and a direct SPA route with HTTP 200. The linked hosted Auth health endpoint returned HTTP 200; PostgREST returned its expected missing-table response on the empty catalog. Vitest ran with zero unit cases for the setup slice. Vite reported a 502 kB minified chunk above its default warning threshold.

@@ -3,3 +3,11 @@
 - Follow the parent project's discussion-first rule. Wait for a clear go-ahead before changing files.
 - Use requirement.md for scope and keep public-listing rollout distinct from private tracker coverage.
 - Record actual mistakes, gotchas and engineering lessons in LEARNING.md as they arise.
+
+## Test-first rules
+
+- Before writing feature code for each slice, write integration tests against the real hosted Supabase dev project and Playwright end-to-end tests for the affected user journeys. Confirm the dev project ref before running tests, and isolate and clean up fixtures per run. Use the requirements, spec and verification matrix. Confirm the tests fail for the expected reason before implementation, then rerun after the fix.
+- Exercise real Postgres/PostGIS, Auth, RLS and Storage for the guarantees under test. Never mock the database, RLS or Storage. Paid external APIs may use deterministic fixtures.
+- Cover relevant failure, boundary and unauthorized-access cases. Never weaken assertions, skip failing tests or widen tolerances to make a build pass. Correct a genuine test defect with a recorded reason. Get approval before changing the expected behavior.
+- Reserve unit tests for tricky pure calculations, such as cost totals, rent multipliers and unknown, included or zero amounts.
+- Review the full test diff before completing each slice, including SQL tests outside `tests/`.
