@@ -4,10 +4,12 @@ import { Map, NavigationControl, setWorkerUrl, type GeoJSONSource, type MapMouse
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { catalogKey, formatMoney, precisionLabel, rentText, PUNE_EXTENT, type Extent, type Pin } from './catalog'
+import type { Point as OfficePoint } from '../commute/data'
 
 const style = 'https://tiles.openfreemap.org/styles/liberty'
 const pinSource = 'catalog-pins'
 const focusedSource = 'focused-catalog-pin'
+const officeSource = 'office-destination'
 
 setWorkerUrl(workerUrl)
 
@@ -16,6 +18,8 @@ type Props = {
   selected: Pin | null
   onSelect: (pin: Pin) => void
   onViewport: (extent: Extent) => void
+  officePoint: OfficePoint | null
+  onOfficePoint?: (point: OfficePoint) => void
 }
 
 function dataFor(pins: Pin[]): FeatureCollection<Point> {
@@ -31,6 +35,13 @@ function dataFor(pins: Pin[]): FeatureCollection<Point> {
         price: pin.rent_inr === null ? pin.kind === 'place' ? 'PG' : 'Price unknown' : formatMoney(pin.rent_inr),
       },
     })),
+  }
+}
+
+function officeData(point: OfficePoint | null): FeatureCollection<Point> {
+  return {
+    type: 'FeatureCollection',
+    features: point ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: point }, properties: {} }] : [],
   }
 }
 
@@ -81,6 +92,7 @@ export default function DiscoveryMap(props: Props) {
         type: 'geojson', data: dataFor(latest.current.pins), cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
       })
       map.addSource(focusedSource, { type: 'geojson', data: dataFor([]) })
+      map.addSource(officeSource, { type: 'geojson', data: officeData(latest.current.officePoint) })
       map.addLayer({
         id: 'catalog-clusters', type: 'circle', source: pinSource,
         filter: ['has', 'point_count'],
@@ -108,8 +120,17 @@ export default function DiscoveryMap(props: Props) {
         id: 'catalog-focus', type: 'circle', source: focusedSource,
         paint: { 'circle-radius': 16, 'circle-stroke-width': 3, 'circle-color': '#fff3df', 'circle-stroke-color': '#9e4316' },
       })
+      map.addLayer({
+        id: 'office-marker', type: 'circle', source: officeSource,
+        paint: { 'circle-radius': 9, 'circle-color': '#13614f', 'circle-stroke-width': 3, 'circle-stroke-color': '#fff' },
+      })
 
       function choose(event: MapMouseEvent) {
+        if (latest.current.onOfficePoint) {
+          const { lng, lat } = event.lngLat.wrap()
+          latest.current.onOfficePoint([Number(lng.toFixed(5)), Number(lat.toFixed(5))])
+          return
+        }
         const feature = map.queryRenderedFeatures(event.point, { layers: ['catalog-focus', 'catalog-discrete', 'catalog-clusters'] })[0]
         if (!feature) return
         const clusterId: unknown = feature.properties.cluster_id
@@ -148,8 +169,12 @@ export default function DiscoveryMap(props: Props) {
     if (ready) mapRef.current?.getSource<GeoJSONSource>(focusedSource)?.setData(dataFor(props.selected ? [props.selected] : []))
   }, [props.selected, ready])
 
+  useEffect(() => {
+    if (ready) mapRef.current?.getSource<GeoJSONSource>(officeSource)?.setData(officeData(props.officePoint))
+  }, [props.officePoint, ready])
+
   return (
-    <div className="map-surface" role="region" aria-label="Pune listing map">
+    <div className="map-surface" role="region" aria-label="Pune listing map" data-office-placement={!!props.onOfficePoint}>
       <div className="map-canvas" ref={container} />
       {!ready && <div className="map-notice">
         {failed ? <><strong>Map unavailable</strong><button type="button" onClick={() => {

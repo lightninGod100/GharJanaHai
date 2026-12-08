@@ -1,0 +1,28 @@
+.office-panel {
+  margin: 0 clamp(1rem, 5vw, 4rem) .7rem;
+  padding: .7rem 1rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+}
+.office-controls { display: flex; flex-wrap: wrap; gap: .65rem; align-items: end; }
+.office-field { display: grid; gap: .2rem; }
+.office-controls label { display: grid; gap: .2rem; color: var(--soft-ink); font-size: .83rem; font-weight: 650; }
+.office-controls :is(select,input) {
+  min-width: 8rem;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: .5rem;
+  padding: .45rem .6rem;
+  color: var(--ink);
+}
+.office-coordinates label { width: min(100%, 10rem); }
+.office-coordinates input { min-width: 0; width: 100%; }
+.office-panel p { color: var(--soft-ink); margin: .55rem 0; }
+.map-surface[data-office-placement="true"] .maplibregl-canvas { cursor: crosshair; }
+.commute-summary { border-left: 2px solid #91aa9f; padding-left: .6rem; margin: .5rem 0; color: var(--soft-ink); }
+.commute-summary p { margin: .2rem 0; }
+.commute-summary strong { color: var(--brand); }
+.nearby-amenities h2 { margin-top: 1.4rem; font-size: 1.25rem; }
+.nearby-amenities p { color: var(--soft-ink); font-size: .8rem; }
+.nearby-amenities dd small { font-weight: 400; }

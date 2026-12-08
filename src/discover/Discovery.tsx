@@ -6,6 +6,9 @@ import {
   catalogKey, catalogPath, categories, fetchCatalog, formatCatalogDate, precisionLabel, rentText,
 } from './catalog'
 import { DiscoveryFilters } from './DiscoveryFilters'
+import { useCommute, useHubs, type Point } from '../commute/data'
+import { OfficePicker, useOffice } from '../commute/Office'
+import { CommuteSummary } from '../commute/Details'
 import './discovery.css'
 
 const DiscoveryMap = lazy(() => import('./DiscoveryMap'))
@@ -16,6 +19,9 @@ export function Discovery() {
   const [extent, setExtent] = useState(PUNE_EXTENT)
   const [oversized, setOversized] = useState(false)
   const [selected, setSelected] = useState<Pin | null>(null)
+  const [placing, setPlacing] = useState(false)
+  const { destination, setOffice } = useOffice()
+  const hubs = useHubs()
   const viewportTimer = useRef<number | undefined>(undefined)
   const cardLinks = useRef(new Map<string, HTMLAnchorElement>())
   const rangeInvalid = [filters.min_rent, filters.max_rent].some(
@@ -48,6 +54,9 @@ export function Discovery() {
 
   const cards = Array.from(new Map(result.data?.pages.flatMap((page) =>
     page.cards.map((card) => [catalogKey(card), card] as const))).values())
+  const commute = useCommute(cards, destination, destination !== null && !rangeInvalid)
+  const officePoint = destination?.kind === 'custom' ? destination.point
+    : hubs.data?.hubs.find((hub) => hub.slug === destination?.slug)?.point ?? null
   const pins = result.data?.pages[0]?.pins ?? []
   const hasManyPins = result.data?.pages[0]?.pins_truncated || pins.length >= 2000
   const active = selected ? catalogKey(selected) : null
@@ -84,6 +93,11 @@ export function Discovery() {
     setFilters({})
   }
 
+  function placeOffice(point: Point) {
+    setOffice({ kind: 'custom', point })
+    setPlacing(false)
+  }
+
   return (
     <main className="discover-shell">
       <header className="app-banner">
@@ -91,12 +105,15 @@ export function Discovery() {
         <nav className="app-links" aria-label="Main"><span>Pune</span><Link to="/hunt">My Hunt</Link></nav>
       </header>
       <div className="discovery-intro"><h2>Find a place in Pune</h2></div>
+      <OfficePicker placing={placing} onPlace={() => setPlacing(true)}
+        onCancel={() => setPlacing(false)} onConfirm={placeOffice} />
       <DiscoveryFilters category={category} filters={filters} onCategory={changeCategory} onClear={clearFilters}
         onChange={(value) => { setSelected(null); setFilters(value) }} />
       <div className="discovery-columns">
         <div className="map-panel">
           <Suspense fallback={<div className="map-surface" role="status">Loading map…</div>}>
-            <DiscoveryMap pins={pins} selected={selected} onSelect={selectPin} onViewport={onViewport} />
+            <DiscoveryMap pins={pins} selected={selected} onSelect={selectPin} onViewport={onViewport}
+              officePoint={officePoint} onOfficePoint={placing ? placeOffice : undefined} />
           </Suspense>
           {(oversized || hasManyPins) && <p className="viewport-message" role="status">
             {oversized ? 'Zoom in to update the results. Cards show the last valid area.' :
@@ -129,6 +146,7 @@ export function Discovery() {
                     }} to={catalogPath(card)} onFocus={() => setSelected(card)} onPointerEnter={() => setSelected(card)}>{card.title}</Link></h4>
                     <p>{card.locality} <span aria-hidden="true">·</span> {precisionLabel(card)}</p>
                     <p className="listing-price">{card.kind === 'place' ? 'Availability unknown' : rentText(card)}</p>
+                    {destination && <CommuteSummary title={card.title} context={commute.data?.[key]} pending={commute.isPending} />}
                     {card.kind === 'vacancy' && <>
                       {!card.cost_complete && <p><span className="cost-badge">Incomplete costs</span></p>}
                       {([

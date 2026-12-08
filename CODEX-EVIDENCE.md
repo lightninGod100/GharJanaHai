@@ -84,3 +84,11 @@ Observed results: typecheck, lint and build passed. Vitest passed all 10 tests, 
 The Discovery Playwright regression failed first on the missing posted date. It then passed with freshness dates, an incomplete-cost badge and an empty-results filter reset. S2-03 verified that the hosted Data API returned PGRST106 for direct private-schema reads and writes as both a guest and a second user.
 
 Typecheck, lint, build, all 10 Vitest tests and all 12 Chromium tests passed. The build reported the existing chunk-size warning. Both synthetic users and their fixture rows were removed. The clean migration replay and real Google OAuth checks are tracked in the implementation spec.
+
+## Slice 3 · Office commute and nearby amenities
+
+Observed RED on hosted Dev. S3-02 through S3-04 returned PGRST202 for the missing office RPC after a healthy catalog precheck. Three Chromium journeys failed at the absent office or amenities controls. The Playwright locator needed an explicit office label after implementation. The stale-response regression waits for the earlier response to settle before checking the selected office.
+
+Observed GREEN. Typecheck, lint and build passed with the existing bundle-size warning. All 13 Vitest and 15 Chromium tests passed. The follow-up distance migration reran all three commute integration tests successfully, and the strengthened stale-response browser test passed. The rollback SQL proved atomic publication, failed-refresh isolation, idempotent replay and denied browser-role writes. The import loaded 166 real OpenStreetMap amenities around Kharadi, Wakad and Baner in Dev. A rollback-only property probe confirmed that real points enrich a real-location record independently of demo POIs.
+
+The operator verified mode mapping and partial response handling with synthetic provider data. Live route durations require a Geoapify key and a successful matrix refresh. Uncovered routes show straight-line distance. Peak estimates display as unavailable. Verify each representative office road approach before the live refresh.

@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { AuthProvider } from './auth/session'
+import { OfficeProvider } from './commute/Office'
 
 const root = document.getElementById('root')
 
@@ -15,7 +16,7 @@ createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={new QueryClient()}>
       <BrowserRouter>
-        <AuthProvider><App /></AuthProvider>
+        <AuthProvider><OfficeProvider><App /></OfficeProvider></AuthProvider>
       </BrowserRouter>
     </QueryClientProvider>
   </StrictMode>,

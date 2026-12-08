@@ -4,6 +4,7 @@ import { Link, useParams } from 'react-router-dom'
 import { calculateCosts, chargeAmount, type Charge, type ChargeType } from '../domain/costs'
 import { categories, fetchDetail, formatCatalogDate, formatMoney, precisionLabel, rentText, type CatalogRef } from './catalog'
 import { SaveListing } from '../hunt/SaveListing'
+import { DetailContext } from '../commute/Details'
 
 const chargeLabels: Record<ChargeType, string> = {
   rent: 'Rent', maintenance: 'Maintenance', deposit: 'Deposit', setup: 'One-time setup', brokerage: 'Brokerage',
@@ -72,6 +73,7 @@ export function ListingDetail({ kind }: { kind: CatalogRef['kind'] }) {
               {listing.source_url && <p><a href={listing.source_url} rel="noopener noreferrer" target="_blank">View source</a>
                 {listing.source_access && <> · {listing.source_access}</>}</p>}
             </>}
+            <DetailContext listing={listing} />
           </article>}
       </div>
     </main>
