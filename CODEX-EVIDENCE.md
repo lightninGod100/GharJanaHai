@@ -42,3 +42,7 @@ Participant instruction: “okay do codex review”. Two read-only Codex reviewe
 Both reviewers traced a PG marker with no vacancy to a detail/save contract that required a listing ID. The revised design gives places and vacancies distinct references and tests saving a place through a vacancy appearing and expiring. Other accepted changes clarify tenant and seeker permissions, linkless sharing consent, screenshot access expiry versus physical deletion, extraction retry and edit recovery, curator reconfirmation, and pilot measurement. Existing MVP scope and eight slices were retained.
 
 Verification performed: Codex checked all 27 approved requirement IDs against both the revised build slices and verification matrix. All matched. Stage status is Reviewed, pending participant approval. Runtime behavior and provider costs still require implementation and measurement.
+
+## 2026-12-08 · Pre-Slice 1 contract revision
+
+The participant identified three schema blockers and specified changes to discovery, access control, retention, quotas and local testing. Codex updated the implementation spec, including the two-month deposit example, bounded map queries, tenant contact lifecycle and planned acceptance checks. Frontend version pins were read from npm package metadata. This milestone is a design revision awaiting participant approval; its runtime checks belong to the build slices.
