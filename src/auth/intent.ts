@@ -1,0 +1,36 @@
+import { catalogPath, type CatalogRef } from '../discover/catalog'
+
+const key = 'gharjanahai:save-intent'
+const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
+const uuidPattern = new RegExp(`^${uuid}$`, 'i')
+const huntPath = new RegExp(`^/hunt(?:/(?:new|${uuid}))?$`, 'i')
+
+export type Intent = { kind: 'save'; source: CatalogRef } | { kind: 'hunt'; path: string }
+
+export function readIntent(): Intent | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(key) ?? 'null')
+    if (value?.kind === 'save' && (value.source?.kind === 'vacancy' || value.source?.kind === 'place') &&
+      typeof value.source.id === 'string' && uuidPattern.test(value.source.id)) {
+      return { kind: 'save', source: { kind: value.source.kind, id: value.source.id } }
+    }
+    if (value?.kind === 'hunt' && typeof value.path === 'string' && huntPath.test(value.path)) {
+      return { kind: 'hunt', path: value.path }
+    }
+  } catch {
+    return null
+  }
+  return null
+}
+
+export function setIntent(intent: Intent) {
+  sessionStorage.setItem(key, JSON.stringify(intent))
+}
+
+export function clearIntent() {
+  sessionStorage.removeItem(key)
+}
+
+export function intentPath(intent: Intent | null) {
+  return intent?.kind === 'save' ? catalogPath(intent.source) : intent?.path ?? '/'
+}

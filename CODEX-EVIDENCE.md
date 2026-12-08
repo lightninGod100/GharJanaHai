@@ -60,3 +60,21 @@ The participant said “do it” to the Slice 1 plan to write failing tests for 
 Codex applied two reviewed migrations and a labeled synthetic catalog to the verified hosted dev project. The production smoke caught a MapLibre worker 404. Explicitly bundling the worker restored rendering with the real basemap. The acceptance checks remained intact. A canvas shim typing correction and additional cost-completeness assertions were recorded during review.
 
 Observed results: typecheck, lint and production build passed, Vitest passed 4 hosted and 2 pure calculation tests, and Chromium passed all 6 tests. The hosted 2,000/2,001 pin boundary passed with zero leftover fixture rows. The production bundle loaded real OpenFreeMap tiles and rendered the selected pin. Scope is anonymous discovery with synthetic listings. The production build still warns about MapLibre and entry chunk sizes.
+
+## 2026-12-08 · Acceptance test drafts for Slices 2–7
+
+The participant asked to draft the remaining tests together. Codex mapped the approved slice requirements to [acceptance cases](ACCEPTANCE-TESTS.md) with fixtures, expected pre-build failures and pass conditions. These are planned checks. Executable tests and observed results will be recorded as each slice is built.
+
+## 2026-12-08 · Slice 2 tests before feature code
+
+The participant approved turning the Slice 2 cases into executable tests. Codex added [the hosted and Chromium suites](tests/hunt/README.md). Both synthetic users signed in successfully and the public catalog and isolated expiry fixture passed the setup checks. Four hosted tests then failed at the missing save RPCs (HTTP 404, `PGRST202`). Four Chromium tests failed at the missing Save to My Hunt control or My Hunt screen. Typecheck and lint passed. The tests establish the pre-implementation baseline.
+
+Codex independently reran all four Slice 1 discovery browser tests, including actual pointer input on the map zoom control followed by a successful hosted query for the new viewport. All passed. Local checkpoint `6525c43` records that regression fix.
+
+## 2026-12-08 · Slice 2 private hunt tracker
+
+The participant said “ok do it” to implementing the Slice 2 feature code after the observed test failures. Codex built guest save-and-resume, private vacancy and place snapshots, manual leads and pins, status and visit tracking, and cost comparison.
+
+The hosted run caught a permission issue with the managed Auth schema and an incomplete custom error payload. Corrective migrations preserved owner-only access and returned the expected status for unavailable leads. The browser tests caught map hit-testing and accessible label issues. One test was corrected to wait for a confirmed save before navigating or reloading, with the persistence assertions retained.
+
+Observed results: typecheck, lint and build passed. Vitest passed all 10 tests, including two-account isolation, expired-source snapshot retention and idempotent retries. Chromium passed all 11 tests, including five Slice 2 journeys. Both temporary users and their records were removed. Google OAuth provider configuration and callback allowlisting remain unverified. The production build still has chunk size warnings.

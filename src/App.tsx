@@ -1,6 +1,8 @@
 import { Link, Route, Routes } from 'react-router-dom'
 import { Discovery } from './discover/Discovery'
 import { ListingDetail } from './discover/ListingDetail'
+import { AuthCallback, Choose } from './auth/Choose'
+import { HuntAccess, HuntList, Lead } from './hunt/Hunt'
 
 export default function App() {
   return (
@@ -8,6 +10,11 @@ export default function App() {
         <Route path="/" element={<Discovery />} />
         <Route path="/listing/:id" element={<ListingDetail kind="vacancy" />} />
         <Route path="/place/:id" element={<ListingDetail kind="place" />} />
+        <Route path="/choose" element={<Choose />} />
+        <Route path="/auth/callback" element={<AuthCallback />} />
+        <Route path="/hunt" element={<HuntAccess>{(owner) => <HuntList owner={owner} />}</HuntAccess>} />
+        <Route path="/hunt/new" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
+        <Route path="/hunt/:id" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
         <Route
           path="*"
           element={

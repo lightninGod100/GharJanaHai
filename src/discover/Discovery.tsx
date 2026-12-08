@@ -82,7 +82,7 @@ export function Discovery() {
     <main className="discover-shell">
       <header className="app-banner">
         <h1>GharJanaHai</h1>
-        <span>Pune</span>
+        <nav className="app-links" aria-label="Main"><span>Pune</span><Link to="/hunt">My Hunt</Link></nav>
       </header>
       <div className="discovery-intro"><h2>Find a place in Pune</h2></div>
       <DiscoveryFilters category={category} filters={filters} onCategory={changeCategory}

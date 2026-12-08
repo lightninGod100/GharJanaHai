@@ -86,7 +86,7 @@ function isCursor(value: unknown): value is Cursor {
   return isRecord(value) && typeof value.sort_at === 'string' && typeof value.key === 'string' && isRecord(value.scope)
 }
 
-function isCharge(value: unknown): value is Charge {
+export function isCharge(value: unknown): value is Charge {
   return isRecord(value) && typeof value.type === 'string' && chargeTypes.has(value.type) &&
     typeof value.state === 'string' && chargeStates.has(value.state) && (value.amount_inr === null || Number.isInteger(value.amount_inr)) &&
     (value.due === null || value.due === 'signing' || value.due === 'monthly' || value.due === 'later') &&

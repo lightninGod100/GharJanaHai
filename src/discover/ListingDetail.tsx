@@ -3,6 +3,7 @@ import { useEffect } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { calculateCosts, chargeAmount, type Charge, type ChargeType } from '../domain/costs'
 import { categories, fetchDetail, formatMoney, precisionLabel, rentText, type CatalogRef } from './catalog'
+import { SaveListing } from '../hunt/SaveListing'
 
 const chargeLabels: Record<ChargeType, string> = {
   rent: 'Rent', maintenance: 'Maintenance', deposit: 'Deposit', setup: 'One-time setup', brokerage: 'Brokerage',
@@ -45,6 +46,7 @@ export function ListingDetail({ kind }: { kind: CatalogRef['kind'] }) {
           <article className="detail-card">
             <p className="detail-meta">{categories[listing.category]} · {listing.locality} · {precisionLabel(listing)}</p>
             <h1>{listing.title}</h1>
+            <SaveListing key={listing.kind + listing.id} source={listing} />
             {listing.is_demo && <p className="demo-notice">Demo listing · example data only</p>}
             {listing.kind === 'place' ? <p>Availability unknown</p> : <>
               <p className="detail-price">{rentText(listing)}</p>
