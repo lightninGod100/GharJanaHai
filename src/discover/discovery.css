@@ -82,7 +82,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   background: #e4e9df;
   color: var(--ink);
 }
-.map-canvas { position: absolute; inset: 0; }
+.map-surface > .map-canvas { position: absolute; inset: 0; }
 .map-notice { position: absolute; inset: 0; display: flex; gap: .7rem; align-items: center; justify-content: center; background: #e4e9df; }
 .pin-readout {
   position: absolute; bottom: 1.2rem; left: .8rem; display: grid;

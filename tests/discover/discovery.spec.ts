@@ -91,4 +91,11 @@ test('focusing a card marks its real catalog pin on the map', async ({ page }) =
   await card.focus()
   await expect(page.getByRole('status', { name: 'Selected map pin' })).toContainText('Kharadi room')
   await expect(page.getByRole('status', { name: 'Selected map pin' })).toContainText('Exact Society')
+  const changedViewport = page.waitForResponse((response) => {
+    const request = response.request()
+    return request.method() === 'POST' && request.url().includes('/rest/v1/rpc/discover') &&
+      JSON.stringify(request.postDataJSON().p_query.extent) !== JSON.stringify([73.7, 18.4, 74.05, 18.7])
+  })
+  await page.getByRole('button', { name: 'Zoom in', exact: true }).click()
+  expect((await changedViewport).ok()).toBe(true)
 })
