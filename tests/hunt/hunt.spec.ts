@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 import { bedCharges, devRef, hosted, manualLead, place, room, roomCharges } from './fixtures'
+import { findCard } from '../discover/find-card'
 
 test.use({ actionTimeout: 7_000 })
 
@@ -36,16 +37,14 @@ for (const fixture of [
     const heading = page.getByRole('heading', { name: fixture.title, exact: true })
     const save = page.getByRole('button', { name: 'Save to My Hunt' })
     await page.goto('/')
-    await expect(card).toBeVisible()
-    await card.click()
+    await (await findCard(page,fixture.title)).click()
     await expect(heading).toBeVisible()
 
     await save.click()
     await page.getByRole('button', { name: 'Cancel' }).click()
     await expect(heading).toBeVisible()
     await page.getByRole('link', { name: /Back to listings/ }).click()
-    await expect(card).toBeVisible()
-    await card.click()
+    await (await findCard(page,fixture.title)).click()
     await save.click()
     await page.getByRole('button', { name: /i.m looking|i want to find/i }).click()
 

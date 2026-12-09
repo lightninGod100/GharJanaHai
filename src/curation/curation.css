@@ -1,0 +1,5 @@
+.curation-card { margin: .9rem 0; }
+.curation-shell .curation-card h2 { margin-top: .15rem; }
+.hunt-form .curation-check { display: flex; gap: .5rem; align-items: center; }
+.hunt-form .curation-check input { width: auto; }
+.curation-shell .curation-card { overflow-wrap: anywhere; }

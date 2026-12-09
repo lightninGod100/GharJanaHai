@@ -38,15 +38,23 @@ async function discover(query: object = {}) {
 describe('anonymous catalog on hosted development PostgREST', () => {
   it('returns one contactable room and an independent PG place, omitting expired, revoked and uncontactable offers', async () => {
     const data = await discover()
-    expect(data.cards.map(({ id }: { id: string }) => id)).toEqual(expect.arrayContaining([room, pg, place]))
-    expect(data.cards.map(({ id }: { id: string }) => id)).not.toEqual(expect.arrayContaining([flat]))
-    for (const id of hidden) expect(data.cards.map((card: { id: string }) => card.id)).not.toContain(id)
-    expect(data.cards.find((card: { id: string }) => card.id === room)).toMatchObject({
+    const cards=[...data.cards]
+    let cursor=data.next_cursor
+    for(let pages=0;cursor && pages<8;pages++) {
+      const next=await discover({cursor})
+      cards.push(...next.cards)
+      cursor=next.next_cursor
+    }
+    expect(cursor).toBeNull()
+    expect(cards.map(({ id }: { id: string }) => id)).toEqual(expect.arrayContaining([room, pg, place]))
+    expect(cards.map(({ id }: { id: string }) => id)).not.toEqual(expect.arrayContaining([flat]))
+    for (const id of hidden) expect(cards.map((card: { id: string }) => card.id)).not.toContain(id)
+    expect(cards.find((card: { id: string }) => card.id === room)).toMatchObject({
       kind: 'vacancy', category: 'room', precision: 'exact_society', contact_kind: 'tenant_request', is_demo: true,
       cost_complete: true,
     })
     for (const title of ['Wakad room', 'Kharadi PG']) {
-      expect(data.cards.find((card: { title: string }) => card.title === title)).toMatchObject({ cost_complete: false })
+      expect(cards.find((card: { title: string }) => card.title === title)).toMatchObject({ cost_complete: false })
     }
     expect(data.pins.find((pin: { id: string }) => pin.id === place)).toMatchObject({
       kind: 'place', category: 'pg', precision: 'approx_area', rent_inr: null,
@@ -65,15 +73,18 @@ describe('anonymous catalog on hosted development PostgREST', () => {
   })
 
   it('breaks tied confirmation times by typed ID and binds the cursor to its query', async () => {
-    const first = await discover({ page_size: 1 })
+    // Only the two tied room fixtures are in this scope. Newly seen PG places are outside it.
+    const tiedScope={extent:[73.76,18.54,73.96,18.61],category:'room',page_size:1}
+    const first = await discover(tiedScope)
     expect(first.cards).toHaveLength(1)
     expect(first.next_cursor).toBeTruthy()
-    const second = await discover({ page_size: 1, cursor: first.next_cursor })
+    const second = await discover({ ...tiedScope,cursor: first.next_cursor })
     expect(second.cards).toHaveLength(1)
     expect(second.cards[0].id).not.toBe(first.cards[0].id)
     expect(first.cards[0].sort_at).toBe(second.cards[0].sort_at)
     expect(first.cards[0].kind + ':' + first.cards[0].id < second.cards[0].kind + ':' + second.cards[0].id).toBe(true)
-    await hosted().rpc('discover', { p_query: { extent, category: 'pg', cursor: first.next_cursor } }, 400)
+    expect([first.cards[0].id,second.cards[0].id]).toEqual([room,'10000000-0000-4000-8000-000000000007'])
+    await hosted().rpc('discover', { p_query: { ...tiedScope,category: 'pg', cursor: first.next_cursor } }, 400)
     await hosted().rpc('discover', { p_query: { extent: [71, 18, 74, 19] } }, 400)
     await hosted().rpc('discover', { p_query: { extent, filters: { unforeseen: true } } }, 400)
   })

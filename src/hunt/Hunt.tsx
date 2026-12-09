@@ -8,6 +8,8 @@ import { supabase } from '../supabase'
 import { ChargesEditor } from './charges'
 import { Comparison } from './Comparison'
 import { ImportSources } from '../import/Import'
+import { CuratorNav } from '../curation/Queue'
+import { SharePanel } from '../curation/Preview'
 import { loadHunt, loadLead, saveHunt, statuses, type HuntFields, type HuntItem, type Status } from './data'
 import './hunt.css'
 
@@ -35,6 +37,7 @@ export function HuntAccess({ children }: { children: (owner: string) => ReactNod
 }
 
 function PrivateHunt({ children }: { children: ReactNode }) {
+  const {user}=useAuth()
   const [failure, setFailure] = useState(false)
   const [signingOut, setSigningOut] = useState(false)
   async function signOut() {
@@ -54,6 +57,7 @@ function PrivateHunt({ children }: { children: ReactNode }) {
       <Link to="/">GharJanaHai</Link>
       <nav className="app-links" aria-label="My Hunt navigation">
         <Link to="/hunt">My Hunt</Link>
+        {user && <CuratorNav owner={user.id}/>}
         <button type="button" className="hunt-secondary" disabled={signingOut} onClick={() => void signOut()}>Sign out</button>
       </nav>
     </header>
@@ -254,5 +258,6 @@ function LeadForm({ owner, item }: { owner: string; item?: HuntItem }) {
       {saved && <p role="status">Lead saved</p>}
       <button className="hunt-primary" type="submit" disabled={mutation.isPending}>{mutation.isPending ? 'Saving…' : 'Save lead'}</button>
     </form>
+    {item && !item.source_ref && <SharePanel lead={item} owner={owner}/>}
   </section>
 }

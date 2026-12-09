@@ -3,10 +3,10 @@ import { catalogPath, type CatalogRef } from '../discover/catalog'
 const key = 'gharjanahai:save-intent'
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const uuidPattern = new RegExp(`^${uuid}$`, 'i')
-const huntPath = new RegExp(`^/(?:hunt(?:/(?:new|${uuid}))?|import(?:/${uuid})?)$`, 'i')
+const huntPath = new RegExp(`^/(?:hunt(?:/(?:new|${uuid}))?|import(?:/${uuid})?|curator(?:/intake(?:/${uuid})?)?)$`, 'i')
 
 export type Intent = { kind: 'save'; source: CatalogRef } | { kind: 'hunt'; path: string } |
-  {kind:'contact';source:CatalogRef} | {kind:'tenant';path:'/post'|'/requests'}
+  {kind:'contact'|'report'|'reveal';source:CatalogRef} | {kind:'tenant';path:'/post'|'/requests'}
 
 export function readIntent(): Intent | null {
   try {
@@ -20,8 +20,9 @@ export function readIntent(): Intent | null {
     }
     if (value?.kind==='tenant' && (value.path==='/post'||value.path==='/requests'))
       return {kind:'tenant',path:value.path}
-    if (value?.kind==='contact' && value.source?.kind==='vacancy' && typeof value.source.id==='string' &&
-      uuidPattern.test(value.source.id)) return {kind:'contact',source:{kind:'vacancy',id:value.source.id}}
+    if ((value?.kind==='contact'||value?.kind==='report'||value?.kind==='reveal') &&
+      value.source?.kind==='vacancy' && typeof value.source.id==='string' &&
+      uuidPattern.test(value.source.id)) return {kind:value.kind,source:{kind:'vacancy',id:value.source.id}}
   } catch {
     return null
   }
@@ -37,5 +38,5 @@ export function clearIntent() {
 }
 
 export function intentPath(intent: Intent | null) {
-  return intent?.kind === 'save' || intent?.kind==='contact' ? catalogPath(intent.source) : intent?.path ?? '/'
+  return !intent ? '/' : 'source' in intent ? catalogPath(intent.source) : intent.path
 }

@@ -6,6 +6,7 @@ import { categories, fetchDetail, formatCatalogDate, formatMoney, precisionLabel
 import { SaveListing } from '../hunt/SaveListing'
 import { DetailContext } from '../commute/Details'
 import { Contact } from '../connect/Contact'
+import { PublicActions } from '../curation/PublicActions'
 import { photoURL, usePhotos } from '../connect/data'
 
 const chargeLabels: Record<ChargeType, string> = {
@@ -54,7 +55,11 @@ export function ListingDetail({ kind }: { kind: CatalogRef['kind'] }) {
             <SaveListing key={listing.kind + listing.id} source={listing} />
             {listing.kind==='vacancy' && listing.contact_kind==='tenant_request' && <Contact id={listing.id}/>}
             {listing.is_demo && <p className="demo-notice">Demo listing · example data only</p>}
-            {listing.kind === 'place' ? <p>Availability unknown</p> : <>
+            {listing.kind === 'place' ? <>
+              <p>Availability unknown</p>
+              {!listing.is_demo && <p>Hostel or accommodation location from <a href="https://www.openstreetmap.org/copyright"
+                target="_blank" rel="noopener noreferrer">OpenStreetMap</a>. No monthly vacancy is confirmed.</p>}
+            </> : <>
               <p className="detail-price">{rentText(listing)}</p>
               <dl className="cost-totals">
                 <div><dt>Recurring monthly cost</dt><dd>{formatMoney(costs.monthly.amount)}{!costs.monthly.complete && <small>Known subtotal</small>}</dd></div>
@@ -80,6 +85,7 @@ export function ListingDetail({ kind }: { kind: CatalogRef['kind'] }) {
                 {listing.source_access && <> · {listing.source_access}</>}</p>}
             </>}
             <DetailContext listing={listing} />
+            {listing.kind==='vacancy' && <PublicActions id={listing.id} thirdParty={listing.contact_kind==='poster_permission'&&!listing.is_demo}/>}
           </article>}
       </div>
     </main>

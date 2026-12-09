@@ -59,8 +59,8 @@ function savedId(response: unknown) {
   return response.id
 }
 
-export async function saveListing(ref: CatalogRef) {
-  return savedId(await request('save_listing', { p_ref: ref }))
+export async function saveListing({kind,id}: CatalogRef) {
+  return savedId(await request('save_listing', { p_ref: {kind,id} }))
 }
 
 export async function saveHunt(item: HuntFields & ({ id: string } | { create_key: string })) {

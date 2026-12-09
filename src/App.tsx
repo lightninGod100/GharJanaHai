@@ -7,6 +7,7 @@ import { ImportPage } from './import/Import'
 import { TenantAccess } from './post/TenantAccess'
 import { PostRoom } from './post/PostRoom'
 import { Requests } from './connect/Requests'
+import { CuratorOnly,CuratorQueue } from './curation/Queue'
 
 export default function App() {
   return (
@@ -22,6 +23,10 @@ export default function App() {
         <Route path="/import/:id?" element={<HuntAccess>{(owner) => <ImportPage owner={owner} />}</HuntAccess>} />
         <Route path="/post" element={<TenantAccess path="/post">{owner=><PostRoom owner={owner}/>}</TenantAccess>}/>
         <Route path="/requests" element={<TenantAccess path="/requests">{owner=><Requests owner={owner}/>}</TenantAccess>}/>
+        <Route path="/curator" element={<HuntAccess>{owner=><CuratorOnly owner={owner}><CuratorQueue owner={owner}/></CuratorOnly>}</HuntAccess>}/>
+        <Route path="/curator/intake/:id?" element={<HuntAccess>{owner=><CuratorOnly owner={owner}>
+          <ImportPage owner={owner} curation/>
+        </CuratorOnly>}</HuntAccess>}/>
         <Route
           path="*"
           element={

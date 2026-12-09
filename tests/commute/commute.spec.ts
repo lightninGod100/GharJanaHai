@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { dev, presets, room } from './fixtures'
+import { findCard } from '../discover/find-card'
 
 test.use({ actionTimeout: 7_000 })
 
@@ -14,6 +15,7 @@ test('S3-01 replaces stale office context, selects each preset, and drops one cu
     json: { version: 8, sources: {}, layers: [] },
   }))
   await page.goto('/')
+  await findCard(page,'Kharadi room')
   const picker = page.getByLabel('Office', { exact: true })
   await expect(picker).toBeVisible()
   for (const label of presets) {
@@ -73,6 +75,7 @@ test('S3-03 pan, filter and details use cached routes with the routing provider 
     json: { version: 8, sources: {}, layers: [] },
   }))
   await page.goto('/')
+  await findCard(page,'Kharadi room')
   await page.getByLabel('Office', { exact: true }).selectOption({ label: 'EON IT Park' })
   await expect(page.getByRole('region', { name: 'Commute for Kharadi room' })).toContainText('Car 19 min')
   const changed = page.waitForResponse((response) => response.url().includes('/rpc/discover'))
@@ -94,7 +97,7 @@ test('S3-04 shows amenity groups in vacancy and PG-place details without adding 
     await expect(page.getByRole('checkbox', { name: label, exact: true })).toHaveCount(0)
   }
   for (const title of ['Kharadi room', 'Baner PG place']) {
-    await page.getByRole('link', { name: title, exact: true }).click()
+    await (await findCard(page,title)).click()
     const nearby = page.getByRole('region', { name: 'Nearby amenities' })
     for (const label of ['Markets', 'Pharmacies', 'Clubs and pubs', 'Cafés', 'Gyms', 'Metro and transit']) {
       await expect(nearby).toContainText(label)

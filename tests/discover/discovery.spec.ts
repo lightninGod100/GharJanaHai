@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { loadEnv } from 'vite'
+import { findCard } from './find-card'
 
 test.beforeAll(() => {
   const env = loadEnv('test', process.cwd(), 'VITE_SUPABASE_')
@@ -38,8 +39,7 @@ test('guest can browse the mobile results sheet with no WebGL', async ({ page })
   await page.getByRole('button', { name: 'PGs', exact: true }).click()
   await expect(page.getByText('Map unavailable')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Results' })).toBeVisible()
-  await expect(page.getByRole('link', { name: 'Baner PG place' })).toBeVisible()
-  await page.getByRole('link', { name: 'Baner PG place' }).click()
+  await (await findCard(page,'Baner PG place')).click()
   await expect(page.getByRole('heading', { name: 'Baner PG place' })).toBeVisible()
   await expect(page.getByText('Availability unknown')).toBeVisible()
 })
@@ -70,7 +70,7 @@ test('a late real catalog result cannot put stale cards back after a filter chan
     await page.getByRole('button', { name: 'Flatmates / Rooms', exact: true }).click()
     await staleReady
     await page.getByRole('button', { name: 'PGs', exact: true }).click()
-    await expect(page.getByRole('link', { name: 'Baner PG place' })).toBeVisible()
+    await findCard(page,'Baner PG place')
     releaseStale!()
     await staleDelivered
     await expect(page.getByRole('link', { name: 'Baner PG place' })).toBeVisible()
@@ -86,8 +86,7 @@ test('focusing a card marks its real catalog pin on the map', async ({ page }) =
     json: { version: 8, sources: {}, layers: [] },
   }))
   await page.goto('/')
-  const card = page.getByRole('link', { name: 'Kharadi room' })
-  await expect(card).toBeVisible()
+  const card = await findCard(page,'Kharadi room')
   await card.focus()
   await expect(page.getByRole('status', { name: 'Selected map pin' })).toContainText('Kharadi room')
   await expect(page.getByRole('status', { name: 'Selected map pin' })).toContainText('Exact Society')
@@ -103,8 +102,8 @@ test('focusing a card marks its real catalog pin on the map', async ({ page }) =
 test('cards show freshness and incomplete costs and recover from empty filters', async ({ page }) => {
   await page.route('https://tiles.openfreemap.org/**', (route) => route.abort())
   await page.goto('/')
-  const kharadi = page.getByRole('link', { name: 'Kharadi room' }).locator('..').locator('..')
-  const wakad = page.getByRole('link', { name: 'Wakad room' }).locator('..').locator('..')
+  const kharadi = (await findCard(page,'Kharadi room')).locator('..').locator('..')
+  const wakad = (await findCard(page,'Wakad room')).locator('..').locator('..')
   await expect(kharadi.getByText(/^Posted /)).toBeVisible()
   await expect(kharadi.getByText('Incomplete costs')).toHaveCount(0)
   await expect(wakad.getByText('Incomplete costs')).toBeVisible()
@@ -115,5 +114,5 @@ test('cards show freshness and incomplete costs and recover from empty filters',
   await results.getByRole('button', { name: 'Clear filters' }).click()
   await expect(page.getByRole('button', { name: 'All', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('spinbutton', { name: 'Max rent' })).toHaveValue('')
-  await expect(results.getByRole('link', { name: 'Kharadi room' })).toBeVisible()
+  await findCard(page,'Kharadi room')
 })

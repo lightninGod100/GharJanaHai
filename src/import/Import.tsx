@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation as useRouteLocation, useNavigate, useParams } from 'react-router-dom'
 import { ChargesEditor } from '../hunt/charges'
 import type { HuntFields } from '../hunt/data'
 import { categories } from '../discover/catalog'
 import { compressSource } from './compress'
+import { IntakePreview } from '../curation/Preview'
 import { deleteSource, downloadSource, extractDraft, finishDraft, listDrafts, loadDraft, reviewCharges,
   saveDraft, sourceNames, uploadSource, type Draft, type InputKind, type Review } from './data'
 import './import.css'
@@ -27,19 +28,22 @@ export function ImportSources({owner}:{owner:string}) {
   </section>
 }
 
-export function ImportPage({owner}:{owner:string}) {
+export function ImportPage({owner,curation=false}:{owner:string;curation?:boolean}) {
   const {id}=useParams()
   const valid=id!==undefined && uuid.test(id)
   const loaded=useQuery({
     queryKey:draftKey(owner,id ?? ''),
     queryFn:({signal})=>loadDraft(id!,signal),enabled:valid,retry:false,
   })
-  if (!id) return <Editor key="new" owner={owner} />
+  if (!id) return <Editor key="new" owner={owner} curation={curation}/>
   if (valid && loaded.isPending) return <p role="status">Loading import…</p>
   if (!loaded.data) return <section className="hunt-panel"><h1>Private import unavailable</h1>
     <Link to="/hunt">Back to My Hunt</Link></section>
   const draft=loaded.data
-  return <Editor key={`${id}:${draft.status}:${draft.revision ?? 0}`} owner={owner} draft={draft}/>
+  return <>
+    <Editor key={`${id}:${draft.status}:${draft.revision ?? 0}`} owner={owner} draft={draft} curation={curation}/>
+    {curation && <IntakePreview owner={owner} draft={draft} key={`${id}:${draft.status}:${draft.revision}`}/>}
+  </>
 }
 
 function statusMessage(status:string|undefined) {
@@ -57,9 +61,10 @@ function readAttempt(draft:string) {
   return {key,value}
 }
 
-function Editor({owner,draft}:{owner:string;draft?:Draft}) {
+function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boolean}) {
   const queryClient=useQueryClient()
   const navigate=useNavigate()
+  const {state}=useRouteLocation()
   const attemptsKey=['hunt',owner,'import-action'] as const
   const working=useIsMutating({mutationKey:attemptsKey})>0
   const [createKey]=useState(()=>crypto.randomUUID())
@@ -77,7 +82,7 @@ function Editor({owner,draft}:{owner:string;draft?:Draft}) {
   const [longitude,setLongitude]=useState(String(draft?.review.point?.[0] ?? ''))
   const [latitude,setLatitude]=useState(String(draft?.review.point?.[1] ?? ''))
   const [showMap,setShowMap]=useState(false)
-  const [notice,setNotice]=useState('')
+  const [notice,setNotice]=useState(state?.notice==='Draft saved' ? 'Draft saved' : '')
   const [failure,setFailure]=useState('')
   const [privateKey,setPrivateKey]=useState(draft?.attachment_key ?? null)
 
@@ -151,8 +156,9 @@ function Editor({owner,draft}:{owner:string;draft?:Draft}) {
         navigate(`/hunt/${id}`,{replace:true})
         return
       }
-      if (!draft) navigate(`/import/${item.id}`,{replace:true})
+      const draftPath=`${curation?'/curator/intake':'/import'}/${item.id}`
       if (mode==='ai') {
+        if (!draft) navigate(draftPath,{replace:true})
         const attempt=readAttempt(item.id)
         const result=await extractDraft(item.id,attempt.value)
         if (result!=='busy' && result!=='dispatching' && result!=='reserved') sessionStorage.removeItem(attempt.key)
@@ -160,8 +166,7 @@ function Editor({owner,draft}:{owner:string;draft?:Draft}) {
         queryClient.setQueryData(draftKey(owner,item.id),latest)
         if (statusMessage(result)) setNotice(statusMessage(result))
       } else {
-        // The durable draft remains the authority after a reload.
-        queryClient.setQueryData(draftKey(owner,item.id),{...latest,status:'reviewed'})
+        navigate(draftPath,{replace:true,state:{notice:'Draft saved'}})
         setNotice('Draft saved')
       }
       void queryClient.invalidateQueries({queryKey:listKey(owner),exact:true})
@@ -193,8 +198,8 @@ function Editor({owner,draft}:{owner:string;draft?:Draft}) {
   }
 
   return <section className="hunt-panel import-editor">
-    <Link to="/hunt">← Back to My Hunt</Link>
-    <div className="hunt-title"><h1>Import a lead</h1><span className="hunt-private">Private</span></div>
+    <Link to={curation?'/curator':'/hunt'}>{curation?'← Back to curation':'← Back to My Hunt'}</Link>
+    <div className="hunt-title"><h1>{curation?'Curator source intake':'Import a lead'}</h1><span className="hunt-private">Private</span></div>
     <form className="hunt-form" onSubmit={submit}>
       <fieldset disabled={working || !editable}>
         <legend>Source</legend>
@@ -276,7 +281,7 @@ function Editor({owner,draft}:{owner:string;draft?:Draft}) {
       </fieldset>
       {editable ? <div className="hunt-actions">
         <button className="hunt-secondary" type="submit" disabled={working || preparing}>Save draft</button>
-        <button className="hunt-primary" type="button" disabled={working || preparing} onClick={()=>action.mutate('hunt')}>Save to My Hunt</button>
+        {!curation && <button className="hunt-primary" type="button" disabled={working || preparing} onClick={()=>action.mutate('hunt')}>Save to My Hunt</button>}
       </div> : <Link to={`/hunt/${draft.saved_lead_id}`}>Open saved lead</Link>}
     </form>
   </section>

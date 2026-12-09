@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { compressSource } from '../import/compress'
+import { ListingReports } from '../curation/Queue'
 import { decideContact, manageRoom, myListings, photoOperation, usePhotos, withdrawPhoto, type OwnedListing } from './data'
 import '../post/post.css'
 
@@ -21,6 +22,7 @@ export function Requests({owner}:{owner:string}) {
     {query.isError && <p role="alert">{query.error.message}</p>}
     {query.data?.length===0 && <p>No rooms posted yet.</p>}
     {query.data?.map(item=><OwnedRoom key={item.id} item={item} refresh={refresh}/>)}
+    <ListingReports owner={owner}/>
   </div>
 }
 

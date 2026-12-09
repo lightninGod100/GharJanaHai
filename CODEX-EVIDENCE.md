@@ -108,3 +108,13 @@ The three hosted integration and three Chromium checks were written before featu
 Two migrations and `tenant-media` were applied to `gharjanahai-dev`. The focused checks covered idempotent posting, competing contact requests, owner decisions, accepted-seeker-only reveal, daily cap and replay audit, takedown, and consented 480px/1200px variants. A hosted rollback check verified the Kolkata day boundary and private audit grants. The authenticated paste-to-publish journey took 1.84 seconds in the full browser run with a deterministic extraction response. The deployed photo handler and storage were real. Guest invocation returned 401, withdrawal hid photo references, and fresh requests verified origin removal.
 
 The full regression ran once. All 21 Vitest tests passed. Chromium passed 21 of 22 on the first run. One existing hunt save test timed out while the UI showed `Saving…`; the same test passed in isolation with tracing enabled and no changes to the code, assertions or timeouts. Typecheck, lint, production build and Deno check passed. The build retained its existing large-chunk advisory.
+
+## Slice 6 · Curated supply and attachment cleanup
+
+Focused hosted and browser tests first reproduced the missing curation, reporting and cleanup paths. The independent cleanup SQL check failed on the missing claim RPC. The green hosted checks exercised curator permissions, explicit sharing, publication and contact revocation, source deduplication, and private Storage isolation. The rollback lifecycle check covered PG marker substitution on expiry, claim resolution without an ownership transfer, and a shared daily quota across both contact-reveal paths.
+
+An attributed Pune OpenStreetMap extract yielded 128 valid, named hostel and student-accommodation candidates. Applying it twice left 128 distinct stable keys on Dev. Their availability is shown as unknown. [OpenStreetMap data and attribution](https://www.openstreetmap.org/copyright)
+
+`cleanup-imports` was deployed to Dev and its `0 2 * * *` UTC job registered. The operator invoked the same Vault-backed `pg_net` path used by Cron. The deployed endpoint returned 200 and persisted the successful run timestamp. Separate real Storage tests verified physical removal, preservation of notes, reconciliation after a late object, and recovery from a lost response. A scheduled wall-clock execution was not observed during this run.
+
+The participant applied `20261208165902_permission_visibility.sql` to hosted Dev (`gharjanahai-dev`, `cbrdkbgfgrricmimeaed`). The rollback check in `tests/curation/lifecycle.integration.sql` passed with exit 0. It verified `permission_path_verified`, exclusion of blank poster contacts, hiding after verifier deletion, and projection ownership by `gjh_catalog_reader`.

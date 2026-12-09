@@ -1,0 +1,43 @@
+import { supabase } from '../supabase'
+import type { Charge,RentBasis } from '../domain/costs'
+import type { Category } from '../discover/catalog'
+
+export type PublicPreview={title:string;locality_id:string;category:Category;rent_basis:RentBasis|null;point:[number,number];charges:Charge[];
+  precision:'approx_area'|'exact_society';source_url?:string;posted_on?:string;property_id?:string;broker_hint?:boolean;society?:string}
+export type ReviewState='private'|'pending'|'needs_changes'|'approved'|'revoked'
+export type ShareStatus={id:string;state:ReviewState;reason?:string|null;listing_id?:string|null}
+export type QueueItem=ShareStatus & {
+  preview:PublicPreview; input_kind:string; flags:string[]; reviewer_contact:string|null; claimable:boolean;
+  duplicates:{id:string;title:string}[];
+}
+export type ReportKind='claim'|'taken'|'remove'
+export type ListingReport={id:string;listing_id:string;kind:ReportKind;title:string;reason:string|null}
+export type Location={id:string;name:string;point:[number,number]|null}
+export type PgPlace={id:string;title:string;locality_id:string;point:[number,number]}
+
+async function call<T>(name:string,args:Record<string,unknown>,signal?:AbortSignal):Promise<T> {
+  if(!supabase) throw Error('Curation is unavailable.')
+  const query=supabase.rpc(name,args)
+  const result=await (signal ? query.abortSignal(signal):query)
+  if(result.error) throw Error(result.status===400||result.status===409
+    ? result.error.message : 'Could not complete this curation action.')
+  return result.data as T
+}
+export const isCurator=(signal?:AbortSignal)=>call<boolean>('curation_role',{},signal)
+export const getQueue=(signal?:AbortSignal)=>call<QueueItem[]>('list_curation',{},signal)
+export const getShare=(lead:string,signal?:AbortSignal)=>call<ShareStatus|null>('share_status',{p_lead:lead},signal)
+export const curationLocalities=(signal?:AbortSignal)=>call<Location[]>('tenant_localities',{},signal)
+export const pgPlaces=(locality:string,signal?:AbortSignal)=>call<PgPlace[]>('curation_pg_places',{p_locality:locality},signal)
+export const submitShare=(lead:string,key:string,preview:PublicPreview,contact:string|null)=>
+  call<ShareStatus>('submit_share',{p_key:key,p_lead:lead,p_preview:preview,p_consent:true,p_reviewer_contact:contact})
+export const submitIntake=(draft:string,key:string,preview:PublicPreview)=>
+  call<ShareStatus>('submit_intake',{p_key:key,p_draft:draft,p_preview:preview})
+export const decideShare=(id:string,action:'approve'|'needs_changes'|'revoke',evidence:object)=>
+  call<ShareStatus>('review_share',{p_request:id,p_action:action,p_evidence:evidence})
+export const claimShare=(id:string)=>call<boolean>('claim_curation',{p_request:id})
+export const getReports=(signal?:AbortSignal)=>call<ListingReport[]>('list_reports',{},signal)
+export const submitReport=(listing:string,kind:ReportKind,reason:string)=>
+  call('report_listing',{p_listing:listing,p_kind:kind,p_reason:reason})
+export const resolveReport=(report:string,action:'dismiss'|'taken'|'remove')=>call('resolve_report',{p_report:report,p_action:action})
+export const listingAction=(listing:string,action:'bump'|'reconfirm'|'withdraw')=>
+  call('curator_listing_action',{p_listing:listing,p_action:action})
