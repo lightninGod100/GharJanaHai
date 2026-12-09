@@ -5,6 +5,8 @@ import { calculateCosts, chargeAmount, type Charge, type ChargeType } from '../d
 import { categories, fetchDetail, formatCatalogDate, formatMoney, precisionLabel, rentText, type CatalogRef } from './catalog'
 import { SaveListing } from '../hunt/SaveListing'
 import { DetailContext } from '../commute/Details'
+import { Contact } from '../connect/Contact'
+import { photoURL, usePhotos } from '../connect/data'
 
 const chargeLabels: Record<ChargeType, string> = {
   rent: 'Rent', maintenance: 'Maintenance', deposit: 'Deposit', setup: 'One-time setup', brokerage: 'Brokerage',
@@ -33,6 +35,7 @@ export function ListingDetail({ kind }: { kind: CatalogRef['kind'] }) {
     retry: false,
   })
   const listing = detail.data
+  const photos=usePhotos(listing?.kind==='vacancy' && listing.contact_kind==='tenant_request' ? [listing.id] : [])
   const costs = listing && calculateCosts(listing.charges, listing.rent_basis)
   return (
     <main className="detail-shell">
@@ -46,7 +49,10 @@ export function ListingDetail({ kind }: { kind: CatalogRef['kind'] }) {
           <article className="detail-card">
             <p className="detail-meta">{categories[listing.category]} · {listing.locality} · {precisionLabel(listing)}</p>
             <h1>{listing.title}</h1>
+            {photos.data?.[listing.id] && <img className="room-photo-detail" loading="lazy"
+              alt="Public room photo" src={photoURL(photos.data[listing.id]!.detail_key)}/>}
             <SaveListing key={listing.kind + listing.id} source={listing} />
+            {listing.kind==='vacancy' && listing.contact_kind==='tenant_request' && <Contact id={listing.id}/>}
             {listing.is_demo && <p className="demo-notice">Demo listing · example data only</p>}
             {listing.kind === 'place' ? <p>Availability unknown</p> : <>
               <p className="detail-price">{rentText(listing)}</p>

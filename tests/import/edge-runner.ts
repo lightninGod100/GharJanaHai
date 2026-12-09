@@ -1,4 +1,5 @@
 import { createAttachmentHandler, createExtractHandler } from '../../supabase/functions/_shared/import-handlers.ts'
+import { createTenantMedia } from '../../supabase/functions/_shared/tenant-media.ts'
 
 const url = 'https://cbrdkbgfgrricmimeaed.supabase.co'
 if (Deno.env.get('VITE_SUPABASE_URL')?.replace(/\/$/,'') !== url) throw new Error('Verified Dev required')
@@ -53,11 +54,17 @@ const providerFetch=(async (input:Parameters<typeof fetch>[0],opts?:RequestInit)
   if (text.includes('S4_PROVIDER_ERROR')) return Response.json({error:'synthetic provider failure'},{status:503})
   if (text.includes('S4_PROVIDER_TIMEOUT')) throw new DOMException('Synthetic timeout','TimeoutError')
   if (text.includes('S4_DELAYED')) await new Promise((resolve)=>setTimeout(resolve,3500))
+  const tenant=text.includes('Synthetic S5')
+  const tenantCharges=tenant ? [
+    {type:'rent',amount_inr:12000,state:'amount',due:'monthly',multiplier_months:null,multiplier_basis:null,first_payment_at_signing:true},
+    {type:'deposit',amount_inr:24000,state:'amount',due:'signing',multiplier_months:null,multiplier_basis:null,first_payment_at_signing:null},
+    {type:'setup',amount_inr:1000,state:'amount',due:'signing',multiplier_months:null,multiplier_basis:null,first_payment_at_signing:null},
+  ] : []
   return Response.json({
     status:'completed',
     output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({
       title:'Synthetic extracted room',category:'room',city:'Pune',locality:'Kharadi',
-      society:null,phone:'9876543210',rent_basis:'flat',charges:[],
+      society:null,phone:'9876543210',rent_basis:tenant ? 'room' : 'flat',charges:tenantCharges,
       supporting_snippets:['Demo rent 12000'],uncertainty:[],charge_evidence:[],
       household:{diet:null,gender:null,furnishing:null,vibe:null,no_smoking:null,no_alcohol:null,attached_washroom:null},
     })}]}],
@@ -72,5 +79,6 @@ Deno.serve({hostname:'127.0.0.1',port:4184}, (request) => {
   if (path.pathname==='/metrics') return Response.json(measured(path.searchParams.get('key') ?? ''))
   if (path.pathname==='/extract') return createExtractHandler(settings)(request)
   if (path.pathname==='/attachment') return createAttachmentHandler(settings)(request)
+  if (path.pathname==='/tenant-media') return createTenantMedia(settings)(request)
   return new Response(null,{status:404})
 })

@@ -11,7 +11,7 @@ const devLogin = import.meta.env.DEV &&
 function AuthReturn() {
   const [intent] = useState(readIntent)
   useEffect(() => {
-    if (intent?.kind === 'hunt') clearIntent()
+    if (intent?.kind === 'hunt' || intent?.kind==='tenant') clearIntent()
   }, [intent])
   return <Navigate to={intentPath(intent)} replace />
 }
@@ -27,7 +27,7 @@ export function Choose() {
     const pending = readIntent()
     const destination = intentPath(pending)
     clearIntent()
-    navigate(pending?.kind === 'hunt' ? '/' : destination, { replace: true })
+    navigate(pending?.kind === 'hunt' || pending?.kind==='tenant' ? '/' : destination, { replace: true })
   }
 
   async function google() {
@@ -73,9 +73,11 @@ export function Choose() {
       <header className="app-banner"><Link to="/">GharJanaHai</Link></header>
       <section className="hunt-panel auth-panel">
         <h1>{chosen ? 'Sign in' : 'How are you using GharJanaHai?'}</h1>
-        {!chosen ? <button className="path-card" type="button" onClick={() => setChosen(true)}>
+        {!chosen ? <><button className="path-card" type="button" onClick={() => setChosen(true)}>
           <strong>I want to find a place</strong><span>Save places and manage your private hunt.</span>
-        </button> : <>
+        </button><button className="path-card" type="button" onClick={()=>setChosen(true)}>
+          <strong>I have a room</strong><span>Post your room and manage contact requests.</span>
+        </button></> : <>
           <button className="hunt-primary" type="button" disabled={!supabase || working} onClick={() => void google()}>
             Continue with Google
           </button>

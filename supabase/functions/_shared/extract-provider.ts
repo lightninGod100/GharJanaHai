@@ -50,9 +50,9 @@ export const validObjectSize = (response: Response) => {
   return !Number.isFinite(value) || value<=400000
 }
 
-const validDimensions=(width:number,height:number)=>width>0 && height>0 && Math.max(width,height)<=1200
+const validDimensions=(width:number,height:number,maxEdge:number)=>width>0 && height>0 && Math.max(width,height)<=maxEdge
 
-function jpegDimensions(bytes:Uint8Array) {
+function jpegDimensions(bytes:Uint8Array,maxEdge:number) {
   if (bytes[0]!==255 || bytes[1]!==216 || bytes[bytes.length-2]!==255 || bytes[bytes.length-1]!==217) return false
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
   let pointer=2
@@ -63,14 +63,14 @@ function jpegDimensions(bytes:Uint8Array) {
     const length=view.getUint16(pointer)
     if (length<2 || pointer+length>=bytes.length) return false
     if (marker===192 || marker===193 || marker===194) {
-      return length>=8 && validDimensions(view.getUint16(pointer+5),view.getUint16(pointer+3))
+      return length>=8 && validDimensions(view.getUint16(pointer+5),view.getUint16(pointer+3),maxEdge)
     }
     pointer+=length
   }
   return false
 }
 
-function webpDimensions(bytes:Uint8Array) {
+function webpDimensions(bytes:Uint8Array,maxEdge:number) {
   if (bytes.length<30 || String.fromCharCode(...bytes.slice(0,4))!=='RIFF' ||
     String.fromCharCode(...bytes.slice(8,12))!=='WEBP') return false
   const view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength)
@@ -79,20 +79,20 @@ function webpDimensions(bytes:Uint8Array) {
   if (chunk==='VP8X') {
     const width=(bytes[24]|(bytes[25]<<8)|(bytes[26]<<16))+1
     const height=(bytes[27]|(bytes[28]<<8)|(bytes[29]<<16))+1
-    return validDimensions(width,height)
+    return validDimensions(width,height,maxEdge)
   }
   if (chunk==='VP8L' && bytes[20]===47) {
     const packed=view.getUint32(21,true)
-    return validDimensions((packed&0x3fff)+1,((packed>>>14)&0x3fff)+1)
+    return validDimensions((packed&0x3fff)+1,((packed>>>14)&0x3fff)+1,maxEdge)
   }
   if (chunk==='VP8 ' && bytes[23]===157 && bytes[24]===1 && bytes[25]===42)
-    return validDimensions(view.getUint16(26,true)&0x3fff,view.getUint16(28,true)&0x3fff)
+    return validDimensions(view.getUint16(26,true)&0x3fff,view.getUint16(28,true)&0x3fff,maxEdge)
   return false
 }
 
-export function compressedImage(bytes:Uint8Array,mime:ObjectRef['mime']) {
+export function compressedImage(bytes:Uint8Array,mime:ObjectRef['mime'],maxEdge=1200) {
   return bytes.length>=16 && bytes.length<=400000 &&
-    (mime==='image/jpeg' ? jpegDimensions(bytes) : webpDimensions(bytes))
+    (mime==='image/jpeg' ? jpegDimensions(bytes,maxEdge) : webpDimensions(bytes,maxEdge))
 }
 
 function inEnum(value:unknown,allowed:string[]) {

@@ -1,8 +1,6 @@
 type Crop = { left: number; top: number; right: number; bottom: number }
 type Encoded = Blob & { type: 'image/jpeg' | 'image/webp' }
-const targetSize=250_000
 const hardLimit=400_000
-const maxEdge=1200
 
 async function decode(file:Blob) {
   if (typeof createImageBitmap==='function') {
@@ -32,7 +30,9 @@ function encode(canvas:HTMLCanvasElement,type:Encoded['type'],quality:number) {
   return new Promise<Blob|null>((resolve)=>canvas.toBlob(resolve,type,quality))
 }
 
-export async function compressSource(file:Blob,crop:Crop={left:0,top:0,right:0,bottom:0}):Promise<Encoded> {
+export async function compressSource(file:Blob,crop:Crop={left:0,top:0,right:0,bottom:0},
+  {maxEdge=1200,targetSize=250_000,jpegOnly=false}={},
+):Promise<Encoded> {
   if (file.size>32_000_000) throw Error('Choose an image under 32 MB.')
   const image=await decode(file)
   try {
@@ -50,7 +50,7 @@ export async function compressSource(file:Blob,crop:Crop={left:0,top:0,right:0,b
       context.fillStyle='#fff'
       context.fillRect(0,0,canvas.width,canvas.height)
       context.drawImage(image.value,x,y,width,height,0,0,canvas.width,canvas.height)
-      const webp=await encode(canvas,'image/webp',i===0?.86:.77)
+      const webp=jpegOnly ? null : await encode(canvas,'image/webp',i===0?.86:.77)
       output=webp?.type==='image/webp' ? webp : await encode(canvas,'image/jpeg',i===0?.88:.8)
       if (output && output.size<=targetSize) break
       scale*=.83

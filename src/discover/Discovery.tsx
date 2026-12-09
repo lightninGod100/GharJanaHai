@@ -9,6 +9,7 @@ import { DiscoveryFilters } from './DiscoveryFilters'
 import { useCommute, useHubs, type Point } from '../commute/data'
 import { OfficePicker, useOffice } from '../commute/Office'
 import { CommuteSummary } from '../commute/Details'
+import { photoURL, usePhotos } from '../connect/data'
 import './discovery.css'
 
 const DiscoveryMap = lazy(() => import('./DiscoveryMap'))
@@ -55,6 +56,7 @@ export function Discovery() {
   const cards = Array.from(new Map(result.data?.pages.flatMap((page) =>
     page.cards.map((card) => [catalogKey(card), card] as const))).values())
   const commute = useCommute(cards, destination, destination !== null && !rangeInvalid)
+  const photos=usePhotos(cards.filter(card=>card.kind==='vacancy' && card.contact_kind==='tenant_request').map(card=>card.id))
   const officePoint = destination?.kind === 'custom' ? destination.point
     : hubs.data?.hubs.find((hub) => hub.slug === destination?.slug)?.point ?? null
   const pins = result.data?.pages[0]?.pins ?? []
@@ -102,7 +104,8 @@ export function Discovery() {
     <main className="discover-shell">
       <header className="app-banner">
         <h1>GharJanaHai</h1>
-        <nav className="app-links" aria-label="Main"><span>Pune</span><Link to="/hunt">My Hunt</Link></nav>
+        <nav className="app-links" aria-label="Main"><span>Pune</span><Link to="/hunt">My Hunt</Link>
+          <Link to="/post">Post a room</Link><Link to="/requests">Requests</Link></nav>
       </header>
       <div className="discovery-intro"><h2>Find a place in Pune</h2></div>
       <OfficePicker placing={placing} onPlace={() => setPlacing(true)}
@@ -139,6 +142,8 @@ export function Discovery() {
                 {cards.map((card) => {
                   const key = catalogKey(card)
                   return <li key={key} className={key === active ? 'listing-card is-active' : 'listing-card'}>
+                    {photos.data?.[card.id] && <img className="room-photo-thumb" loading="lazy"
+                      alt="Public room thumbnail" src={photoURL(photos.data[card.id]!.thumbnail_key)}/>}
                     <div className="listing-meta"><span>{categories[card.category]}</span>{card.is_demo && <span>Demo</span>}</div>
                     <h4><Link ref={(element) => {
                       if (element) cardLinks.current.set(key, element)

@@ -4,6 +4,9 @@ import { ListingDetail } from './discover/ListingDetail'
 import { AuthCallback, Choose } from './auth/Choose'
 import { HuntAccess, HuntList, Lead } from './hunt/Hunt'
 import { ImportPage } from './import/Import'
+import { TenantAccess } from './post/TenantAccess'
+import { PostRoom } from './post/PostRoom'
+import { Requests } from './connect/Requests'
 
 export default function App() {
   return (
@@ -17,6 +20,8 @@ export default function App() {
         <Route path="/hunt/new" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
         <Route path="/hunt/:id" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
         <Route path="/import/:id?" element={<HuntAccess>{(owner) => <ImportPage owner={owner} />}</HuntAccess>} />
+        <Route path="/post" element={<TenantAccess path="/post">{owner=><PostRoom owner={owner}/>}</TenantAccess>}/>
+        <Route path="/requests" element={<TenantAccess path="/requests">{owner=><Requests owner={owner}/>}</TenantAccess>}/>
         <Route
           path="*"
           element={

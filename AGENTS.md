@@ -11,3 +11,5 @@
 - Cover relevant failure, boundary and unauthorized-access cases. Never weaken assertions, skip failing tests or widen tolerances to make a build pass. Correct a genuine test defect with a recorded reason. Get approval before changing the expected behavior.
 - Reserve unit tests for tricky pure calculations, such as cost totals, rent multipliers and unknown, included or zero amounts.
 - Review the full test diff before completing each slice, including SQL tests outside `tests/`.
+- During red and green iterations, run only the current slice’s integration and Playwright tests. Run the full regression suite once after the slice passes and before its checkpoint commit.
+- Reuse existing test fixtures and helpers. Keep tests focused on acceptance cases and omit per-slice test READMEs.

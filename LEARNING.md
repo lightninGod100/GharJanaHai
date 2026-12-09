@@ -9,3 +9,5 @@
 - PostgREST custom errors require a `headers` object in the detail JSON, even when it is empty. Omitting it turned a private-lead 404 into a 500 in integration tests.
 
 - Mixed-width migration prefixes can sort follow-up SQL before the tables and roles it depends on. Verify the CLI order against an empty database and use fixed-width UTC timestamps for new versions.
+- Scope revealed contact state to both the viewer and the listing so navigation cannot carry a previously revealed handle into another listing.
+- Public photo withdrawal removes the listing reference immediately. A prior public download can remain cached for its advertised five-minute lifetime, so verify origin removal with a fresh URL.
