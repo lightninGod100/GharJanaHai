@@ -105,7 +105,8 @@ export function Discovery() {
       <header className="app-banner">
         <h1>GharJanaHai</h1>
         <nav className="app-links" aria-label="Main"><span>Pune</span><Link to="/hunt">My Hunt</Link>
-          <Link to="/post">Post a room</Link><Link to="/requests">Requests</Link></nav>
+          <Link to="/post">Post a room</Link><Link to="/requests">Requests</Link>
+          <Link to="/waitlist">For Landlords / PG Owners</Link></nav>
       </header>
       <div className="discovery-intro"><h2>Find a place in Pune</h2></div>
       <OfficePicker placing={placing} onPlace={() => setPlacing(true)}

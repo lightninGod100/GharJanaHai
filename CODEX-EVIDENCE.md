@@ -118,3 +118,15 @@ An attributed Pune OpenStreetMap extract yielded 128 valid, named hostel and stu
 `cleanup-imports` was deployed to Dev and its `0 2 * * *` UTC job registered. The operator invoked the same Vault-backed `pg_net` path used by Cron. The deployed endpoint returned 200 and persisted the successful run timestamp. Separate real Storage tests verified physical removal, preservation of notes, reconciliation after a late object, and recovery from a lost response. A scheduled wall-clock execution was not observed during this run.
 
 The participant applied `20261208165902_permission_visibility.sql` to hosted Dev (`gharjanahai-dev`, `cbrdkbgfgrricmimeaed`). The rollback check in `tests/curation/lifecycle.integration.sql` passed with exit 0. It verified `permission_path_verified`, exclusion of blank poster contacts, hiding after verifier deletion, and projection ownership by `gjh_catalog_reader`.
+
+## Slice 7 · Waitlist and Pune release journey
+
+The participant applied `20261208172000_waitlist.sql` to the same hosted Dev project and ran Wrangler, Vitest, and Playwright locally. Typecheck, lint, and build passed with exit 0. The build completed in 1.78 seconds and reported the existing large-chunk advisory.
+
+- **Waitlist integration (2/2, 30.8 seconds).** With local Wrangler on port 8788, production-mode Wrangler on port 8789, and hosted Dev, S7-01 verified local fallback and HTTP 400 for missing or loopback visitor IPs in production mode. Spoofed forwarding and environment headers had no effect. Concurrent email and Indian phone variants each produced one normalized row. Invalid property types, missing contact, and both contact fields returned 400. Anonymous private-schema REST access and direct `join_waitlist` RPC calls were denied. S7-02 verified 30 concurrent successes despite rotating forwarding headers, a 31st submission returning 429 with `Retry-After` at most 900 seconds and no new row, and a successful submission after window rollover.
+- **Waitlist browser journey (1/1, 5.5 seconds).** A signed-out visitor opened the landlord and PG owner waitlist, saw the alert for an invalid phone submission (400), and received confirmation after submitting a valid email (200).
+- **Pune hunt smoke, S7-03 (2/2).** Desktop passed in 20.6 seconds and mobile in 10.5 seconds. Both runs browsed from EON IT Park, filtered for no smoking and an attached washroom, checked bike and car baselines, saved through sign-in, imported a screenshot, corrected its charge basis, and compared costs. A share with no usable contact stayed private. A second account could access neither the private hunt record nor its attachment.
+
+The participant shared local failures with Codex. Codex fixed the draft-save remount and React Router hook shadowing, Miniflare loopback IP handling, and waitlist label associations. The test assertions were preserved.
+
+Pre-launch verification still includes the S7-04 live OpenAI legibility and cost pilot, a clean empty-database migration replay, live Google OAuth through `/auth/callback`, a live Geoapify refresh, and the Cloudflare Pages production deploy.

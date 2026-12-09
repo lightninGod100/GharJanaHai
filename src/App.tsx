@@ -8,11 +8,13 @@ import { TenantAccess } from './post/TenantAccess'
 import { PostRoom } from './post/PostRoom'
 import { Requests } from './connect/Requests'
 import { CuratorOnly,CuratorQueue } from './curation/Queue'
+import { Waitlist } from './waitlist/Waitlist'
 
 export default function App() {
   return (
       <Routes>
         <Route path="/" element={<Discovery />} />
+        <Route path="/waitlist" element={<Waitlist />} />
         <Route path="/listing/:id" element={<ListingDetail kind="vacancy" />} />
         <Route path="/place/:id" element={<ListingDetail kind="place" />} />
         <Route path="/choose" element={<Choose />} />
