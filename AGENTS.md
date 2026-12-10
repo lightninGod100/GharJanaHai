@@ -2,7 +2,8 @@
 
 - Follow the parent project's discussion-first rule. Wait for a clear go-ahead before changing files.
 - Use requirement.md for scope and keep public-listing rollout distinct from private tracker coverage.
-- Record actual mistakes, gotchas and engineering lessons in LEARNING.md as they arise.
+- Record root causes, architectural and approach lessons, and reusable principles from real mistakes in LEARNING.md. Keep one-off function patches and minor adapter quirks in their implementation history.
+- Update data/DESIGN-DECISIONS.md at meaningful product or architecture milestones with concise, concrete decisions only—keep it lean and avoid bloat.
 
 ## Test-first rules
 

@@ -129,4 +129,14 @@ The participant applied `20261208172000_waitlist.sql` to the same hosted Dev pro
 
 The participant shared local failures with Codex. Codex fixed the draft-save remount and React Router hook shadowing, Miniflare loopback IP handling, and waitlist label associations. The test assertions were preserved.
 
-Pre-launch verification still includes the S7-04 live OpenAI legibility and cost pilot, a clean empty-database migration replay, live Google OAuth through `/auth/callback`, a live Geoapify refresh, and the Cloudflare Pages production deploy.
+### Live extraction follow-up
+
+The participant ran typecheck and lint, deployed `extract` to hosted Dev, and verified a live request through `/functions/v1/extract` using `gpt-4.1-mini`. The synthetic Kharadi listing returned the room category and rent basis, the society name, and a matched Pune locality candidate. All five charges passed validation. The response preserved ₹14,500 monthly rent, included maintenance, a two-month room-rent deposit due at signing, a ₹3,000 setup charge due at signing, and zero brokerage. It also captured the expected dietary preference, gender preference, furnishing, vibe, smoking rule, and attached washroom. The participant removed the synthetic draft from Dev.
+
+### 2026-12-10 · Pune ingestion hardening
+
+- The participant applied `supabase/migrations/20261210120000_ingestion_hardening.sql`, adding Facebook `/permalink/` URL support and 20 Pune localities. They deployed the updated `extract` Edge Function to hosted Dev (`gharjanahai-dev`, `cbrdkbgfgrricmimeaed`) with `gpt-4.1-mini` at `temperature: 0`.
+- The participant ran `npm run typecheck` and `npm run lint`. Both exited 0, with local `data/` excluded from lint.
+- Against deployed `extract`, the participant evaluated 56 real Pune samples kept locally under gitignored `data/`. The set included 17 Reddit, 6 Facebook, 24 WhatsApp, 8 Telegram, and one compressed 75 KB listing screenshot. Completion rose from 42/56 (75%) to 56/56 (100%), with zero failures. All 6 seeker posts were classified as `wanted_seeker`, and stylized amounts such as `₹𝟯𝟳𝗞` and `₹𝟭 𝗟` were normalized accurately. Billed usage was 53,597 input and 19,319 output tokens, about US$0.0523 total (₹4.45, or roughly 8 paise per item).
+
+**Pending before launch:** S7-04 street-board photo legibility pilot, clean empty-database migration replay, live Google OAuth through `/auth/callback`, live Geoapify commute refresh, real Pune curated listings rollout, and Cloudflare Pages production deploy.

@@ -135,6 +135,9 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
   const action=useMutation({
     mutationKey:attemptsKey,
     mutationFn:async(mode:'ai'|'draft'|'hunt')=>{
+      const title=review.title?.trim() ?? ''
+      const city=review.city?.trim() ?? ''
+      if (mode==='hunt' && (!title || !city)) throw Error('Enter a title and city before saving to My Hunt.')
       if (!point && (longitude || latitude)) throw Error('Enter valid longitude and latitude, or leave both blank.')
       const item=await saveDraft(draft ? {id:draft.id,text,review:fields} : {create_key:createKey,input_kind:kind,text,review:fields})
       let latest=item
@@ -145,9 +148,6 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
       queryClient.setQueryData(draftKey(owner,item.id),latest)
       void queryClient.invalidateQueries({queryKey:listKey(owner),exact:true})
       if (mode==='hunt') {
-        const title=review.title?.trim()
-        const city=review.city?.trim()
-        if (!title || !city) { navigate(`/import/${item.id}`,{replace:true});throw Error('Enter a title and city before saving to My Hunt.') }
         const id=await finishDraft(item.id,{
           title,city,point,category:review.category ?? 'room',rent_basis:review.rent_basis ?? null,
           charges:reviewCharges(review.charges),notes:review.notes ?? '',visit_date:null,status:'shortlisted',
@@ -239,7 +239,6 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
       </div>}
       {working && <p role="status">Updating private draft…</p>}
       {(notice || persistedNotice) && <p role="status">{notice || persistedNotice}</p>}
-      {failure && <p role="alert">{failure}</p>}
       <fieldset disabled={working || !editable}>
         <legend>Review lead</legend>
         <div className="hunt-field-grid">
@@ -279,6 +278,7 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
           <textarea id="import-notes" maxLength={4000} value={review.notes ?? ''} onChange={(e)=>setReview({...review,notes:e.target.value})} rows={3}/></div>
         <ChargesEditor charges={reviewCharges(review.charges)} onChange={(charges)=>setReview({...review,charges})}/>
       </fieldset>
+      {failure && <p role="alert">{failure}</p>}
       {editable ? <div className="hunt-actions">
         <button className="hunt-secondary" type="submit" disabled={working || preparing}>Save draft</button>
         {!curation && <button className="hunt-primary" type="button" disabled={working || preparing} onClick={()=>action.mutate('hunt')}>Save to My Hunt</button>}

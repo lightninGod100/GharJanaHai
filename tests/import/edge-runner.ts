@@ -43,7 +43,7 @@ const providerFetch=(async (input:Parameters<typeof fetch>[0],opts?:RequestInit)
   if (input!=='https://api.openai.com/v1/responses' || typeof opts?.body!=='string') throw new Error('Unexpected provider request')
   const request=JSON.parse(opts.body)
   const content=request.input?.[0]?.content
-  if (request.store!==false || request.model!=='gpt-6.1-terra' || request.text?.format?.strict!==true ||
+  if (request.store!==false || request.model!=='gpt-4.1-mini' || request.text?.format?.strict!==true ||
     !Array.isArray(content) || opts.method!=='POST') throw new Error('Provider privacy contract failed')
   const image=content.find((part)=>part.type==='input_image')
   const text=String(content.find((part)=>part.type==='input_text')?.text ?? '')
@@ -63,7 +63,7 @@ const providerFetch=(async (input:Parameters<typeof fetch>[0],opts?:RequestInit)
   return Response.json({
     status:'completed',
     output:[{type:'message',content:[{type:'output_text',text:JSON.stringify({
-      title:'Synthetic extracted room',category:'room',city:'Pune',locality:'Kharadi',
+      title:'Synthetic extracted room',post_intent:'rent_offer',category:'room',city:'Pune',locality:'Kharadi',
       society:null,phone:'9876543210',rent_basis:tenant ? 'room' : 'flat',charges:tenantCharges,
       supporting_snippets:['Demo rent 12000'],uncertainty:[],charge_evidence:[],
       household:{diet:null,gender:null,furnishing:null,vibe:null,no_smoking:null,no_alcohol:null,attached_washroom:null},

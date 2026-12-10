@@ -3,7 +3,7 @@ import { defineConfig, globalIgnores } from 'eslint/config'
 import tseslint from 'typescript-eslint'
 
 export default defineConfig([
-  globalIgnores(['dist', 'coverage', 'playwright-report', 'test-results', '.wrangler']),
+  globalIgnores(['dist', 'coverage', 'playwright-report', 'test-results', '.wrangler', 'data']),
   js.configs.recommended,
   tseslint.configs.recommended,
 ])

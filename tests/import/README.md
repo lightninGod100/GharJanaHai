@@ -32,6 +32,6 @@ Stop the runner after testing. The suites remove only their own confirmed object
 
 ## Hosted function setup
 
-Deploy `extract` and `attachment` to the verified target. Both functions authenticate by validating the actual user's bearer JWT against Supabase Auth. In a hosted project whose gateway only supports legacy JWT validation, configure its gateway to pass requests through to the handler's explicit verification. Set the operator's `OPENAI_API_KEY` as a Supabase function secret before live AI use. The optional `OPENAI_MODEL` defaults to `gpt-6.1-terra`. A missing provider key leaves manual review available.
+Deploy `extract` and `attachment` to the verified target. Both functions authenticate by validating the actual user's bearer JWT against Supabase Auth. In a hosted project whose gateway only supports legacy JWT validation, configure its gateway to pass requests through to the handler's explicit verification. Set the operator's `OPENAI_API_KEY` as a Supabase function secret before live AI use. The optional `OPENAI_MODEL` defaults to `gpt-4.1-mini`. A missing provider key leaves manual review available.
 
 The provider runner validates `store: false`, strict JSON schema and the inline image payload. Expiry/deletion blocks authorization immediately. The real source image remains eligible for the scheduled Storage API cleanup introduced in Slice 6. Separate OpenAI processing retention applies when live extraction is enabled. [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data)
