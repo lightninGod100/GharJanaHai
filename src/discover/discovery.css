@@ -32,6 +32,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 }
 .app-banner h1, .app-banner a { margin: 0; color: var(--brand); font-size: 1.25rem; font-weight: 750; text-decoration: none; }
 .app-banner span { color: #244b53; font-weight: 700; }
+.app-links { display: flex; align-items: center; gap: clamp(.7rem, 2vw, 1.3rem); flex-wrap: wrap; }
 .discovery-intro, .filter-panel, .discovery-columns { margin-inline: clamp(1rem, 5vw, 4rem); }
 .discovery-intro h2 { font-size: clamp(1.55rem, 4vw, 2.6rem); line-height: 1.1; margin: 1.4rem 0 1.1rem; letter-spacing: -.045em; }
 .filter-panel { background: var(--paper); border: 1px solid var(--line); border-radius: 1rem; padding: .8rem 1rem; }
@@ -113,6 +114,7 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .listing-card .listing-price { color: var(--brand); font-size: 1rem; font-weight: 750; }
 .more-results { margin-top: .6rem; }
 .result-message { padding: .7rem; }
+.commute-credit, .strict-filter-hint { margin: .65rem 0 0; color: var(--soft-ink); font-size: .83rem; }
 
 .detail-content { width: min(760px, calc(100% - 2rem)); margin: 1.5rem auto; }
 .back-link { display: inline-block; margin-bottom: .75rem; color: var(--brand); }
@@ -134,6 +136,9 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 .listing-dates dd { margin: 0; }
 
 @media (max-width: 740px) {
+  .app-banner { padding: .65rem .9rem; gap: .4rem; flex-wrap: wrap; }
+  .app-links { gap: .45rem .75rem; }
+  .app-links a, .app-links span { font-size: .85rem; }
   .discovery-columns { grid-template-columns: minmax(0, 1fr); gap: .4rem; }
   .map-surface { min-height: 235px; height: 36vh; }
   .result-sheet {

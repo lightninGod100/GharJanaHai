@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { clearIntent, readIntent, setIntent } from '../auth/intent'
 import { useAuth } from '../auth/session'
 import type { CatalogRef } from '../discover/catalog'
-import { saveListing } from './data'
+import { loadHunt, saveListing } from './data'
 
 export function SaveListing({ source }: { source: CatalogRef }) {
   const { user } = useAuth()
@@ -17,6 +17,11 @@ function SaveListingAction({ source }: { source: CatalogRef }) {
   const queryClient = useQueryClient()
   const resumed = useRef(false)
   const { kind, id } = source
+  const leads = useQuery({
+    queryKey: ['hunt', user?.id, 'list'],
+    queryFn: ({ signal }) => loadHunt(signal),
+    enabled: Boolean(user), retry: false,
+  })
 
   const { mutate, data, error, isPending } = useMutation({
     mutationFn: saveListing,
@@ -26,6 +31,8 @@ function SaveListingAction({ source }: { source: CatalogRef }) {
       if (user) void queryClient.invalidateQueries({ queryKey: ['hunt', user.id] })
     },
   })
+  const existing = leads.data?.find((item) => item.source_ref?.kind === kind && item.source_ref.id === id)
+  const savedLeadId = data ?? existing?.id ?? null
 
   useEffect(() => {
     if (!ready || !user || resumed.current) return
@@ -45,7 +52,7 @@ function SaveListingAction({ source }: { source: CatalogRef }) {
   }
 
   return <div className="hunt-actions">
-    {user && data ? <><span role="status">Saved to My Hunt</span><Link to={`/hunt/${data}`}>Open saved lead</Link></>
+    {user && savedLeadId ? <><span role="status">Saved to My Hunt</span><Link to={`/hunt/${savedLeadId}`}>Open saved lead</Link></>
       : <button className="hunt-primary" type="button" disabled={!ready || isPending} onClick={save}>
         {isPending ? 'Saving…' : 'Save to My Hunt'}
       </button>}

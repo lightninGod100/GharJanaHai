@@ -27,6 +27,7 @@ export default function HuntMap({ pins, onPlace }: {
     let map: Map
     try {
       map = new Map({
+        cooperativeGestures: true,
         container: container.current,
         style: 'https://tiles.openfreemap.org/styles/liberty',
         center: initialPins.current[0]?.point ?? [78.9, 20.6],

@@ -15,14 +15,21 @@ export function Comparison({ items }: { items: HuntItem[] }) {
         const total = calculateCosts(item.charges, item.rent_basis)
         const rent = item.charges.find((charge) => charge.type === 'rent')
         const rentAmount = rent ? chargeAmount(rent, null, null) : null
+        const monthlyUnknown = !total.monthly.complete && total.monthly.amount === 0 &&
+          !item.charges.some((charge) => charge.due === 'monthly' &&
+            chargeAmount(charge, rentAmount, item.rent_basis) !== null)
+        const signingUnknown = !total.signing.complete && total.signing.amount === 0 &&
+          !item.charges.some((charge) =>
+            (charge.due === 'signing' || (charge.due === 'monthly' && charge.first_payment_at_signing === true)) &&
+            chargeAmount(charge, rentAmount, item.rent_basis) !== null)
         return <article key={item.id} className="hunt-compare-card" aria-label={item.title}>
           <h3>{item.title}</h3>
           <p>{item.rent_basis ? `Rent per ${formatRentBasis(item.rent_basis)}` : 'Rent basis unknown'}</p>
           <dl className="cost-totals">
-            <div><dt>Recurring monthly cost</dt><dd>{formatMoney(total.monthly.amount)}
-              {!total.monthly.complete && <small>Known subtotal</small>}</dd></div>
-            <div><dt>Cash due at signing</dt><dd>{formatMoney(total.signing.amount)}
-              {!total.signing.complete && <small>Known subtotal</small>}</dd></div>
+            <div><dt>Recurring monthly cost</dt><dd>{monthlyUnknown ? 'Unknown' : <>{formatMoney(total.monthly.amount)}
+              {!total.monthly.complete && <small>Known subtotal</small>}</>}</dd></div>
+            <div><dt>Cash due at signing</dt><dd>{signingUnknown ? 'Unknown' : <>{formatMoney(total.signing.amount)}
+              {!total.signing.complete && <small>Known subtotal</small>}</>}</dd></div>
           </dl>
           <dl className="charge-breakdown">
             {(Object.keys(chargeNames) as ChargeType[]).flatMap((type) => {

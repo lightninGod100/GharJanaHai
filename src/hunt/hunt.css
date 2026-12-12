@@ -1,10 +1,9 @@
-.app-links, .hunt-toolbar, .hunt-title, .hunt-actions {
+.hunt-toolbar, .hunt-title, .hunt-actions {
   display: flex;
   align-items: center;
   gap: .7rem;
   flex-wrap: wrap;
 }
-.app-links { gap: clamp(.7rem, 2vw, 1.3rem); }
 .hunt-actions { margin: .65rem 0; }
 .hunt-actions [role="status"] { font-weight: 650; color: var(--brand); }
 .hunt-content { max-width: 72rem; margin: 0 auto; padding: clamp(1rem, 4vw, 3rem); }

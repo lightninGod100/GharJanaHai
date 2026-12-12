@@ -29,6 +29,9 @@ export function DiscoveryFilters({ category, filters, onCategory, onChange, onCl
     onChange(next)
   }
 
+  const hasStrictFilters = filters.gender || filters.furnishing || filters.veg_only || filters.no_smoking ||
+    filters.no_alcohol || filters.attached_washroom || filters.vibe
+
   return (
     <section className="filter-panel" aria-label="Listing filters">
       <div className="filter-top">
@@ -78,6 +81,7 @@ export function DiscoveryFilters({ category, filters, onCategory, onChange, onCl
             onChange={(event) => set(name, event.target.checked)} />{label}</label>
         ))}
       </div>
+      {hasStrictFilters && <p className="strict-filter-hint">Strict filters only show listings with confirmed details.</p>}
     </section>
   )
 }

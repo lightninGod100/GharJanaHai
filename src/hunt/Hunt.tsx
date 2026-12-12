@@ -10,7 +10,7 @@ import { Comparison } from './Comparison'
 import { ImportSources } from '../import/Import'
 import { CuratorNav } from '../curation/Queue'
 import { SharePanel } from '../curation/Preview'
-import { loadHunt, loadLead, saveHunt, statuses, type HuntFields, type HuntItem, type Status } from './data'
+import { deleteLead, loadHunt, loadLead, saveHunt, statuses, type HuntFields, type HuntItem, type Status } from './data'
 import './hunt.css'
 
 const HuntMap = lazy(() => import('./HuntMap'))
@@ -68,11 +68,40 @@ function PrivateHunt({ children }: { children: ReactNode }) {
   </main>
 }
 
+function DeleteLeadAction({ label, disabled, pending, error, onConfirm }: {
+  label: string
+  disabled: boolean
+  pending: boolean
+  error: Error | null
+  onConfirm: () => void
+}) {
+  const [confirming, setConfirming] = useState(false)
+
+  if (!confirming) return <button className="hunt-secondary" type="button" disabled={disabled}
+    onClick={() => setConfirming(true)}>{label}</button>
+
+  return <>
+    <button className="hunt-secondary" type="button" disabled={disabled} onClick={onConfirm}>
+      {pending ? 'Deleting…' : 'Confirm delete'}
+    </button>
+    <button className="hunt-secondary" type="button" disabled={pending} onClick={() => setConfirming(false)}>Cancel</button>
+    {error && <p role="alert">{error.message}</p>}
+  </>
+}
+
 export function HuntList({ owner }: { owner: string }) {
   const [selection, setSelection] = useState<string[]>([])
   const [comparing, setComparing] = useState(false)
   const [filter, setFilter] = useState<Status | ''>('')
   const [showMap, setShowMap] = useState(false)
+  const queryClient = useQueryClient()
+  const deletion = useMutation({
+    mutationFn: deleteLead,
+    onSuccess: (_, id) => {
+      setSelection((current) => current.filter((candidate) => candidate !== id))
+      return queryClient.invalidateQueries({ queryKey: ['hunt', owner] })
+    },
+  })
   const leads = useQuery({ queryKey: ['hunt', owner, 'list'], queryFn: ({ signal }) => loadHunt(signal), retry: false })
   const items = leads.data ?? []
   const visible = items.filter((item) => !filter || item.status === filter)
@@ -123,8 +152,14 @@ export function HuntList({ owner }: { owner: string }) {
             <Link className="hunt-list-title" to={`/hunt/${item.id}`}>{item.title}</Link>
             <p>{item.city} · {categories[item.category]} · {statuses[item.status]}</p>
           </div>
-          <label className="hunt-select"><input type="checkbox" aria-label={`Select ${item.title}`}
-            checked={selection.includes(item.id)} onChange={(event) => select(item.id, event.target.checked)} /> Compare</label>
+          <div className="hunt-actions">
+            <label className="hunt-select"><input type="checkbox" aria-label={`Select ${item.title}`}
+              checked={selection.includes(item.id)} onChange={(event) => select(item.id, event.target.checked)} /> Compare</label>
+            <DeleteLeadAction label="Delete" disabled={deletion.isPending}
+              pending={deletion.isPending && deletion.variables === item.id}
+              error={deletion.variables === item.id ? deletion.error : null}
+              onConfirm={() => deletion.mutate(item.id)} />
+          </div>
         </li>)}
       </ul>
     </>}
@@ -171,10 +206,14 @@ function LeadForm({ owner, item }: { owner: string; item?: HuntItem }) {
     Number.isFinite(x) && x >= -180 && x <= 180 && Number.isFinite(y) && y >= -90 && y <= 90
     ? [x, y] : null
   const mutation = useMutation({ mutationFn: saveHunt })
+  const deletion = useMutation({
+    mutationFn: deleteLead,
+    onSuccess: () => { void queryClient.invalidateQueries({ queryKey: ['hunt', owner] }) },
+  })
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (mutation.isPending) return
+    if (mutation.isPending || deletion.isPending) return
     const form = new FormData(event.currentTarget)
     setFailure('')
     setSaved(false)
@@ -256,7 +295,14 @@ function LeadForm({ owner, item }: { owner: string; item?: HuntItem }) {
       <ChargesEditor charges={charges} onChange={setCharges} />
       {failure && <p role="alert">{failure}</p>}
       {saved && <p role="status">Lead saved</p>}
-      <button className="hunt-primary" type="submit" disabled={mutation.isPending}>{mutation.isPending ? 'Saving…' : 'Save lead'}</button>
+      <div className="hunt-actions">
+        <button className="hunt-primary" type="submit" disabled={mutation.isPending || deletion.isPending}>
+          {mutation.isPending ? 'Saving…' : 'Save lead'}
+        </button>
+        {item && <DeleteLeadAction label="Delete lead" disabled={mutation.isPending || deletion.isPending}
+          pending={deletion.isPending} error={deletion.error}
+          onConfirm={() => deletion.mutate(item.id, { onSuccess: () => navigate('/hunt', { replace: true }) })} />}
+      </div>
     </form>
     {item && !item.source_ref && <SharePanel lead={item} owner={owner}/>}
   </section>

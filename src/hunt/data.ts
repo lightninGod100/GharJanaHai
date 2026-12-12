@@ -67,6 +67,10 @@ export async function saveHunt(item: HuntFields & ({ id: string } | { create_key
   return savedId(await request('save_hunt', { p_item: item }))
 }
 
+export async function deleteLead(id: string) {
+  return Boolean(await request('delete_hunt', { p_id: id }))
+}
+
 export async function loadHunt(signal: AbortSignal) {
   const value = await request('list_hunt', {}, signal)
   if (!Array.isArray(value) || !value.every(isItem)) throw new Error('Unexpected private tracker response.')

@@ -56,6 +56,8 @@ export function Discovery() {
   const cards = Array.from(new Map(result.data?.pages.flatMap((page) =>
     page.cards.map((card) => [catalogKey(card), card] as const))).values())
   const commute = useCommute(cards, destination, destination !== null && !rangeInvalid)
+  const showCommuteCredit = destination && Object.values(commute.data ?? {}).some((context) =>
+    context.baseline && !context.is_demo)
   const photos=usePhotos(cards.filter(card=>card.kind==='vacancy' && card.contact_kind==='tenant_request').map(card=>card.id))
   const officePoint = destination?.kind === 'custom' ? destination.point
     : hubs.data?.hubs.find((hub) => hub.slug === destination?.slug)?.point ?? null
@@ -152,7 +154,8 @@ export function Discovery() {
                     }} to={catalogPath(card)} onFocus={() => setSelected(card)} onPointerEnter={() => setSelected(card)}>{card.title}</Link></h4>
                     <p>{card.locality} <span aria-hidden="true">·</span> {precisionLabel(card)}</p>
                     <p className="listing-price">{card.kind === 'place' ? 'Availability unknown' : rentText(card)}</p>
-                    {destination && <CommuteSummary title={card.title} context={commute.data?.[key]} pending={commute.isPending} />}
+                    {destination && <CommuteSummary title={card.title} context={commute.data?.[key]} pending={commute.isPending}
+                      precision={card.precision} locality={card.locality} compact />}
                     {card.kind === 'vacancy' && <>
                       {!card.cost_complete && <p><span className="cost-badge">Incomplete costs</span></p>}
                       {([
@@ -169,6 +172,10 @@ export function Discovery() {
             onClick={() => void result.fetchNextPage()}>
             {result.isFetchingNextPage ? 'Loading…' : result.isFetchNextPageError ? 'Retry loading more' : 'Load more'}
           </button>}
+          {showCommuteCredit && <p className="commute-credit">
+            Commute baselines powered by <a href="https://www.geoapify.com/">Geoapify</a>
+            {' · '}<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+          </p>}
         </section>
       </div>
     </main>

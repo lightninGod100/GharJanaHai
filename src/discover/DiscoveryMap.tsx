@@ -61,6 +61,7 @@ export default function DiscoveryMap(props: Props) {
     // Infrastructure failures leave the results and filters available.
     try {
       map = new Map({
+        cooperativeGestures: true,
         container: container.current,
         style,
         bounds: [[PUNE_EXTENT[0], PUNE_EXTENT[1]], [PUNE_EXTENT[2], PUNE_EXTENT[3]]],

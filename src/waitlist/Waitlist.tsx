@@ -43,7 +43,7 @@ export function Waitlist() {
 
   return <main className="hunt-shell">
     <header className="app-banner"><Link to="/">GharJanaHai</Link></header>
-    <section className="hunt-panel">
+    <section className="hunt-panel auth-panel">
       <h1>For Landlords and PG Owners</h1>
       <p>Coming soon. Join the waitlist to hear when you can list your property.</p>
       {state === 'done' ? <p role="status">You’re on the waitlist.</p> :

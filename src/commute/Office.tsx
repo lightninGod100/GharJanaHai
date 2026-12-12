@@ -83,8 +83,8 @@ export function OfficePicker({ placing, onPlace, onCancel, onConfirm }: {
     {placing && <>
       <p role="status">Click the map to place your office pin, or enter coordinates.</p>
       <form className="office-controls office-coordinates" onSubmit={submitPin}>
-        <label>Office longitude<input required name="office_longitude" type="number" step="any" min="-180" max="180" /></label>
         <label>Office latitude<input required name="office_latitude" type="number" step="any" min="-90" max="90" /></label>
+        <label>Office longitude<input required name="office_longitude" type="number" step="any" min="-180" max="180" /></label>
         <button className="hunt-primary" type="submit">Use coordinates</button>
       </form>
       {formError && <p role="alert">{formError}</p>}

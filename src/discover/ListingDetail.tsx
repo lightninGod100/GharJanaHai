@@ -38,9 +38,21 @@ export function ListingDetail({ kind }: { kind: CatalogRef['kind'] }) {
   const listing = detail.data
   const photos=usePhotos(listing?.kind==='vacancy' && listing.contact_kind==='tenant_request' ? [listing.id] : [])
   const costs = listing && calculateCosts(listing.charges, listing.rent_basis)
+  const rent = listing?.charges.find((charge) => charge.type === 'rent')
+  const rentAmount = rent ? chargeAmount(rent, null, null) : null
+  const monthlyUnknown = listing && costs && !costs.monthly.complete && costs.monthly.amount === 0 &&
+    !listing.charges.some((charge) => charge.due === 'monthly' &&
+      chargeAmount(charge, rentAmount, listing.rent_basis) !== null)
+  const signingUnknown = listing && costs && !costs.signing.complete && costs.signing.amount === 0 &&
+    !listing.charges.some((charge) =>
+      (charge.due === 'signing' || (charge.due === 'monthly' && charge.first_payment_at_signing === true)) &&
+      chargeAmount(charge, rentAmount, listing.rent_basis) !== null)
   return (
     <main className="detail-shell">
-      <header className="app-banner"><Link to="/">GharJanaHai</Link><span>Pune</span></header>
+      <header className="app-banner">
+        <Link to="/">GharJanaHai</Link>
+        <nav className="app-links" aria-label="Main"><span>Pune</span><Link to="/hunt">My Hunt</Link></nav>
+      </header>
       <div className="detail-content">
         <Link to="/" className="back-link">← Back to listings</Link>
         {valid && detail.isPending ? <p role="status">Loading listing…</p> :
@@ -62,8 +74,10 @@ export function ListingDetail({ kind }: { kind: CatalogRef['kind'] }) {
             </> : <>
               <p className="detail-price">{rentText(listing)}</p>
               <dl className="cost-totals">
-                <div><dt>Recurring monthly cost</dt><dd>{formatMoney(costs.monthly.amount)}{!costs.monthly.complete && <small>Known subtotal</small>}</dd></div>
-                <div><dt>Cash due at signing</dt><dd>{formatMoney(costs.signing.amount)}{!costs.signing.complete && <small>Known subtotal</small>}</dd></div>
+                <div><dt>Recurring monthly cost</dt><dd>{monthlyUnknown ? 'Unknown' : <>{formatMoney(costs.monthly.amount)}
+                  {!costs.monthly.complete && <small>Known subtotal</small>}</>}</dd></div>
+                <div><dt>Cash due at signing</dt><dd>{signingUnknown ? 'Unknown' : <>{formatMoney(costs.signing.amount)}
+                  {!costs.signing.complete && <small>Known subtotal</small>}</>}</dd></div>
               </dl>
               <dl className="charge-breakdown">
                 {(Object.entries(chargeLabels) as [ChargeType, string][]).flatMap(([type, label]) => {
