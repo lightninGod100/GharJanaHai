@@ -79,8 +79,8 @@ function webpDimensions(bytes:Uint8Array,maxEdge:number) {
   if (view.getUint32(4,true)+8!==bytes.length) return false
   const chunk=String.fromCharCode(...bytes.slice(12,16))
   if (chunk==='VP8X') {
-    const width=(bytes[24]|(bytes[25]<<8)|(bytes[26]<<16))+1
-    const height=(bytes[27]|(bytes[28]<<8)|(bytes[29]<<16))+1
+    const width=(view.getUint16(24,true)|(view.getUint8(26)<<16))+1
+    const height=(view.getUint16(27,true)|(view.getUint8(29)<<16))+1
     return validDimensions(width,height,maxEdge)
   }
   if (chunk==='VP8L' && bytes[20]===47) {
@@ -225,7 +225,18 @@ Set both amount_inr and multiplier_months to null when state is "included", "zer
   } catch {
     return {state:'ambiguous'} as const
   }
-  if (!response.ok) return {state:'confirmed_failure'} as const
+  if (!response.ok) {
+    const retryAfter=response.headers.get('Retry-After')
+    const retryAfterSeconds=retryAfter!==null && /^[0-9]+$/.test(retryAfter)
+      ? Math.min(300,Math.max(1,Number(retryAfter)))
+      : undefined
+    return {
+      state:'confirmed_failure',
+      status:response.status,
+      retryable:response.status===429 || response.status>=500,
+      retryAfterSeconds,
+    } as const
+  }
   try {
     const body:unknown=await response.json()
     const value=review(body)

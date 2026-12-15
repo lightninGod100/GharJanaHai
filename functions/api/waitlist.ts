@@ -109,7 +109,7 @@ export async function onRequest({ request, env }: { request: Request; env: Bindi
   const city = typeof body?.city === 'string' ? body.city.trim().toLowerCase() : ''
   const property = body?.property_type
   const contact = body && normalizeContact(body)
-  if (!contact || !cityNames.has(city) || (property !== 'flat' && property !== 'pg')) {
+  if (!contact || !cityNames.has(city) || (property !== 'flat' && property !== 'pg' && property !== 'broker')) {
     return reply(400, { error: 'Invalid waitlist details' })
   }
 

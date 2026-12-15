@@ -4,7 +4,7 @@ import { supabase } from '../supabase'
 export type ContactState='pending'|'accepted'|'declined'
 export type ContactChannel='whatsapp'|'telegram'|'linkedin'|'instagram'
 export type Handle={channel:ContactChannel;handle:string}
-export type RoomRequest={id:string;state:ContactState;at:string}
+export type RoomRequest={id:string;state:ContactState;at:string;intro_note:string|null}
 export type OwnedListing={id:string;title:string;state:string;is_live:boolean;expires_at:string;requests:RoomRequest[]}
 type Photos={thumbnail_key:string;detail_key:string}
 type Locality={id:string;name:string;point:[number,number]|null}
@@ -24,7 +24,9 @@ async function call<T>(name:string,input:Record<string,unknown>,signal?:AbortSig
 export const loadTenantLocalities=(signal?:AbortSignal)=>call<Locality[]>('tenant_localities',{},signal)
 export const publishRoom=(key:string,review:Record<string,unknown>)=>call<{id:string}>('publish_room',{p_key:key,p_review:review})
 export const getContactState=(listing:string,signal?:AbortSignal)=>call<{is_owner:boolean;state:ContactState|null}|null>('contact_state',{p_listing:listing},signal)
-export const requestContact=(listing:string)=>call<{id:string;state:ContactState}>('request_contact',{p_listing:listing})
+export const requestContact=(listing:string,intro?:string)=>call<{id:string;state:ContactState}>(
+  'request_contact',{p_listing:listing,...(intro !== undefined && {p_intro:intro})},
+)
 export const decideContact=(id:string,decision:'accepted'|'declined')=>call('decide_contact',{p_request:id,p_decision:decision})
 export const revealContact=(listing:string)=>call<Handle>('reveal_contact',{p_listing:listing})
 export const myListings=(signal?:AbortSignal)=>call<OwnedListing[]>('my_listings',{},signal)

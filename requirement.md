@@ -12,7 +12,9 @@ The primary users are hunters seeking a flat, room or PG, tenants filling a spar
 
 ## 2. Out of scope for v1
 
-Public supply outside Pune, public solo-hunter profiles, compatibility percentages, in-app chat, landlord dashboards, KYC, paid contact access and monetization. Supply comes from direct submissions, open data and authorized human intake. Automated social-account scraping and Street View harvesting are outside the supply strategy.
+Public supply outside Pune, public solo-hunter profiles, compatibility percentages, in-app chat, landlord dashboards, KYC, paid contact access and monetization. Street View harvesting is outside the supply strategy.
+
+Supply comes from direct submissions, open data and authorized human intake. Automated pulls are limited to public feeds and APIs and to structured search pages fetched slowly. Fetches pause automatically at CAPTCHAs, bot walls or login walls. Intake from private Facebook groups, WhatsApp chats and member-only Telegram channels must be initiated by a person, and publication requires a verified way to contact the poster.
 
 ## 3. Feature list
 

@@ -17,6 +17,11 @@ declare
  reference jsonb:=jsonb_build_object('kind','place','id',pg_location);
  current_day date:=private.kolkata_day(now());
  contact_result jsonb;
+ preview jsonb;
+ invalid_field jsonb;
+ household jsonb:='{"bhk":2,"pg_sharing":1,"gender":"any","furnishing":"semi_furnished",
+   "available_on":"2026-12-29","diet":"veg_preferred","no_smoking":false,"no_alcohol":null,
+   "attached_washroom":true,"vibe":"balanced"}';
 begin
  insert into auth.users(id,aud,role,email,raw_app_meta_data,raw_user_meta_data,created_at,updated_at)
  select id,'authenticated','authenticated','s6-check-'||id||'@example.invalid','{}','{}',now(),now()
@@ -32,11 +37,31 @@ begin
  perform set_config('request.jwt.claims',jsonb_build_object('sub',curator,'role','authenticated')::text,true);
  source_draft:=(public.save_import(jsonb_build_object('input_kind','paste','create_key',gen_random_uuid(),
   'text','Synthetic hostel vacancy'))->>'id')::uuid;
- candidate:=(public.submit_intake(gen_random_uuid(),source_draft,jsonb_build_object('title','Synthetic S6 linked PG',
+ preview:=jsonb_build_object('title','Synthetic S6 linked PG',
   'category','pg','property_id',pg_location,'locality_id',md5('pune:default-locality')::uuid,
-  'point',jsonb_build_array(74.07,18.72),'rent_basis','bed','charges','[]'::jsonb))->>'id')::uuid;
+  'point',jsonb_build_array(74.07,18.72),'rent_basis','bed','charges','[]'::jsonb);
+ for invalid_field in select field from (values ('{"bhk":2.5}'::jsonb),('{"pg_sharing":"2"}'),
+   ('{"pg_sharing":0}'),('{"available_on":"2026-02-30"}'),('{"gender":"mixed"}'),('{"no_smoking":"false"}')) v(field)
+ loop
+  begin
+   perform private.validate_share_preview(preview||invalid_field);
+   raise exception 'Accepted invalid household field: %',invalid_field;
+  exception when sqlstate '22023' then null;
+  end;
+ end loop;
+ candidate:=(public.submit_intake(gen_random_uuid(),source_draft,preview||household)->>'id')::uuid;
  published:=(public.review_share(candidate,'approve',jsonb_build_object('kind','source_url','verified',true,
   'url','https://www.reddit.com/r/pune/comments/abcx91/synthetic_clock_fixture/','confirmed_on',current_day))->>'listing_id')::uuid;
+ if (select jsonb_build_object('bhk',bhk,'pg_sharing',pg_sharing,'gender',gender,'furnishing',furnishing,
+     'available_on',available_on,'diet',diet,'no_smoking',no_smoking,'no_alcohol',no_alcohol,
+     'attached_washroom',attached_washroom,'vibe',vibe) from private.listings where id=published) is distinct from household
+  then raise exception 'Curated publication changed structured preview fields'; end if;
+ if not private.usable_post_url('https://www.nobroker.in/property/pune/fixture/detail')
+   or not private.usable_post_url('https://www.flatmate.in/room/fixture')
+   or private.usable_post_url('https://www.flatmate.in/flats-for-rent-in-pune')
+   or private.usable_post_url('https://t.me/s/123')
+   or private.usable_post_url('https://t.me/c/123')
+  then raise exception 'Source URL classification did not distinguish a listing from an index or private view'; end if;
  if public.listing_detail(reference) is not null or public.listing_detail(jsonb_build_object('kind','vacancy','id',published)) is null
   then raise exception 'PG vacancy did not replace its place'; end if;
  update private.listings set expires_at=now()-interval '1 second' where id=published;

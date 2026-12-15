@@ -1,0 +1,401 @@
+import { timingSafeEqual } from 'node:crypto'
+import { extractProvider } from '../extract-provider.ts'
+import { isRecord } from '../import-gateway.ts'
+import {
+  fetchPortalSearch, fetchRedditOAuth, fetchTelegramChannel,
+  type Cursor, type Household, type RawCandidate, type StructuredExtraction,
+} from './connectors.ts'
+import { resolvePin, type Rpc } from './geocode.ts'
+import {
+  bhkFromText, extractIndianPhones, hmacHex, isRentalRelevant, matchLocality, normText, redactPhones,
+  safetyFlags, sha256Hex, type Locality,
+} from './normalize.ts'
+
+type Config = {
+  url: string
+  serviceKey: string
+  invocationSecret: string
+  phonePepper: string
+  openAIKey?: string
+  openAIModel?: string
+  geoapifyKey?: string
+  redditClientId?: string
+  redditClientSecret?: string
+  backendFetch?: typeof fetch
+  providerFetch?: typeof fetch
+}
+
+type Source = {
+  run_id: string
+  source_id: string
+  handle: string
+  kind: string
+  config: Record<string, unknown>
+  cursor: Cursor | null
+}
+
+type Stats = {
+  http_status: number | null
+  fetched: number
+  new_items: number
+  dup_items: number
+  skipped_items: number
+  llm_calls: number
+  llm_tokens: number
+  geocode_calls: number
+  error: string | null
+}
+
+type RunStatus = 'ok' | 'partial' | 'failed' | 'blocked'
+type ItemStage = 'duplicate' | 'skipped_prefilter' | 'rejected_intent' | 'extracted' | 'queued' | 'failed'
+
+const encoder = new TextEncoder()
+const kolkata = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', dateStyle: 'short' })
+const maxItems = 15
+
+function matchesSecret(received: string | null, expected: string) {
+  if (!received || expected.length < 32 || expected.length > 128) return false
+  const supplied = encoder.encode(received)
+  const secret = encoder.encode(expected)
+  return supplied.length === secret.length && timingSafeEqual(supplied, secret)
+}
+
+function keyValue(value: unknown): value is string | number {
+  return typeof value === 'string' || (typeof value === 'number' && Number.isSafeInteger(value))
+}
+
+function isSource(value: unknown): value is Source {
+  return isRecord(value) && typeof value.run_id === 'string' && typeof value.source_id === 'string' &&
+    typeof value.handle === 'string' && typeof value.kind === 'string' && isRecord(value.config) &&
+    (value.cursor === null || (isRecord(value.cursor) && keyValue(value.cursor.last_id)))
+}
+
+function isLocality(value: unknown): value is Locality {
+  return isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string' &&
+    typeof value.lng === 'number' && Number.isFinite(value.lng) && typeof value.lat === 'number' && Number.isFinite(value.lat) &&
+    Array.isArray(value.aliases) && value.aliases.every((alias: unknown) => typeof alias === 'string')
+}
+
+function choice<T extends string>(value: unknown, choices: readonly T[]): T | null {
+  return choices.find((allowed) => allowed === value) ?? null
+}
+
+function safeString(value: unknown) {
+  return typeof value === 'string' ? redactPhones(value).trim().slice(0, 180) || null : null
+}
+
+function householdFrom(value: unknown): Household {
+  const data = isRecord(value) ? value : {}
+  const flag = (key: string) => typeof data[key] === 'boolean' ? data[key] : null
+  return {
+    gender: choice(data.gender, ['male', 'female', 'any']),
+    furnishing: choice(data.furnishing, ['unfurnished', 'semi_furnished', 'furnished']),
+    diet: choice(data.diet, ['veg_only', 'veg_preferred', 'no_restriction']),
+    no_smoking: flag('no_smoking'),
+    no_alcohol: flag('no_alcohol'),
+    attached_washroom: flag('attached_washroom'),
+    vibe: choice(data.vibe, ['peaceful', 'balanced', 'social']),
+  }
+}
+
+function availability(text: string) {
+  const date = text.match(/\b(?:available|move[ -]?in)\s*(?:from|on|:)\s*(\d{4}-\d{2}-\d{2})\b/i)?.[1]
+  if (!date) return null
+  const parsed = new Date(date)
+  return Number.isFinite(parsed.valueOf()) && parsed.toISOString().startsWith(date + 'T') ? date : null
+}
+
+function extractionFrom(data: Record<string, unknown>, sourceText: string): StructuredExtraction {
+  return {
+    post_intent: choice(data.post_intent, ['rent_offer', 'wanted_seeker', 'for_sale', 'other']) ?? 'other',
+    category: choice(data.category, ['flat', 'room', 'pg']),
+    rent_basis: choice(data.rent_basis, ['flat', 'room', 'bed']),
+    locality: safeString(data.locality),
+    society: safeString(data.society),
+    charges: Array.isArray(data.charges) ? data.charges : [],
+    household: householdFrom(data.household),
+    bhk: bhkFromText(sourceText),
+    pg_sharing: Number(sourceText.match(/\b([1-9]|10)[ -]*(?:person|bed)?[ -]*sharing\b/i)?.[1]) || null,
+    available_on: availability(sourceText),
+  }
+}
+
+function countUsage(usage: unknown, key: string) {
+  const value = isRecord(usage) ? usage[key] : null
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000 ? value : 0
+}
+
+function getRent(charges: readonly unknown[]) {
+  for (const charge of charges) {
+    if (!isRecord(charge) || charge.type !== 'rent') continue
+    if (charge.state === 'zero') return 0
+    if (charge.state === 'amount' && typeof charge.amount_inr === 'number') return charge.amount_inr
+  }
+  return null
+}
+
+function titleFor(category: NonNullable<StructuredExtraction['category']>, locality: string, bhk: number | null) {
+  if (category === 'flat' && bhk !== null) return bhk + ' BHK flat for rent in ' + locality
+  const labels = { room: 'Room for rent', pg: 'PG vacancy', flat: 'Flat for rent' }
+  return labels[category] + ' in ' + locality
+}
+
+function sourceCursor(source: Source, id: string): Cursor | null {
+  if (source.kind === 'tg_channel') return { last_id: Number(id) }
+  if (source.kind === 'reddit_api') return { last_id: id }
+  return null
+}
+
+function isStage(value: unknown): value is ItemStage {
+  return value === 'duplicate' || value === 'skipped_prefilter' || value === 'rejected_intent' ||
+    value === 'extracted' || value === 'queued' || value === 'failed'
+}
+
+export function createIngestPollHandler(config: Config) {
+  const send = config.backendFetch ?? fetch
+  const externalFetch = config.providerFetch ?? fetch
+  const headers = {
+    'Content-Type': 'application/json',
+    apikey: config.serviceKey,
+    ...(!config.serviceKey.startsWith('sb_secret_') && { Authorization: 'Bearer ' + config.serviceKey }),
+  }
+  const rpc: Rpc = async (name, params = {}) => {
+    const response = await send(config.url + '/rest/v1/rpc/' + name, {
+      method: 'POST', headers, body: JSON.stringify(params), signal: AbortSignal.timeout(5_000),
+    })
+    if (!response.ok) throw new Error(name + ' failed')
+    return response.json() as Promise<unknown>
+  }
+
+  async function processCandidate(
+    source: Source, candidate: RawCandidate, localities: Locality[], stats: Stats, providerFetch: typeof fetch,
+  ): Promise<{ stage: ItemStage } | { defer: string; failed?: boolean }> {
+    const text = candidate.raw_text.slice(0, 12_000)
+    const rawText = redactPhones(text).slice(0, 12_000)
+    const normalized = normText(text)
+    const [textHash, phones] = await Promise.all([
+      normalized ? sha256Hex(normalized) : null,
+      Promise.all(extractIndianPhones(text).map((phone) => hmacHex(phone, config.phonePepper))),
+    ])
+    const check = await rpc('ingest_check_item', {
+      p_source_id: source.source_id, p_external_id: candidate.external_id, p_canonical_url: candidate.canonical_url,
+      p_text_hash: textHash, p_norm_text: normalized, p_phone_hashes: phones,
+    })
+    if (!isRecord(check) || typeof check.duplicate !== 'boolean' || typeof check.phone_clusters_30d !== 'number') {
+      throw new Error('Invalid ingest duplicate check')
+    }
+    if (check.duplicate && check.reason === 'external_id') return { stage: 'duplicate' }
+
+    const base = {
+      source_id: source.source_id, run_id: source.run_id, external_id: candidate.external_id,
+      canonical_url: candidate.canonical_url, posted_at: candidate.posted_at,
+      raw_text: rawText, norm_text: normalized, text_hash: textHash, phone_hashes: phones,
+    }
+
+    async function save(stage: ItemStage, fields: object = {}) {
+      const saved = await rpc('ingest_save_item', { p_item: { ...base, stage, ...fields } })
+      if (!isRecord(saved) || !isStage(saved.stage)) throw new Error('Invalid ingest item response')
+      return { stage: saved.stage }
+    }
+
+    if (check.duplicate) return save('duplicate')
+    if (!candidate.structured && !isRentalRelevant(text)) return save('skipped_prefilter')
+
+    let extraction = candidate.structured
+    let usage: object | null = null
+    if (!extraction) {
+      if (!config.openAIKey) return { defer: 'Ingest LLM credentials are unset', failed: true }
+      if (await rpc('ingest_reserve_budget', { p_scope: 'ingest_llm', p_count: 1 }) !== true) {
+        return { defer: 'Ingest LLM daily budget exhausted' }
+      }
+      stats.llm_calls++
+      const output = await extractProvider({
+        url: config.url, serviceKey: config.serviceKey, publishableKey: '',
+        openAIKey: config.openAIKey, openAIModel: config.openAIModel, providerFetch,
+      }, rawText)
+      if (output.state === 'ambiguous' || output.state === 'confirmed_failure') {
+        return { defer: 'Ingest LLM request failed', failed: true }
+      }
+      const tokens = countUsage(output.usage, 'total_tokens') ||
+        countUsage(output.usage, 'input_tokens') + countUsage(output.usage, 'output_tokens')
+      stats.llm_tokens += tokens
+      usage = { total_tokens: tokens }
+      if (output.state === 'unusable') return save('failed', { usage, flags: ['extraction_unusable'] })
+      extraction = extractionFrom(output.result, text)
+    }
+
+    const flags = safetyFlags(text, check.phone_clusters_30d)
+    const society = safeString(extraction.society)
+    extraction = {
+      ...extraction, locality: safeString(extraction.locality),
+      society: society && !safetyFlags(society).includes('discriminatory') ? society : null,
+    }
+    // Persist only the mapped fields. The provider's free-form title, phone and evidence are not stored.
+    const extracted = { extraction, usage, flags }
+    if (extraction.post_intent !== 'rent_offer') return save('rejected_intent', extracted)
+
+    const locality = matchLocality(extraction.locality ?? '', localities) ?? matchLocality(text, localities)
+    const category = extraction.category
+    if (!locality || !category) {
+      flags.push(!locality ? 'locality_unmatched' : 'category_unknown')
+      return save('extracted', extracted)
+    }
+
+    const trackGeoBudget: Rpc = async (name, params) => {
+      const result = await rpc(name, params)
+      if (name === 'ingest_reserve_budget' && result === true) stats.geocode_calls++
+      return result
+    }
+    const pin = await resolvePin(locality, extraction.society, trackGeoBudget, config.geoapifyKey, providerFetch, candidate.external_id)
+    const rent = getRent(extraction.charges)
+    const title = titleFor(category, locality.name, extraction.bhk).slice(0, 180)
+    const shadowEligible = flags.length === 0 && rent !== null && rent > 0 && pin.precision === 'exact_society' &&
+      candidate.access.startsWith('Public') && Boolean(candidate.canonical_url)
+
+    return save('queued', {
+      ...extracted, ...pin, locality_id: locality.id, category, rent_inr: rent, bhk: extraction.bhk,
+      would_auto_publish: shadowEligible,
+      preview: {
+        title, locality_id: locality.id, category, rent_basis: extraction.rent_basis,
+        point: pin.point, precision: pin.precision, charges: extraction.charges,
+        posted_on: kolkata.format(new Date(candidate.posted_at)), source_url: candidate.canonical_url,
+        broker_hint: flags.includes('broker'), society: extraction.society,
+        bhk: extraction.bhk, pg_sharing: extraction.pg_sharing, available_on: extraction.available_on,
+        ...extraction.household,
+      },
+    })
+  }
+
+  async function runSource(
+    source: Source, localities: Locality[], budgetSignal: AbortSignal, providerFetch: typeof fetch,
+  ) {
+    const stats: Stats = {
+      http_status: null, fetched: 0, new_items: 0, dup_items: 0, skipped_items: 0,
+      llm_calls: 0, llm_tokens: 0, geocode_calls: 0, error: null,
+    }
+    let status: RunStatus = 'ok'
+    let pauseReason: string | null = null
+    let cursor: Cursor | null = null
+    const stages: Partial<Record<ItemStage, number>> = {}
+    try {
+      if (!['tg_channel', 'portal_search', 'reddit_api'].includes(source.kind)) {
+        throw new Error('Unsupported pull source kind')
+      }
+      const result = source.kind === 'tg_channel'
+        ? await fetchTelegramChannel(source.handle, source.config, source.cursor, providerFetch)
+        : source.kind === 'portal_search'
+          ? await fetchPortalSearch(source.handle, source.config, providerFetch)
+          : await fetchRedditOAuth(source.handle, source.config, source.cursor,
+            { clientId: config.redditClientId, clientSecret: config.redditClientSecret }, providerFetch)
+      stats.http_status = result.httpStatus
+      stats.fetched = result.items.length
+      if (result.status !== 'ok') {
+        status = result.status === 'blocked' ? 'blocked' : 'failed'
+        pauseReason = result.pauseReason ?? null
+        stats.error = pauseReason ?? result.error ?? 'Source unavailable'
+      } else {
+        // Cursor sources are oldest-first. A cap or a deferred item must not move the cursor past unread posts.
+        let processed = 0
+        for (const candidate of result.items) {
+          if (stats.new_items >= maxItems || budgetSignal.aborted) {
+            status = 'partial'
+            break
+          }
+          const outcome = await processCandidate(source, candidate, localities, stats, providerFetch)
+          if ('defer' in outcome) {
+            status = outcome.failed && processed === 0 ? 'failed' : 'partial'
+            stats.error = outcome.defer
+            break
+          }
+          processed++
+          cursor = sourceCursor(source, candidate.external_id)
+          stages[outcome.stage] = (stages[outcome.stage] ?? 0) + 1
+          if (outcome.stage === 'duplicate') stats.dup_items++
+          else {
+            stats.new_items++
+            if (outcome.stage === 'skipped_prefilter' || outcome.stage === 'rejected_intent') stats.skipped_items++
+            if (outcome.stage === 'failed') {
+              status = 'partial'
+              stats.error = 'At least one extraction was unusable'
+            }
+          }
+        }
+        if (processed === result.items.length && result.nextCursor) cursor = result.nextCursor
+      }
+    } catch {
+      status = Object.keys(stages).length ? 'partial' : 'failed'
+      stats.error = 'Ingest item processing failed'
+    }
+
+    let finalized = false
+    try {
+      finalized = await rpc('ingest_finish_run', {
+        p_run_id: source.run_id, p_status: status, p_stats: stats, p_cursor: cursor, p_pause_reason: pauseReason,
+      }) === true
+      if (!finalized) stats.error = 'Run lease no longer active'
+    } catch {
+      stats.error = 'Could not finalize ingest run'
+    }
+    return { run_id: source.run_id, source_id: source.source_id, handle: source.handle, status, finalized, ...stats, stages }
+  }
+
+  return async (request: Request) => {
+    const responseHeaders = { 'Cache-Control': 'no-store' }
+    const reply = (data: object, status: number) => Response.json(data, { status, headers: responseHeaders })
+    if (request.method !== 'POST') return reply({ error: 'Method not allowed' }, 405)
+    if (!matchesSecret(request.headers.get('x-ingest-secret'), config.invocationSecret)) {
+      return reply({ error: 'Unauthorized' }, 401)
+    }
+    if (!config.url || !config.serviceKey || !config.phonePepper) return reply({ error: 'Ingest not configured' }, 503)
+
+    let body: unknown
+    try {
+      const text = await request.text()
+      body = text ? JSON.parse(text) as unknown : {}
+    } catch {
+      return reply({ error: 'Invalid ingest request' }, 400)
+    }
+    if (!isRecord(body) || (body.force !== undefined && typeof body.force !== 'boolean') ||
+      (body.handles !== undefined && (!Array.isArray(body.handles) ||
+        body.handles.some((handle: unknown) => typeof handle !== 'string' || !/^[a-z0-9_]+$/i.test(handle))))) {
+      return reply({ error: 'Invalid ingest request' }, 400)
+    }
+
+    const budgetSignal = AbortSignal.timeout(115_000)
+    const providerFetch: typeof fetch = (input, init) => externalFetch(input, {
+      ...init, signal: init?.signal ? AbortSignal.any([init.signal, budgetSignal]) : budgetSignal,
+    })
+    let sources: Source[]
+    let localities: Locality[]
+    try {
+      const rows = await rpc('ingest_localities')
+      if (!Array.isArray(rows) || !rows.every(isLocality)) throw new Error('Invalid locality list')
+      localities = rows
+      const claims = await rpc('ingest_claim_sources', { p_force: body.force ?? false, p_handles: body.handles ?? null })
+      if (!Array.isArray(claims) || !claims.every(isSource)) throw new Error('Invalid ingest claims')
+      sources = claims
+    } catch {
+      return reply({ error: 'Ingest queue unavailable' }, 503)
+    }
+
+    const runs = await Promise.all(sources.map((source) => runSource(source, localities, budgetSignal, providerFetch)))
+    const summary = runs.reduce((total, run) => ({
+      fetched: total.fetched + run.fetched, new_items: total.new_items + run.new_items,
+      dup_items: total.dup_items + run.dup_items, skipped_items: total.skipped_items + run.skipped_items,
+      llm_calls: total.llm_calls + run.llm_calls, llm_tokens: total.llm_tokens + run.llm_tokens,
+      geocode_calls: total.geocode_calls + run.geocode_calls,
+    }), { fetched: 0, new_items: 0, dup_items: 0, skipped_items: 0, llm_calls: 0, llm_tokens: 0, geocode_calls: 0 })
+
+    let purged: number | null = null
+    try {
+      const count = await rpc('ingest_purge_expired')
+      if (typeof count === 'number') purged = count
+    } catch {
+      // Run results remain available when the independent purge fails.
+    }
+    const errors = runs.flatMap((run) => run.error ? [{ handle: run.handle, error: run.error }] : [])
+    if (purged === null) errors.push({ handle: '', error: 'Could not purge expired ingest text' })
+    return reply({ claimed: runs.length, runs, ...summary, purged, errors },
+      purged === null || runs.some((run) => !run.finalized) ? 503 : 200)
+  }
+}

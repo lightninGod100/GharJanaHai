@@ -18,6 +18,8 @@ export type Pin = CatalogRef & {
 }
 
 export type Card = Pin & {
+  charges: Charge[]
+  thumbnail_key: string | null
   locality: string
   cost_complete: boolean
   is_demo: boolean
@@ -38,7 +40,8 @@ export type Card = Pin & {
   last_confirmed_at: string | null
 }
 
-type Detail = Card & { charges: Charge[]; source_url: string | null; source_access: string | null }
+type Detail = Card & { source_url: string | null; source_access: string | null }
+export type CitySummary = { slug: string; name: string; public_enabled: boolean; live_count: number }
 type Cursor = { sort_at: string; key: string; scope: object }
 type CatalogPage = { cards: Card[]; pins: Pin[]; pins_truncated: boolean; next_cursor: Cursor | null }
 
@@ -78,10 +81,13 @@ function isPin(value: unknown): value is Pin {
 }
 
 function isCard(value: unknown): value is Card {
-  return isRecord(value) && isPin(value) && 'locality' in value && typeof value.locality === 'string' &&
+  return isRecord(value) && typeof value.locality === 'string' &&
+    Array.isArray(value.charges) && value.charges.every(isCharge) &&
+    (value.thumbnail_key === null || typeof value.thumbnail_key === 'string') &&
+    (value.kind !== 'place' || (value.charges.length === 0 && value.thumbnail_key === null)) &&
     'cost_complete' in value && typeof value.cost_complete === 'boolean' &&
     'is_demo' in value && typeof value.is_demo === 'boolean' && 'is_broker' in value &&
-    (value.is_broker === null || typeof value.is_broker === 'boolean')
+    (value.is_broker === null || typeof value.is_broker === 'boolean') && isPin(value)
 }
 
 function isCursor(value: unknown): value is Cursor {
@@ -97,9 +103,10 @@ export function isCharge(value: unknown): value is Charge {
     (value.first_payment_at_signing === null || typeof value.first_payment_at_signing === 'boolean')
 }
 
-async function request(name: 'discover' | 'listing_detail', payload: object, signal: AbortSignal): Promise<unknown> {
+async function request(name: 'discover' | 'listing_detail' | 'city_summary', payload: object, signal?: AbortSignal): Promise<unknown> {
   if (!supabase) throw new Error('Set the hosted Supabase URL and publishable key to load the catalog.')
-  const { data, error } = await supabase.rpc(name, payload).abortSignal(signal)
+  const query = supabase.rpc(name, payload)
+  const { data, error } = await (signal ? query.abortSignal(signal) : query)
   if (error) throw new Error('The Pune catalog could not be loaded. Try again.')
   return data
 }
@@ -117,10 +124,19 @@ export async function fetchCatalog(
   }
 }
 
+export async function fetchCitySummary(signal?: AbortSignal): Promise<CitySummary[]> {
+  const cities = await request('city_summary', {}, signal)
+  if (!Array.isArray(cities) || !cities.every((city): city is CitySummary =>
+    isRecord(city) && typeof city.slug === 'string' && typeof city.name === 'string' &&
+    typeof city.public_enabled === 'boolean' && typeof city.live_count === 'number' &&
+    Number.isSafeInteger(city.live_count) && city.live_count >= 0)) throw new Error('Unexpected city summary.')
+  return cities
+}
+
 export async function fetchDetail(ref: CatalogRef, signal: AbortSignal): Promise<Detail | null> {
   const response = await request('listing_detail', { p_ref: ref }, signal)
   if (response === null) return null
-  if (!isRecord(response) || !Array.isArray(response.charges) || !response.charges.every(isCharge) ||
+  if (!isRecord(response) ||
     (response.source_url !== null && (typeof response.source_url !== 'string' || !response.source_url.startsWith('https://'))) ||
     (response.source_access !== null && typeof response.source_access !== 'string') || !isCard(response)) {
     throw new Error('Unexpected listing response.')
