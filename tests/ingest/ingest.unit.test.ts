@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { fetchPortalSearch, fetchTelegramChannel } from '../../supabase/functions/_shared/ingest/connectors.ts'
 import { createIngestPollHandler } from '../../supabase/functions/_shared/ingest/runner.ts'
@@ -76,6 +77,105 @@ describe('pull connectors', () => {
     })
   })
 
+  it.each([
+    ['flatmate_pg_pune', 'https://www.flatmate.in/pg-in-pune', flatMate, 'pg', 'bed', 21000],
+    ['nobroker_pg_pune', 'https://www.nobroker.in/pg-in-pune_pune', noBroker, 'pg', 'bed', 23000],
+  ])('maps %s to its source category and rent basis', async (handle, url, html, category, rentBasis, rent) => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(html))
+    const result = await fetchPortalSearch(handle, { url }, fetcher)
+    const charges: { type: string; amount_inr: number | null; state: string }[] = [
+      { type: 'rent', amount_inr: rent, state: 'amount' },
+    ]
+    if (handle === 'nobroker_pg_pune') charges.push({ type: 'brokerage', amount_inr: null, state: 'zero' })
+    expect(result).toMatchObject({
+      status: 'ok',
+      items: [{ structured: { category, rent_basis: rentBasis, charges } }],
+    })
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(url, expect.any(Object))
+    if (handle === 'flatmate_pg_pune') {
+      expect(result.items[0]?.canonical_url).toBe('https://www.flatmate.in/pg/42')
+    }
+  })
+
+  it('reads unique NoBroker PG detail links when JSON-LD has no ItemList', async () => {
+    const prefix = 'https://www.nobroker.in'
+    const links = [
+      '/property/pg/pg-hostel-for-girls-in-patil-buwa-nagar-rd-pune-for-rs-10000/girls/detail',
+      '/property/pg/pg-hostel-for-anyone-in--kharadi-pune-for-rs-null/anyone/detail',
+      '/property/pg/pg-hostel-for-boys-in-hinjewadi-pune-for-rs-5500/boys/detail',
+    ]
+    const html = '<script type="application/ld+json">{"@type":"WebSite"}</script>' +
+      [...links, links[0]].map((link) => '<a href="' + link + '">View PG</a>').join('')
+    const result = await fetchPortalSearch('nobroker_pg_pune', {}, async () => new Response(html))
+    expect(result).toMatchObject({
+      status: 'ok',
+      items: [
+        { id: 'girls', locality: 'patil buwa nagar rd', gender: 'female', rent: 10000, state: 'amount' },
+        { id: 'anyone', locality: 'kharadi', gender: 'any', rent: null, state: 'unknown' },
+        { id: 'boys', locality: 'hinjewadi', gender: 'male', rent: 5500, state: 'amount' },
+      ].map(({ id, locality, gender, rent, state }, index) => ({
+        external_id: id, canonical_url: prefix + links[index],
+        raw_text: expect.stringContaining('PG / Hostel in ' + locality),
+        structured: {
+          category: 'pg', rent_basis: 'bed', locality, household: { gender },
+          charges: [{ type: 'rent', amount_inr: rent, state }, { type: 'brokerage', state: 'zero' }],
+        },
+      })),
+    })
+  })
+
+  it('excludes FlatMate room seekers from both vacancy sources and portal connectors', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+    expect(await fetchPortalSearch('flatmate_flatmates_pune', {}, fetcher)).toMatchObject({
+      status: 'failed', error: 'Unknown portal connector', items: [],
+    })
+    expect(fetcher).not.toHaveBeenCalled()
+    const migration = readFileSync(new URL(
+      '../../supabase/migrations/20261216140000_ingest_automation_and_localities.sql', import.meta.url,
+    ), 'utf8')
+    expect([...migration.matchAll(/\('(?:tg_channel|portal_search)', '([^']+)'/g)].map((row) => row[1]))
+      .toEqual(['pune_rooms_rental', 'pune_pg_flats', 'flatmate_pg_pune', 'nobroker_pg_pune', 'magicbricks_pune'])
+  })
+
+  it('maps MagicBricks ItemList, with locality, rent and ID fallbacks', async () => {
+    const url = 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune'
+    const prefix = 'https://www.magicbricks.com/propertyDetails/'
+    const firstPath = '2-BHK-FOR-Rent-Aundh-in-Pune'
+    const secondPath = '1-BHK-FOR-Rent-Kalyani-Nagar-in-Pune'
+    const html = '<script type="application/ld+json">' + JSON.stringify({
+      '@graph': [{
+        '@type': 'ItemList',
+        itemListElement: [
+          { item: { url: 'https://example.com/propertyDetails/invalid', name: 'Invalid' } },
+          { item: {
+            url: prefix + firstPath + '?src=search&id=Ab123', name: '2 BHK flat for rent',
+            offers: { price: '25,000' }, address: { addressLocality: 'Shivajinagar' },
+          } },
+          { item: { url: prefix + secondPath, name: '1 BHK flat for rent', price: 18000 } },
+        ],
+      }],
+    }) + '</script>'
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(html))
+    const result = await fetchPortalSearch('magicbricks_pune', { url }, fetcher)
+    expect(result).toMatchObject({
+      status: 'ok',
+      items: [
+        {
+          external_id: 'Ab123', canonical_url: prefix + firstPath,
+          structured: {
+            category: 'flat', rent_basis: 'flat', bhk: 2, locality: 'Shivajinagar',
+            charges: [{ type: 'rent', amount_inr: 25000 }],
+          },
+        },
+        {
+          external_id: expect.stringMatching(/^[a-f0-9]{64}$/), canonical_url: prefix + secondPath,
+          structured: { bhk: 1, locality: 'Kalyani Nagar', charges: [{ type: 'rent', amount_inr: 18000 }] },
+        },
+      ],
+    })
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(url, expect.any(Object))
+  })
+
   it.each([403, 406, 410, 429, 200])('blocks portal denials and challenge pages after one GET (%d)', async (status) => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(
       status === 200 ? '<title>Just a moment</title><div class="turnstile">CAPTCHA</div>' : '', { status },
@@ -105,6 +205,20 @@ describe('ingest normalization', () => {
       Pimple: 'Pimple Saudagar', Karvenagar: 'Karve Nagar',
     })) expect(matchLocality('Available near ' + source, localities)?.name).toBe(expected)
     expect(matchLocality('Booking here', localities)).toBeNull()
+  })
+
+  it.each([
+    ['Karvenager', 'Karve Nagar'],
+    ['JM Road, Shivajinagar', 'Shivajinagar'],
+    ['Model Colony', 'Shivajinagar'],
+    ['Pimpri Chinchwad', 'Pimpri-Chinchwad'],
+    ['PCMC', 'Pimpri-Chinchwad'],
+    ['Pashan Sus Road', 'Pashan'],
+    ['Dattavadi', 'Parvati'],
+  ])('matches %s to %s', (source, expected) => {
+    const localities = ['Karve Nagar', 'Shivajinagar', 'Pimpri-Chinchwad', 'Pashan', 'Parvati']
+      .map((name) => ({ ...locality, name, id: name }))
+    expect(matchLocality('Available near ' + source, localities)?.name).toBe(expected)
   })
 
   it('pre-filters chatter and sale posts and flags scams, exclusions, brokers and multiple rents', () => {
@@ -180,6 +294,64 @@ describe('ingest poll handler', () => {
     expect(backendFetch).not.toHaveBeenCalled()
     expect(await (await handle(request(secret))).json()).toMatchObject({ new_items: 1, llm_calls: 0, errors: [] })
     expect(providerFetch).toHaveBeenCalledExactlyOnceWith('https://www.flatmate.in/flats-for-rent-in-pune', expect.any(Object))
+  })
+
+  it('routes clean wanted seekers to buddies and skips promotional posts', async () => {
+    const secret = 'test-secret-for-ingest-poll-only'
+    const posts = ['Looking for a 1 BHK flat for rent in Kharadi', 'Looking for a 1 BHK flat for rent in Kharadi, join on below']
+    const html = posts.map((post, index) =>
+      `<div data-post="test/${index + 1}"><time datetime="${date}"></time><div class="tgme_widget_message_text">${post}</div></div>`,
+    ).join('')
+    const extraction = {
+      post_intent: 'wanted_seeker', category: 'flat', rent_basis: 'flat',
+      title: null, city: 'Pune', locality: 'Kharadi', society: null, phone: null, charges: [],
+      household: {
+        gender: 'female', furnishing: 'furnished', diet: 'veg_only', vibe: 'peaceful',
+        no_smoking: true, no_alcohol: null, attached_washroom: null,
+      },
+    }
+    const upsert = vi.fn()
+    const saveStage = vi.fn()
+    const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const rpc = String(input).split('/').at(-1)
+      const body = JSON.parse(String(init?.body))
+      if (rpc === 'ingest_localities') return Response.json([locality])
+      if (rpc === 'ingest_claim_sources') return Response.json([{
+        source_id: 'source-id', run_id: 'run-id', handle: 'test', kind: 'tg_channel', config: {}, cursor: null,
+      }])
+      if (rpc === 'ingest_check_item') return Response.json({ duplicate: false, phone_clusters_30d: 0 })
+      if (rpc === 'ingest_reserve_budget' || rpc === 'ingest_finish_run') return Response.json(true)
+      if (rpc === 'upsert_ingested_buddy') {
+        upsert(body.p_input)
+        return Response.json({ id: 'buddy-id', created: true })
+      }
+      if (rpc === 'ingest_save_item') {
+        saveStage(body.p_item.stage)
+        return Response.json({ stage: body.p_item.stage })
+      }
+      if (rpc === 'ingest_purge_expired') return Response.json(0)
+      throw new Error('Unexpected RPC: ' + rpc)
+    })
+    const handle = createIngestPollHandler({
+      url: 'https://abcdefghijklmnopqrst.supabase.co', serviceKey: 'test-key', invocationSecret: secret,
+      phonePepper: 'unit-test-pepper', openAIKey: 'unused', backendFetch,
+      providerFetch: async (input) => String(input).includes('api.openai.com') ? Response.json({
+        status: 'completed', output: [{ type: 'message', content: [
+          { type: 'output_text', text: JSON.stringify(extraction) },
+        ] }],
+      }) : new Response(html),
+    })
+    const res = await handle(new Request('https://test.example/ingest-poll', {
+      method: 'POST', headers: { 'x-ingest-secret': secret },
+    }))
+    expect(await res.json()).toMatchObject({ skipped_items: 2, llm_calls: 2, errors: [] })
+    expect(saveStage.mock.calls).toEqual([['rejected_intent'], ['rejected_intent']])
+    expect(upsert).toHaveBeenCalledExactlyOnceWith({
+      display_name: 'Female seeker', role_blurb: 'Looking for 1 BHK in Kharadi',
+      preferred_areas: ['Kharadi'], budget_max_inr: null, move_in: 'Flexible', gender: 'female',
+      tags: ['furnished', 'Veg only', 'peaceful', 'Non-smoker'],
+      source_url: 'https://t.me/test/1', source_label: 'Public Telegram channel post',
+    })
   })
 
   it('persists only the last processed Telegram cursor when the new-item cap is reached', async () => {

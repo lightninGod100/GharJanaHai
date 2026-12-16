@@ -1,5 +1,6 @@
 import { bearer, clients, cors, isRecord, json, payload, uuidPattern, type ImportSettings } from './import-gateway.ts'
 import { compressedImage } from './extract-provider.ts'
+import { moderateImage } from './photo-guard.ts'
 
 const bucket='tenant-listing-photos'
 const suffix=/^[0-9a-f-]{36}\/[0-9a-f-]{36}\/(?:thumb|detail)-[0-9a-f]{64}\.(?:jpg|webp)$/i
@@ -57,6 +58,10 @@ export function createTenantMedia(config:ImportSettings) {
     const t=await thumb.arrayBuffer(), d=await detail.arrayBuffer()
     if (!compressedImage(new Uint8Array(t),thumb.type,480) || !compressedImage(new Uint8Array(d),detail.type,1200))
       return json({error:'The generated image does not match the approved format or size.'},422)
+    if (config.openAIKey) {
+      const {safe}=await moderateImage(new Uint8Array(t),thumb.type,config.openAIKey,backend)
+      if (!safe) return json({error:'This photo did not pass safety checks and cannot be uploaded.'},422)
+    }
     const reservation=await api.rpc('reserve_room_photo',{
       p_listing:listing,p_thumbnail_hash:await sha(t),p_detail_hash:await sha(d),
       p_mime:thumb.type,p_consent:true,

@@ -88,7 +88,16 @@ const puneAliases: Readonly<Record<string, string[]>> = {
   kharadi: ['Kharadi-Manjari'],
   baner: ['Baner-Pashan'],
   'pimple saudagar': ['Pimple'],
-  'karve nagar': ['Karvenagar'],
+  'karve nagar': ['Karvenagar', 'Karvenager'],
+  shivajinagar: ['JM Road', 'Model Colony', 'SB Road', 'Senapati Bapat Road', 'Gokhalenagar', 'Pandav Nagar', 'University Road'],
+  gultekadi: ['Salisbury Park', 'Maharshi Nagar'],
+  parvati: ['Parvati Paytha', 'Dattavadi'],
+  'pimpri-chinchwad': ['Pimpri', 'Chinchwad', 'PCMC', 'Pimpri Chinchwad'],
+  pashan: ['Pashan Sus Road', 'Sus'],
+  'charholi budruk': ['Charholi'],
+  'kalyani nagar': ['Kalyaninagar'],
+  'sinhagad road': ['Sinhgad Road'],
+  'deccan gymkhana': ['Deccan'],
 }
 
 export function matchLocality(text: string, localities: readonly Locality[]) {
@@ -96,7 +105,7 @@ export function matchLocality(text: string, localities: readonly Locality[]) {
   let best: { locality: Locality; score: number } | null = null
   for (const locality of localities) {
     const canonical = normText(locality.name)
-    const preferred = puneAliases[canonical] ?? []
+    const preferred = puneAliases[canonical] ?? puneAliases[locality.name.toLowerCase()] ?? []
     for (const alias of [locality.name, ...locality.aliases, ...preferred]) {
       const name = normText(alias)
       if (!name || !normalized.includes(' ' + name + ' ')) continue

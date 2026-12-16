@@ -469,6 +469,9 @@
     "ingest-poll": {
       // The Vault cron uses the handler's x-ingest-secret authentication.
       "verify_jwt": false
+    },
+    "enrich-photos": {
+      "verify_jwt": false
     }
   },
 

@@ -1,5 +1,5 @@
 import { isRecord } from '../import-gateway.ts'
-import { bhkFromText } from './normalize.ts'
+import { bhkFromText, sha256Hex } from './normalize.ts'
 
 export type Category = 'room' | 'pg' | 'flat'
 export type RentBasis = 'room' | 'bed' | 'flat'
@@ -33,6 +33,7 @@ export type RawCandidate = {
   posted_at: string
   raw_text: string
   access: string
+  photo_urls?: string[]
   structured?: StructuredExtraction
 }
 
@@ -96,6 +97,18 @@ function telegramMessage(html: string) {
   return ''
 }
 
+function telegramPhotos(html: string) {
+  const urls = new Set<string>()
+  for (const [tag] of html.matchAll(/<[\w-]+\b[^>]*>/gi)) {
+    if (!attr(tag, 'class').split(/\s+/).includes('tgme_widget_message_photo_wrap')) continue
+    const style = decodeEntities(attr(tag, 'style'))
+    const url = style.match(/background-image\s*:\s*url\(\s*(['"]?)(https:\/\/[^\s'"<>]+?)\1\s*\)/i)?.[2]
+    if (url) urls.add(url)
+    if (urls.size === 3) break
+  }
+  return [...urls]
+}
+
 function failed(error: string, httpStatus: number | null = null): ConnectorResult {
   return { status: 'failed', error, httpStatus, items: [] }
 }
@@ -105,6 +118,7 @@ function blocked(pauseReason: string, httpStatus: number): ConnectorResult {
 }
 
 const textValue = (value: unknown) => typeof value === 'string' ? value.trim() : ''
+const isHttpsPhoto = (url: string) => /^https:\/\/[^/\s?#]+[^\s]*$/i.test(url)
 const accessFrom = (config: SourceConfig, fallback: string) => textValue(config.access) || fallback
 
 export async function fetchTelegramChannel(
@@ -146,7 +160,9 @@ export async function fetchTelegramChannel(
         if (instant < cutoff) continue
         const rawText = telegramMessage(card)
         if (!rawText) continue
+        const photos = telegramPhotos(card)
         items.set(id, {
+          ...(photos.length && { photo_urls: photos }),
           external_id: String(id), canonical_url: 'https://t.me/' + channel + '/' + id,
           posted_at: new Date(instant).toISOString(), raw_text: rawText, access,
         })
@@ -213,7 +229,7 @@ function serverRows(value: unknown, depth = 0): unknown[] {
   return []
 }
 
-function parseFlatMate(html: string, access: string, today: string): RawCandidate[] {
+function parseFlatMate(html: string, access: string, today: string, defaultCategory?: Category): RawCandidate[] {
   const [data] = jsonScripts(html, (tag) => attr(tag, 'id') === '__NEXT_DATA__')
   if (!isRecord(data) || !isRecord(data.props) || !isRecord(data.props.pageProps)) return []
   const items: RawCandidate[] = []
@@ -222,17 +238,22 @@ function parseFlatMate(html: string, access: string, today: string): RawCandidat
     const id = row.id ?? row._id ?? row.flatId
     const externalId = typeof id === 'number' ? String(id) : textValue(id)
     if (!/^[a-z0-9_-]+$/i.test(externalId)) continue
-    const category = String(row.pType) === '2' ? 'flat' : 'room'
+    const category = defaultCategory ?? (String(row.pType) === '2' ? 'flat' : 'room')
     const address = textValue(row.address) || textValue(row.locality)
     const society = textValue(row.society) || textValue(row.societyName)
-    const title = textValue(row.title) || (category === 'flat' ? 'Flat for rent' : 'Room for rent')
+    const title = textValue(row.title) || ({ flat: 'Flat for rent', room: 'Room for rent', pg: 'PG for rent' }[category])
     const rent = rentAmount(row.rent ?? row.price ?? row.monthlyRent ?? row.rentAmount)
+    const photos = (Array.isArray(row.images) ? row.images : [row.image])
+      .map(textValue).filter(url => isHttpsPhoto(url) && url !== textValue(row.userImage))
+    const photoUrls = [...new Set(photos)].slice(0, 3)
     items.push({
-      external_id: externalId, canonical_url: 'https://www.flatmate.in/flat/' + externalId, posted_at: today, access,
+      ...(photoUrls.length && { photo_urls: photoUrls }),
+      external_id: externalId, canonical_url: 'https://www.flatmate.in/' + (category === 'pg' ? 'pg/' : 'flat/') + externalId,
+      posted_at: today, access,
       raw_text: [title, address, society, rent === null ? '' : 'Rent: ₹' + rent, textValue(row.description)]
         .filter(Boolean).join('\n'),
       structured: {
-        post_intent: 'rent_offer', category, rent_basis: category, locality: address || null, society: society || null,
+        post_intent: 'rent_offer', category, rent_basis: category === 'pg' ? 'bed' : category, locality: address || null, society: society || null,
         charges: [rentCharge(rent)], household: household(genderFrom(row.partnerGender) ?? genderFrom(row.gender)),
         bhk: bhkFromText(title), pg_sharing: null, available_on: null,
       },
@@ -249,8 +270,13 @@ function itemListEntries(value: unknown): unknown[] {
   return Array.isArray(value['@graph']) ? value['@graph'].flatMap(itemListEntries) : []
 }
 
-function parseNoBroker(html: string, access: string, today: string): RawCandidate[] {
+function parseNoBroker(html: string, access: string, today: string, defaultCategory: Category = 'flat'): RawCandidate[] {
   const items: RawCandidate[] = []
+  const brokerage = {
+    type: 'brokerage', state: 'zero', amount_inr: null, due: null,
+    multiplier_months: null, multiplier_basis: null, first_payment_at_signing: null,
+  }
+  const rentBasis = defaultCategory === 'pg' ? 'bed' : defaultCategory
   const entries = jsonScripts(html, (tag) => attr(tag, 'type').toLowerCase() === 'application/ld+json').flatMap(itemListEntries)
   for (const entry of entries) {
     if (!isRecord(entry)) continue
@@ -269,12 +295,75 @@ function parseNoBroker(html: string, access: string, today: string): RawCandidat
       raw_text: [title || slug, rent === null ? '' : 'Rent: ₹' + rent, textValue(item.description)]
         .filter(Boolean).join('\n'),
       structured: {
-        post_intent: 'rent_offer', category: 'flat', rent_basis: 'flat', locality, society: scope?.[1] ?? null,
-        charges: [rentCharge(rent), {
-          type: 'brokerage', state: 'zero', amount_inr: null, due: null,
-          multiplier_months: null, multiplier_basis: null, first_payment_at_signing: null,
-        }],
+        post_intent: 'rent_offer', category: defaultCategory, rent_basis: rentBasis,
+        locality, society: scope?.[1] ?? null,
+        charges: [rentCharge(rent), brokerage],
         household: household(null), bhk: bhkFromText(title) ?? bhkFromText(slug.replace(/(\d)bhk\b/i, '$1 bhk')),
+        pg_sharing: null, available_on: null,
+      },
+    })
+    if (items.length === 20) break
+  }
+  if (items.length) return items
+
+  const seen = new Set<string>()
+  for (const [path] of html.matchAll(/\/property\/[^\s"'<>?#]+\/detail\b/g)) {
+    if (path.length > 480 || seen.has(path)) continue
+    seen.add(path)
+    const parts = path.split('/')
+    const externalId = parts.at(-2) ?? path
+    const slug = parts.at(-3) ?? ''
+    const locality = slug.match(/-in-+(.+?)(?:-pune)?-for-rs-/i)?.[1]?.replace(/[-\s]+/g, ' ').trim() || null
+    const audience = slug.match(/-for-(girls|boys|female|male|anyone|unisex)-/i)?.[1]?.toLowerCase()
+    const gender = genderFrom(audience === 'girls' ? 'female' : audience === 'boys' ? 'male' : audience === 'anyone' ? 'any' : audience)
+    const title = defaultCategory === 'pg' && locality
+      ? 'PG / Hostel in ' + locality
+      : decodeEntities(slug.replace(/-+/g, ' '))
+    const rent = rentAmount(path.match(/-for-rs-(\d+)(?=\/|[-_]|$)/i)?.[1])
+    items.push({
+      external_id: externalId, canonical_url: 'https://www.nobroker.in' + path, posted_at: today, access,
+      raw_text: [title, rent === null ? '' : 'Rent: \u20b9' + rent].filter(Boolean).join('\n'),
+      structured: {
+        post_intent: 'rent_offer', category: defaultCategory, rent_basis: rentBasis,
+        locality, society: null, charges: [rentCharge(rent), brokerage],
+        household: household(gender), bhk: bhkFromText(title), pg_sharing: null, available_on: null,
+      },
+    })
+    if (items.length === 20) break
+  }
+  return items
+}
+
+async function parseMagicBricks(html: string, access: string, today: string): Promise<RawCandidate[]> {
+  const items: RawCandidate[] = []
+  const entries = jsonScripts(html, (tag) => attr(tag, 'type').toLowerCase() === 'application/ld+json').flatMap(itemListEntries)
+  for (const entry of entries) {
+    if (!isRecord(entry)) continue
+    const item = isRecord(entry.item) ? entry.item : entry
+    const url = decodeEntities(textValue(item.url ?? item['@id'] ?? entry.item))
+    const path = url.match(/^https:\/\/(?:www\.)?magicbricks\.com(\/propertyDetails\/[^\s?#]+)/i)?.[1]
+    if (!path || path.length > 480) continue
+    const title = textValue(item.name)
+    const address = isRecord(item.address) ? textValue(item.address.addressLocality) : ''
+    const titleLocality = title.match(/\bfor\s+rent\s+(?:in\s+)?(.+?)\s+in\s+pune\b/i)?.[1]
+      ?? title.match(/\bfor\s+rent\s+in\s+([^,]+?)(?:,\s*pune\b|$)/i)?.[1]
+    const slugLocality = path.match(/FOR-Rent-(.+?)-in-Pune\b/i)?.[1]?.replace(/-/g, ' ')
+    const locality = address || titleLocality?.trim() || slugLocality || null
+    const offerPrice = isRecord(item.offers) ? item.offers.price : undefined
+    const rent = rentAmount(offerPrice) ?? rentAmount(item.price)
+    const externalId = url.split('#', 1)[0]?.match(/[?&]id=([a-z0-9]+)(?=&|$)/i)?.[1] ?? await sha256Hex(path)
+    const photos = (Array.isArray(item.image) ? item.image : [item.image])
+      .map(image => decodeEntities(textValue(isRecord(image) ? image.url : image)))
+      .filter(url => isHttpsPhoto(url) && !/logo/i.test(url))
+    const photoUrls = [...new Set(photos)].slice(0, 3)
+    items.push({
+      ...(photoUrls.length && { photo_urls: photoUrls }),
+      external_id: externalId, canonical_url: 'https://www.magicbricks.com' + path, posted_at: today, access,
+      raw_text: [title || 'Flat for rent', locality, rent === null ? '' : 'Rent: \u20b9' + rent, textValue(item.description)]
+        .filter(Boolean).join('\n'),
+      structured: {
+        post_intent: 'rent_offer', category: 'flat', rent_basis: 'flat', locality, society: null,
+        charges: [rentCharge(rent)], household: household(null), bhk: bhkFromText(title),
         pg_sharing: null, available_on: null,
       },
     })
@@ -287,16 +376,28 @@ const portal = {
   flatmate_pune: {
     url: 'https://www.flatmate.in/flats-for-rent-in-pune', access: 'Login required on FlatMate.in', parse: parseFlatMate,
   },
+  flatmate_pg_pune: {
+    url: 'https://www.flatmate.in/pg-in-pune', access: 'Login required on FlatMate.in',
+    parse: (html: string, access: string, today: string) => parseFlatMate(html, access, today, 'pg'),
+  },
   nobroker_pune: {
     url: 'https://www.nobroker.in/flats-for-rent-in-pune_pune', access: 'Login required on NoBroker', parse: parseNoBroker,
+  },
+  nobroker_pg_pune: {
+    url: 'https://www.nobroker.in/pg-in-pune_pune', access: 'Login required on NoBroker',
+    parse: (html: string, access: string, today: string) => parseNoBroker(html, access, today, 'pg'),
+  },
+  magicbricks_pune: {
+    url: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune',
+    access: 'Public listing on MagicBricks', parse: parseMagicBricks,
   },
 }
 
 export async function fetchPortalSearch(
   handle: string, config: SourceConfig, fetcher: typeof fetch = fetch,
 ): Promise<ConnectorResult> {
-  if (handle !== 'flatmate_pune' && handle !== 'nobroker_pune') return failed('Unknown portal connector')
-  const source = portal[handle]
+  if (!Object.hasOwn(portal, handle)) return failed('Unknown portal connector')
+  const source = portal[handle as keyof typeof portal]
   const configured = textValue(config.url).replace(/\/$/, '')
   if (configured && configured !== source.url) return failed('Invalid portal search URL')
   try {
@@ -309,7 +410,7 @@ export async function fetchPortalSearch(
     if (!response.ok) return failed('Portal returned HTTP ' + response.status, response.status)
     return {
       status: 'ok', httpStatus: response.status,
-      items: source.parse(html, accessFrom(config, source.access), new Date().toISOString()),
+      items: await source.parse(html, accessFrom(config, source.access), new Date().toISOString()),
     }
   } catch {
     return failed('Portal request failed')

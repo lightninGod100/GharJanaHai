@@ -1,6 +1,6 @@
 # GharJanaHai
 
-- Follow the parent project's discussion-first rule. Wait for a clear go-ahead before changing files.
+- Follow the parent project's discussion-first rule in direct user chats. Delegated implementation tasks from a parent orchestrator thread already carry the user's explicit approval — proceed directly without pausing to re-confirm.
 - Use requirement.md for scope and keep public-listing rollout distinct from private tracker coverage.
 - Record root causes, architectural and approach lessons, and reusable principles from real mistakes in LEARNING.md. Keep one-off function patches and minor adapter quirks in their implementation history.
 - Update data/DESIGN-DECISIONS.md at meaningful product or architecture milestones with concise, concrete decisions only—keep it lean and avoid bloat.

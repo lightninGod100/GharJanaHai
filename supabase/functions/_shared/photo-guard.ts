@@ -1,0 +1,63 @@
+﻿export function toDataUrl(bytes: Uint8Array, mime: string): string {
+  const chunks: string[] = []
+  for (let offset = 0; offset < bytes.length; offset += 24_576) {
+    chunks.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + 24_576))))
+  }
+  return 'data:' + mime + ';base64,' + chunks.join('')
+}
+
+export async function moderateImage(bytes: Uint8Array, mime: string, openAIKey: string, fetcher: typeof fetch = fetch) {
+  if (!openAIKey) return { safe: true, flaggedCategories: [] as string[] }
+  const unavailable = { safe: false, flaggedCategories: ['moderation_unavailable'] }
+  try {
+    const response = await fetcher('https://api.openai.com/v1/moderations', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + openAIKey, 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(10_000),
+      body: JSON.stringify({
+        model: 'omni-moderation-latest',
+        input: [{ type: 'image_url', image_url: { url: toDataUrl(bytes, mime) } }],
+      }),
+    })
+    if (!response.ok) return unavailable
+    const result = (await response.json()).results?.[0]
+    if (typeof result?.flagged !== 'boolean') return unavailable
+    return {
+      safe: !result.flagged,
+      flaggedCategories: Object.entries(result.categories ?? {}).filter(([, flagged]) => flagged === true).map(([name]) => name),
+    }
+  } catch {
+    return unavailable
+  }
+}
+
+export async function scoreRoomPhoto(bytes: Uint8Array, mime: string, openAIKey: string, fetcher: typeof fetch = fetch) {
+  const response = await fetcher('https://api.openai.com/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + openAIKey, 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(10_000),
+    body: JSON.stringify({
+      model: 'gpt-4.1-mini',
+      temperature: 0,
+      response_format: { type: 'json_object' },
+      messages: [{
+        role: 'user',
+        content: [
+          { type: 'text', text: 'Assess this rental listing image. Return JSON with is_real_room (boolean), is_flyer_or_screenshot (boolean), quality_score (integer 1–5 based on lighting, clarity, and framing), and subject (short string).' },
+          { type: 'image_url', image_url: { url: toDataUrl(bytes, mime), detail: 'low' } },
+        ],
+      }],
+    }),
+  })
+  if (!response.ok) throw new Error('Photo scoring returned HTTP ' + response.status)
+  const score = JSON.parse((await response.json()).choices?.[0]?.message?.content)
+  if (typeof score?.is_real_room !== 'boolean' || typeof score.is_flyer_or_screenshot !== 'boolean'
+    || !Number.isInteger(score.quality_score) || score.quality_score < 1 || score.quality_score > 5
+    || typeof score.subject !== 'string') throw new Error('Invalid photo score')
+  return {
+    is_real_room: score.is_real_room as boolean,
+    is_flyer_or_screenshot: score.is_flyer_or_screenshot as boolean,
+    quality_score: score.quality_score as number,
+    subject: score.subject as string,
+  }
+}

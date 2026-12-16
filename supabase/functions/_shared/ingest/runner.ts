@@ -232,7 +232,28 @@ export function createIngestPollHandler(config: Config) {
     }
     // Persist only the mapped fields. The provider's free-form title, phone and evidence are not stored.
     const extracted = { extraction, usage, flags }
-    if (extraction.post_intent !== 'rent_offer') return save('rejected_intent', extracted)
+    if (extraction.post_intent !== 'rent_offer') {
+      if (extraction.post_intent === 'wanted_seeker' && flags.length === 0 && candidate.canonical_url &&
+        !/join\s+on\s+below|जॉइन\s+करा|telegram\s+link/i.test(text)) {
+        const locality = matchLocality(extraction.locality ?? '', localities) ?? matchLocality(text, localities)
+        if (locality) {
+          const { gender, furnishing, diet, vibe, no_smoking } = extraction.household
+          const housing = extraction.bhk ? extraction.bhk + ' BHK' : extraction.category === 'pg' ? 'PG' : 'room/flat'
+          await rpc('upsert_ingested_buddy', { p_input: {
+            display_name: gender === 'female' ? 'Female seeker' : gender === 'male' ? 'Male seeker' : 'Pune renter',
+            role_blurb: `Looking for ${housing} in ${locality.name}`,
+            preferred_areas: [locality.name],
+            budget_max_inr: getRent(extraction.charges),
+            move_in: extraction.available_on ?? 'Flexible',
+            tags: [furnishing, diet === 'veg_only' ? 'Veg only' : null, vibe, no_smoking ? 'Non-smoker' : null].filter(Boolean),
+            gender,
+            source_url: candidate.canonical_url,
+            source_label: candidate.access || 'Social media post',
+          } }).catch(() => {})
+        }
+      }
+      return save('rejected_intent', extracted)
+    }
 
     const locality = matchLocality(extraction.locality ?? '', localities) ?? matchLocality(text, localities)
     const category = extraction.category
