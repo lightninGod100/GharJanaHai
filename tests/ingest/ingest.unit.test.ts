@@ -306,7 +306,7 @@ describe('ingest poll handler', () => {
       post_intent: 'wanted_seeker', category: 'flat', rent_basis: 'flat',
       title: null, city: 'Pune', locality: 'Kharadi', society: null, phone: null, charges: [],
       household: {
-        gender: 'female', furnishing: 'furnished', diet: 'veg_only', vibe: 'peaceful',
+        gender: 'female', furnishing: 'semi_furnished', diet: 'veg_only', vibe: 'peaceful',
         no_smoking: true, no_alcohol: null, attached_washroom: null,
       },
     }
@@ -349,7 +349,7 @@ describe('ingest poll handler', () => {
     expect(upsert).toHaveBeenCalledExactlyOnceWith({
       display_name: 'Female seeker', role_blurb: 'Looking for 1 BHK in Kharadi',
       preferred_areas: ['Kharadi'], budget_max_inr: null, move_in: 'Flexible', gender: 'female',
-      tags: ['furnished', 'Veg only', 'peaceful', 'Non-smoker'],
+      tags: ['Semi-furnished', 'Veg only', 'Peaceful', 'Non-smoker'],
       source_url: 'https://t.me/test/1', source_label: 'Public Telegram channel post',
     })
   })

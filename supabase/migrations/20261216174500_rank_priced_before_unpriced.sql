@@ -1,0 +1,141 @@
+create or replace function public.discover(p_query jsonb)
+returns jsonb language plpgsql stable security definer set search_path = '' as $$
+declare
+  bounds jsonb := p_query->'extent';
+  filters jsonb := coalesce(p_query->'filters', '{}'::jsonb);
+  requested_category private.catalog_category := (p_query->>'category')::private.catalog_category;
+  batch_size integer := coalesce((p_query->>'page_size')::integer, 50);
+  cursor_value jsonb := nullif(p_query->'cursor', 'null'::jsonb);
+  cursor_at timestamptz;
+  cursor_key text;
+  cursor_rank_score integer;
+  scope jsonb;
+  west float8;
+  south float8;
+  east float8;
+  north float8;
+  viewport extensions.geometry;
+  result jsonb;
+begin
+  if jsonb_typeof(p_query) is distinct from 'object'
+    or (p_query - array['extent', 'filters', 'category', 'page_size', 'cursor']) <> '{}'::jsonb
+    or jsonb_typeof(bounds) is distinct from 'array'
+    or jsonb_typeof(filters) is distinct from 'object'
+  then raise exception using errcode = '22023', message = 'Invalid catalog query'; end if;
+
+  if jsonb_array_length(bounds) <> 4
+    or exists (select 1 from jsonb_array_elements(bounds) as value where jsonb_typeof(value) <> 'number')
+    or batch_size not between 1 and 50
+    or (filters - array['min_rent','max_rent','bhk','pg_sharing','gender','furnishing','move_in_by',
+        'show_brokers','veg_only','no_smoking','no_alcohol','attached_washroom','vibe']) <> '{}'::jsonb
+  then raise exception using errcode = '22023', message = 'Invalid catalog filters or extent'; end if;
+
+  if exists (
+    select 1 from jsonb_each(filters) as f(key, value)
+    where case
+      when f.key = any(array['min_rent','max_rent','bhk','pg_sharing']) then
+        jsonb_typeof(f.value) <> 'number' or (f.value #>> '{}') !~ '^[0-9]{1,9}$'
+      when f.key = any(array['show_brokers','veg_only','no_smoking','no_alcohol','attached_washroom']) then
+        jsonb_typeof(f.value) <> 'boolean'
+      when f.key = 'move_in_by' then (f.value #>> '{}') !~ '^\d{4}-\d{2}-\d{2}$' or jsonb_typeof(f.value) <> 'string'
+      else jsonb_typeof(f.value) <> 'string'
+    end
+  ) or coalesce((filters->>'min_rent')::integer < 0, false)
+    or coalesce((filters->>'min_rent')::integer > (filters->>'max_rent')::integer, false)
+  then raise exception using errcode = '22023', message = 'Invalid catalog filter value'; end if;
+
+  west := (bounds->>0)::float8;
+  south := (bounds->>1)::float8;
+  east := (bounds->>2)::float8;
+  north := (bounds->>3)::float8;
+  if not (west >= -180 and east <= 180 and south >= -90 and north <= 90
+    and east > west and north > south and east - west <= 1 and north - south <= 1)
+  then raise exception using errcode = '22023', message = 'Viewport exceeds catalog bounds'; end if;
+  viewport := extensions.st_makeenvelope(west, south, east, north, 4326);
+  scope := jsonb_build_object('extent', bounds, 'filters', filters, 'category', requested_category);
+  if cursor_value is not null then
+    if jsonb_typeof(cursor_value) is distinct from 'object' or cursor_value->'scope' is distinct from scope
+      or coalesce(cursor_value->>'key', '') !~ '^(place|vacancy):[0-9a-f-]{36}$'
+      or cursor_value->>'sort_at' is null
+      or (cursor_value ? 'rank_score' and (
+        jsonb_typeof(cursor_value->'rank_score') <> 'number' or cursor_value->>'rank_score' !~ '^[0-9]{1,3}$'
+      ))
+    then raise exception using errcode = '22023', message = 'Cursor does not match catalog query'; end if;
+    cursor_at := (cursor_value->>'sort_at')::timestamptz;
+    cursor_key := cursor_value->>'key';
+    cursor_rank_score := coalesce((cursor_value->>'rank_score')::integer, 0);
+  end if;
+
+  with matching as materialized (
+    select entry as card, entry.sort_at, entry.kind || ':' || entry.id::text as key,
+      (
+        case when entry.kind = 'vacancy' then 10 + coalesce((
+          select max(case
+            when p.source_origin in ('tenant','telegram','reddit','facebook') then (case when entry.rent_inr is not null then 60 else 15 end)
+            when p.source_origin in ('nobroker','magicbricks','flatmate') then (case when entry.rent_inr is not null then 20 else 5 end)
+            else 0
+          end)
+          from private.room_photos p
+          where p.listing_id = entry.id and p.state = 'attached'
+            and p.moderation_status = 'approved' and p.quality_score >= 3
+        ), 0) else 0 end
+        + case when entry.rent_inr is not null then 50 else 0 end
+        + case when entry.kind = 'vacancy' and (
+          select coalesce(bool_or(c.type = 'deposit'), false) or count(*) >= 2
+          from private.listing_charges c where c.listing_id = entry.id and c.amount_inr is not null
+        ) then 10 else 0 end
+        + case when entry.bhk is not null or entry.furnishing is not null or entry.available_on is not null
+          then 5 else 0 end
+      ) as rank_score
+    from private.catalog_entries as entry
+    where entry.point operator(extensions.&&) viewport
+      and (requested_category is null or entry.category = requested_category)
+      and (coalesce((filters->>'show_brokers')::boolean, false) or entry.is_broker is distinct from true)
+      and (not (filters ? 'min_rent') or entry.rent_inr >= (filters->>'min_rent')::integer)
+      and (not (filters ? 'max_rent') or entry.rent_inr <= (filters->>'max_rent')::integer)
+      and (not (filters ? 'bhk') or entry.bhk = (filters->>'bhk')::integer)
+      and (not (filters ? 'pg_sharing') or entry.pg_sharing = (filters->>'pg_sharing')::integer)
+      and (not (filters ? 'gender') or entry.gender = (filters->>'gender')::private.gender
+           or entry.gender = 'any')
+      and (not (filters ? 'furnishing') or entry.furnishing = (filters->>'furnishing')::private.furnishing)
+      and (not (filters ? 'move_in_by') or entry.available_on <= (filters->>'move_in_by')::date)
+      and (not coalesce((filters->>'veg_only')::boolean, false) or entry.diet = 'veg_only')
+      and (not coalesce((filters->>'no_smoking')::boolean, false) or entry.no_smoking)
+      and (not coalesce((filters->>'no_alcohol')::boolean, false) or entry.no_alcohol)
+      and (not coalesce((filters->>'attached_washroom')::boolean, false) or entry.attached_washroom)
+      and (not (filters ? 'vibe') or entry.vibe = (filters->>'vibe')::private.vibe)
+  ), card_batch as materialized (
+    select * from matching
+    where cursor_at is null
+      or rank_score < cursor_rank_score
+      or (rank_score = cursor_rank_score and (sort_at < cursor_at or (sort_at = cursor_at and key > cursor_key)))
+    order by rank_score desc, sort_at desc, key
+    limit batch_size + 1
+  ), card_page as (
+    select * from card_batch order by rank_score desc, sort_at desc, key limit batch_size
+  ), pin_batch as materialized (
+    select * from matching where cursor_value is null
+    order by rank_score desc, sort_at desc, key limit 2001
+  ), pin_page as (
+    select * from pin_batch order by rank_score desc, sort_at desc, key limit 2000
+  )
+  select jsonb_build_object(
+    'cards', coalesce((select jsonb_agg(private.catalog_card(card) order by rank_score desc, sort_at desc, key) from card_page), '[]'),
+    'pins', coalesce((select jsonb_agg(jsonb_build_object(
+      'kind', (card).kind, 'id', (card).id, 'title', (card).title, 'category', (card).category,
+      'point', jsonb_build_array(extensions.st_x((card).point), extensions.st_y((card).point)),
+      'precision', (card).precision, 'rent_inr', (card).rent_inr, 'rent_basis', (card).rent_basis
+    ) order by rank_score desc, sort_at desc, key) from pin_page), '[]'),
+    'pins_truncated', (select count(*) > 2000 from pin_batch),
+    'next_cursor', case when (select count(*) > batch_size from card_batch) then (
+      select jsonb_build_object('sort_at', sort_at, 'rank_score', rank_score, 'key', key, 'scope', scope)
+      from card_page order by rank_score asc, sort_at asc, key desc limit 1
+    ) end
+  ) into result;
+  return result;
+end
+$$;
+
+alter function public.discover(jsonb) owner to gjh_catalog_reader;
+revoke all on function public.discover(jsonb) from public, anon, authenticated, service_role;
+grant execute on function public.discover(jsonb) to anon, authenticated;

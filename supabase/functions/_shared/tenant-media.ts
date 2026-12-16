@@ -2,6 +2,7 @@ import { bearer, clients, cors, isRecord, json, payload, uuidPattern, type Impor
 import { compressedImage } from './extract-provider.ts'
 import { moderateImage } from './photo-guard.ts'
 
+const maxRequestBytes=820_000
 const bucket='tenant-listing-photos'
 const suffix=/^[0-9a-f-]{36}\/[0-9a-f-]{36}\/(?:thumb|detail)-[0-9a-f]{64}\.(?:jpg|webp)$/i
 
@@ -58,10 +59,14 @@ export function createTenantMedia(config:ImportSettings) {
     const t=await thumb.arrayBuffer(), d=await detail.arrayBuffer()
     if (!compressedImage(new Uint8Array(t),thumb.type,480) || !compressedImage(new Uint8Array(d),detail.type,1200))
       return json({error:'The generated image does not match the approved format or size.'},422)
-    if (config.openAIKey) {
-      const {safe}=await moderateImage(new Uint8Array(t),thumb.type,config.openAIKey,backend)
-      if (!safe) return json({error:'This photo did not pass safety checks and cannot be uploaded.'},422)
-    }
+    const moderation=await Promise.all([
+      moderateImage(new Uint8Array(t),thumb.type,config.openAIKey ?? '',backend),
+      moderateImage(new Uint8Array(d),detail.type,config.openAIKey ?? '',backend),
+    ])
+    if (moderation.some(result=>result.flaggedCategories.includes('moderation_unavailable')))
+      return json({error:'Photo moderation unavailable'},503)
+    if (moderation.some(result=>!result.safe))
+      return json({error:'This photo did not pass safety checks and cannot be uploaded.'},422)
     const reservation=await api.rpc('reserve_room_photo',{
       p_listing:listing,p_thumbnail_hash:await sha(t),p_detail_hash:await sha(d),
       p_mime:thumb.type,p_consent:true,
@@ -95,12 +100,30 @@ export function createTenantMedia(config:ImportSettings) {
       const actor=await api.actor(jwt)
       if (!actor) return json({error:'Sign in required.'},401)
       const bytes=Number(request.headers.get('content-length'))
-      if (bytes>820000) return json({error:'Photo request too large.'},413)
-      if (request.headers.get('content-type')?.startsWith('multipart/form-data')) {
-        const form=await request.formData()
-        return await upload(form,actor,jwt)
+      if (bytes>maxRequestBytes) return json({error:'Photo request too large.'},413)
+      const multipart=request.headers.get('content-type')?.startsWith('multipart/form-data')
+      if (multipart && !config.openAIKey) return json({error:'Photo moderation unavailable'},503)
+
+      const reader=request.body?.getReader()
+      const buffer=new Uint8Array(maxRequestBytes)
+      let size=0
+      if (reader) {
+        for (;;) {
+          const {done,value}=await reader.read()
+          if (done) break
+          if (size+value.byteLength>buffer.length) {
+            await reader.cancel().catch(()=>{})
+            return json({error:'Photo request too large.'},413)
+          }
+          buffer.set(value,size)
+          size+=value.byteLength
+        }
       }
-      const input=await payload(request)
+      const bufferedRequest=new Request(request.url,{
+        method:request.method,headers:request.headers,body:buffer.subarray(0,size),
+      })
+      if (multipart) return await upload(await bufferedRequest.formData(),actor,jwt)
+      const input=await payload(bufferedRequest)
       if (!input || typeof input.listing_id!=='string' || !uuidPattern.test(input.listing_id) ||
         Object.keys(input).some(key=>key!=='listing_id'))
         return json({error:'Invalid cleanup request.'},400)

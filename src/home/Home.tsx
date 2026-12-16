@@ -202,6 +202,7 @@ export function Home() {
       </div>
     </div>
     <div className="ed-foot-bottom">
+      <p className="ed-foot-removal">We aggregate public links and never book on your behalf — owners or portals can request instant removal.</p>
       <span>© 2026 GharJanaHai</span>
       <a href="#top">Back to top <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21V3m-7 7 7-7 7 7"/></svg></a>
     </div>

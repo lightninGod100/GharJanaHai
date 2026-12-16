@@ -472,6 +472,9 @@
     },
     "enrich-photos": {
       "verify_jwt": false
+    },
+    "cleanup-imports": {
+      "verify_jwt": false
     }
   },
 

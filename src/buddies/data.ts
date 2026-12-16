@@ -1,5 +1,5 @@
 import type { ContactChannel, ContactState, Handle } from '../connect/data'
-import type { Card } from '../discover/catalog'
+import { formatMoney, type Card } from '../discover/catalog'
 import { supabase } from '../supabase'
 
 export type BuddyCard = {
@@ -19,6 +19,13 @@ export type BuddyCard = {
   connection_state: ContactState | null
   source_url?: string | null
   source_label?: string | null
+}
+
+export function formatBuddyBudget(buddy: BuddyCard) {
+  const { budget_min_inr: min, budget_max_inr: max } = buddy
+  if (min !== null && max !== null) return formatMoney(min) + '–' + formatMoney(max)
+  if (max !== null) return 'Up to ' + formatMoney(max)
+  return min !== null ? 'From ' + formatMoney(min) : 'Open'
 }
 
 export type BuddyInput = Pick<BuddyCard, 'display_name' | 'role_blurb' | 'preferred_areas' | 'move_in'> &

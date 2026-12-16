@@ -3,7 +3,7 @@ import { useInfiniteQuery } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useOffice } from '../commute/Office'
 import { useHubs, useCommute, isPoint, type Hub, type Point } from '../commute/data'
-import { catalogKey, fetchCatalog, type Category, type Extent, type Pin } from './catalog'
+import { catalogKey, fetchCatalog, type Card, type Category, type Extent, type Pin } from './catalog'
 import { ExploreControls, readFilters } from './ExploreControls'
 import { ExploreCard, MiniCard, ledger } from './ExploreCard'
 import { Icon } from './ExploreIcon'
@@ -13,6 +13,10 @@ import './explore.css'
 const DiscoveryMap = lazy(() => import('./DiscoveryMap'))
 const pune: Extent = [73.45,18.15,74.44,19.14]
 const normalize = (s:string) => s.toLowerCase().replace(/\bph\b/g,'phase').replace(/[^a-z0-9]+/g,' ').trim()
+function freshness(card: Card) {
+  const timestamp = Date.parse(card.posted_at ?? card.sort_at ?? '')
+  return Number.isFinite(timestamp) ? timestamp : -Infinity
+}
 function findHub(hubs:Hub[], value:string) {
   const aliases:Record<string,string>={'baner it park':'baner-balewadi','cybercity magarpatta':'magarpatta-cybercity'}
   const term=normalize(value)
@@ -60,7 +64,7 @@ export function Discovery() {
   const point=dest?.kind==='custom'?dest.point:officeHub?.point
   const office=dest?.kind==='custom'?'Your office pin':officeHub?.name??''
   const terms=[hubText,queryText].filter(t=>t&&!findHub(hubs,t)).map(normalize)
-  const activeSort=sort||(office?'near':'fresh')
+  const activeSort=(sort==='near'&&!office?'':sort)||(office?'near':'recommended')
   // The discover RPC bounds base rent. Compare the known monthly ledger locally
   // so maintenance can qualify a home for the minimum or push it over the maximum.
   const rpcFilters=useMemo(()=>{const next={...filters};delete next.min_rent;return next},[filters])
@@ -84,13 +88,14 @@ export function Discovery() {
   const pins=useMemo(()=>{const ids=new Set(idsKey.split(','));return hasBudget||terms.length||area?allPins.filter(p=>ids.has(p.id)):allPins},[idsKey,terms.length,area,allPins,hasBudget])
   const active=selected && pins.some(p=>p.id===selected.id)?selected:null
   const selectedCard=loaded.find(c=>c.id===active?.id)
-  const needsAll=hasBudget||!!terms.length||!!area||activeSort!=='fresh'
+  const needsAll=hasBudget||!!terms.length||!!area||activeSort!=='recommended'
+  const pageCount=result.data?.pages.length??0
   const next=result.fetchNextPage
   useEffect(()=>{
-    if(result.hasNextPage&&!result.isFetching&&!result.isFetchNextPageError&&(needsAll||active&&!selectedCard||loaded.length<limit))void next()
-  },[needsAll,active,selectedCard,limit,loaded.length,result.isFetching,result.hasNextPage,result.isFetchNextPageError,next])
-  const ranked=matching.sort((a,b)=>{
-    if(activeSort==='fresh')return 0
+    if(pageCount<6&&result.hasNextPage&&!result.isFetching&&!result.isFetchNextPageError&&(needsAll||active&&!selectedCard||loaded.length<limit))void next()
+  },[pageCount,needsAll,active,selectedCard,limit,loaded.length,result.isFetching,result.hasNextPage,result.isFetchNextPageError,next])
+  const ranked=activeSort==='recommended'?matching:matching.sort((a,b)=>{
+    if(activeSort==='fresh')return freshness(b)-freshness(a)||0
     if(activeSort==='near'){
       const distance=(c:typeof a)=>{const m=commute.data?.[catalogKey(c)];return m?.baseline?.car_seconds??(m?.straight_line_m!=null?1e8+m.straight_line_m:Infinity)}
       return distance(a)-distance(b)
@@ -141,6 +146,7 @@ export function Discovery() {
       <div className="rbar"><div><p className="eyebrow">Pune · all-in cost ledger</p><h1>{result.isPending?'Homes in Pune':pins.length+' homes in Pune'}</h1>
       <p className="sum"><b>{pins.length-places}</b> vacancies · <b>{places}</b> directory PGs</p></div>
       <div className="rbar-ctl"><label className="sort">Sort<select aria-label="Sort listings" value={activeSort} onChange={e=>setSort(e.target.value)}>
+        <option value="recommended">Recommended</option>
         <option value="fresh">Freshest first</option><option value="monthly">Lowest monthly</option><option value="signing">Lowest move-in</option>{office&&<option value="near">Nearest office</option>}</select></label>
         <button id="mapToggle" className="ctl" onClick={()=>setHidden(v=>!v)}><Icon name="map"/>{hidden?'Show map':'Hide map'}</button></div></div>
       <p className="lede"><b>Compare monthly and move-in costs.</b> Each home shows the charges quoted so far and whether its pin marks the exact society or just the area.</p>

@@ -1,17 +1,9 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/session'
-import { listSearchBuddies, postSearchBuddy, requestBuddyConnect, type BuddyCard } from '../buddies/data'
-import { formatMoney } from '../discover/catalog'
+import { formatBuddyBudget, listSearchBuddies, postSearchBuddy, requestBuddyConnect, type BuddyCard } from '../buddies/data'
 
 export type DialogState = { kind: 'city'; city: string } | {kind: 'post'} | {kind: 'connect'; buddy: BuddyCard}
-
-function budget(buddy: BuddyCard) {
-  const min = buddy.budget_min_inr, max = buddy.budget_max_inr
-  if (min !== null && max !== null) return formatMoney(min) + '–' + formatMoney(max)
-  if (max !== null) return 'Up to ' + formatMoney(max)
-  return min !== null ? 'From ' + formatMoney(min) : 'Open'
-}
 
 export function Buddies({onConnect}: {onConnect: (buddy: BuddyCard) => void}) {
   const {user,ready} = useAuth()
@@ -21,7 +13,7 @@ export function Buddies({onConnect}: {onConnect: (buddy: BuddyCard) => void}) {
       <div className="person-top"><span className="monogram" aria-hidden="true">{b.display_name.split(/\s+/).slice(0,2).map(w => w[0]).join('').toUpperCase()}</span>
         <div><h3 className="person-name">{b.display_name}</h3><p className="role-line">{b.role_blurb}</p></div></div>
       <ul className="area-list" aria-label="Preferred areas">{b.preferred_areas.map(a => <li key={a}>{a}</li>)}</ul>
-      <dl className="fact-pair"><div><dt>Budget / person</dt><dd>{budget(b)}</dd></div><div><dt>Move-in</dt><dd>{b.move_in}</dd></div></dl>
+      <dl className="fact-pair"><div><dt>Budget / person</dt><dd>{formatBuddyBudget(b)}</dd></div><div><dt>Move-in</dt><dd>{b.move_in}</dd></div></dl>
       <ul className="traits" aria-label="Preferences">{b.tags.map(t => <li key={t}>{t}</li>)}</ul>
       <div className="person-end">{b.source_url ? <>
         <span className="private-note">{b.source_label || 'From social media'}</span>

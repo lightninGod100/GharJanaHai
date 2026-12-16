@@ -1,18 +1,31 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { categories, fetchCatalog, formatCatalogDate, formatMoney, precisionLabel, PUNE_EXTENT, type Card } from '../discover/catalog'
+import { categories, fetchCatalog, fetchDetail, formatCatalogDate, formatMoney, precisionLabel, PUNE_EXTENT, type Card } from '../discover/catalog'
 import { photoURL } from '../connect/data'
 
-function useVacancies(category: 'room' | null, limit: number) {
-  return useQuery({ queryKey: ['home','vacancies',category,limit], queryFn: async ({signal}) => {
+function useVacancies(category: 'room' | null, limit: number, excludeCommercialPortals = false) {
+  return useQuery({ queryKey: ['home','vacancies',category,limit,excludeCommercialPortals], queryFn: async ({signal}) => {
     const cards: Card[] = []
     let cursor: Awaited<ReturnType<typeof fetchCatalog>>['next_cursor'] = null
+    let pages = 0
     do {
       const page = await fetchCatalog(PUNE_EXTENT, category, {}, cursor, signal)
-      cards.push(...page.cards.filter(c => c.kind === 'vacancy' && !c.is_demo && c.rent_inr !== null))
+      pages += 1
+      const vacancies = page.cards.filter(c => c.kind === 'vacancy' && !c.is_demo && c.rent_inr !== null)
+      if (excludeCommercialPortals) {
+        // Older catalog cards expose public source URLs through listing_detail.
+        const withSources = await Promise.all(vacancies.map(async card => {
+          if (card.source_url !== undefined || card.contact_kind !== 'source_url') return card
+          const detail = await fetchDetail({kind: card.kind, id: card.id}, signal)
+          return detail ? { ...card, source_url: detail.source_url } : null
+        }))
+        cards.push(...withSources.filter((c): c is Card => c !== null && !/nobroker\.in|magicbricks\.com/i.test(c.source_url ?? '')))
+      } else {
+        cards.push(...vacancies)
+      }
       cursor = page.next_cursor
-    } while (cursor && cards.length < limit)
+    } while (cursor && cards.length < limit && pages < 5)
     return cards.slice(0,limit)
   } })
 }
@@ -53,7 +66,7 @@ function ListingCard({card, edge, visible}: {card: Card; edge?: string; visible:
 }
 
 export function Featured() {
-  const query = useVacancies(null,8)
+  const query = useVacancies(null, 8, true)
   const cards = query.data ?? []
   const track = useRef<HTMLDivElement>(null)
   const [index,setIndex] = useState(0)
@@ -85,18 +98,18 @@ export function Featured() {
 }
 
 export function Flatmates() {
-  const query = useVacancies('room',4)
+  const query = useVacancies('room', 12, true)
   const rooms = query.data ?? []
   const [gender,setGender] = useState('All')
   const filtered = (value: string) => rooms.filter(card => value === 'All' || card.gender === value.toLowerCase())
   return <section className="lower-band" id="flatmates" aria-labelledby="fmHeading">
     <div className="inside split-layout"><div className="editor-rail"><div>
       <p className="eyeline">Occupied flats · Pune</p><h2 className="section-title" id="fmHeading">Find a flatmate</h2>
-      <p className="lead-copy">Move into an occupied flat with a compatible roommate. Phone numbers stay private until both accept.</p>
+      <p className="lead-copy">Move into an occupied flat with a compatible roommate. Direct rooms keep numbers private; community posts link to the original post.</p>
     </div><div className="fm-pills" role="group" aria-label="Filter flatmates by preference" id="fmPills">
       {['All','Female','Male'].map(g => <button key={g} aria-pressed={gender === g} onClick={() => setGender(g)}>{g} {filtered(g).length}</button>)}
     </div></div><div className="room-list" id="fmGrid">
-      {filtered(gender).map(card => <article className="room-sheet" key={card.id}>
+      {filtered(gender).slice(0, 4).map(card => <article className="room-sheet" key={card.id}>
         <figure className="room-frame"><Media card={card}/></figure>
         <div className="sheet-copy"><span className="room-place">{card.locality}</span><h3 className="sheet-name">{card.title}</h3>
           <p className="room-title">{categories[card.category]}{card.bhk ? ' in ' + card.bhk + 'BHK' : ''}</p>

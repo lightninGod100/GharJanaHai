@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { decideBuddyConnect, deleteSearchBuddy, formatBuddyBudget, mySearchBuddies, type OwnedBuddy } from '../buddies/data'
 import { ListingReports } from '../curation/Queue'
 import { RoomPhoto, uploadRoomPhoto } from '../post/RoomPhoto'
 import { calculateCosts } from '../domain/costs'
@@ -30,7 +31,58 @@ export function Requests({owner}:{owner:string}) {
       {requests.length ? <div className="reqs-grid">{rooms.filter(item=>item.requests.length).map(item=><section className="reqs-grid" aria-label={'Requests for '+item.title} key={item.id}>
         {item.requests.map((request,i)=><RequestCard key={request.id} request={request} index={i} item={item} refresh={refresh}/>)}</section>)}</div> :
       <div className="state-card"><h3>No intro requests yet</h3><p>Introductions from seekers will appear here.</p><Link className="btn line" to="/post">Post a room</Link></div>}</section>}
+    <FlatSearches owner={owner}/>
     <ListingReports owner={owner}/></div>
+}
+
+function FlatSearches({owner}: {owner: string}) {
+  const cache = useQueryClient()
+  const key = ['hunt', owner, 'search-buddies']
+  const query = useQuery({queryKey: key, queryFn: ({signal}) => mySearchBuddies(signal), enabled: !!owner, retry: false})
+
+  async function refresh() {
+    await Promise.all([
+      cache.invalidateQueries({queryKey: key}),
+      cache.invalidateQueries({queryKey: ['home', 'buddies']}),
+    ])
+  }
+
+  return <section aria-labelledby="my-flat-searches">
+    <div className="sec-title"><h2 id="my-flat-searches">My flat searches</h2></div>
+    {query.isPending ? <p role="status">Loading your flat searches…</p> :
+      query.isError ? <p role="alert">Flat searches could not be loaded. <button className="btn line sm" onClick={() => void query.refetch()}>Retry</button></p> :
+      query.data.length ? <div className="reqs-grid">
+        {query.data.map(buddy => <FlatSearch key={buddy.id} buddy={buddy} refresh={refresh}/>)}
+      </div> : <p>No flat search posted yet. <a href="/#buddies">Post a flat search</a></p>}
+  </section>
+}
+
+function FlatSearch({buddy, refresh}: {buddy: OwnedBuddy; refresh: () => Promise<void>}) {
+  const action = useMutation({mutationFn: (run: () => Promise<unknown>) => run(), onSuccess: refresh})
+
+  return <article className="req-card">
+    <div className="req-top"><h3>{buddy.display_name}</h3><span>{buddy.state === 'active' ? 'Active' : 'Closed'}</span></div>
+    <p>{buddy.preferred_areas.join(', ')}</p>
+    <p>Budget per person {formatBuddyBudget(buddy)} · Move-in {buddy.move_in}</p>
+    {!!buddy.requests.length && <div>
+      <h4>Incoming buddy intro requests</h4>
+      {buddy.requests.map(request => <div className="req-note" key={request.id}>
+        {request.intro_note && <p>{request.intro_note}</p>}
+        <div className="req-foot"><span className="req-for">{labels[request.state]}</span>
+          {buddy.state === 'active' && request.state === 'pending' && <div className="req-acts">
+            <button className="btn green sm" disabled={action.isPending}
+              onClick={() => action.mutate(() => decideBuddyConnect(request.id, 'accepted'))}>Accept</button>
+            <button className="btn line sm" disabled={action.isPending}
+              onClick={() => action.mutate(() => decideBuddyConnect(request.id, 'declined'))}>Decline</button>
+          </div>}
+        </div>
+      </div>)}
+    </div>}
+    <button className="btn line sm" disabled={action.isPending} onClick={() => {
+      if (window.confirm('Delete this flat search and its intro requests?')) action.mutate(() => deleteSearchBuddy(buddy.id))
+    }}>Delete search</button>
+    {action.isError && <p role="alert">{action.error.message || 'Could not update this flat search.'}</p>}
+  </article>
 }
 
 function RequestCard({request,index,item,refresh}:{request:RoomRequest;index:number;item:OwnedListing;refresh:()=>Promise<void>}) {

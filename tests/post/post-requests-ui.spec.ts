@@ -15,7 +15,7 @@ async function session(page: Page, rooms = [room]) {
     key: 'sb-' + devRef + '-auth-token', value: { access_token: 'eyJhbGciOiJIUzI1NiJ9.' + payload + '.bG9jYWw',
       refresh_token: 'local', expires_at: exp, expires_in: 3600, token_type: 'bearer', user },
   })
-  const replies: Record<string, unknown> = { user, list_hunt: [], my_listings: rooms, tenant_localities: [
+  const replies: Record<string, unknown> = { user, list_hunt: [], my_listings: rooms, my_search_buddies: [], tenant_localities: [
     { id: owner, name: 'Baner', point: [73.78,18.55] }], curation_role: false, listing_photos: {}, list_imports: [],
     listing_detail: null, commute_context: {hubs:[], entries:{}}, list_search_buddies: [], list_reports: [], city_summary: [], discover: { cards: [], pins: [], pins_truncated: false, next_cursor: null } }
   await page.route('**/*.supabase.co/**', async route => {
@@ -88,13 +88,49 @@ for (const width of [1440,390]) {
       await expect(page.locator('.ws-badge')).toHaveCount(0)
       await clean()
     })
+    test('manage a flat search and its private intro', async ({page}) => {
+      await session(page, [])
+      const clean = monitor(page)
+      const buddy = { id: 'search-1', display_name: 'Roommates near Baner', preferred_areas: ['Baner', 'Aundh'],
+        budget_min_inr: null, budget_max_inr: 14000, move_in: 'January', state: 'active',
+        requests: [{ id: 'intro-1', state: 'pending', intro_note: 'I work in Baner too.' }] }
+      let searches = [buddy]
+      const decision = width === 1440 ? 'accepted' : 'declined'
+      await page.route('**/rest/v1/rpc/my_search_buddies', route => route.fulfill({json: searches}))
+      await page.route('**/rest/v1/rpc/decide_buddy_connect', route => {
+        expect(route.request().postDataJSON()).toEqual({p_request:'intro-1', p_decision:decision})
+        searches = [{...buddy, requests:[{...buddy.requests[0]!, state: decision}]}]
+        return route.fulfill({json:{id:'intro-1', state:decision}})
+      })
+      await page.route('**/rest/v1/rpc/delete_search_buddy', route => {
+        expect(route.request().postDataJSON()).toEqual({p_buddy:'search-1'})
+        searches = []
+        return route.fulfill({json:{deleted:true}})
+      })
+      await page.goto('/requests')
+      const section = page.getByRole('region', {name:'My flat searches'})
+      await expect(section.getByRole('heading', {name:buddy.display_name})).toBeVisible()
+      await expect(section).toContainText('Baner, Aundh')
+      await expect(section).toContainText('₹14,000')
+      await expect(section).toContainText(buddy.move_in)
+      await expect(section).toContainText(buddy.requests[0]!.intro_note)
+      await section.getByRole('button', {name:decision === 'accepted' ? 'Accept' : 'Decline', exact:true}).click()
+      await expect(section).toContainText(decision === 'accepted' ? 'Approved' : 'Declined')
+      page.once('dialog', dialog => dialog.accept())
+      await section.getByRole('button', {name:'Delete search'}).click()
+      await expect(section.getByText('No flat search posted yet')).toBeVisible()
+      await clean()
+    })
     test('empty workspace and route regressions', async ({page}) => {
       await session(page, [])
       const clean = monitor(page)
       for (const [route, selector] of [['/requests','.state-card a[href="/post"]'],['/','h1'],['/explore','.feed .empty'],['/hunt','.state-card'],['/import','.import-page-root h1']]) {
         await page.goto(route!)
         await expect(page.locator(selector!).first()).toBeVisible()
-        if (route !== '/requests') await expect(page.locator('.post-page-root')).toHaveCount(0)
+        if (route === '/requests') {
+          await expect(page.getByText('No flat search posted yet')).toBeVisible()
+          await expect(page.getByRole('link', {name:'Post a flat search'})).toHaveAttribute('href', '/#buddies')
+        } else await expect(page.locator('.post-page-root')).toHaveCount(0)
         await clean()
       }
     })

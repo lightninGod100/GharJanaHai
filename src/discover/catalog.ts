@@ -35,6 +35,8 @@ export type Card = Pin & {
   no_alcohol: boolean | null
   attached_washroom: boolean | null
   vibe: 'peaceful' | 'balanced' | 'social' | null
+  source_url?: string | null
+  sort_at?: string | null
   posted_at: string | null
   bumped_at: string | null
   last_confirmed_at: string | null

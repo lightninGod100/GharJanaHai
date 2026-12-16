@@ -53,6 +53,17 @@ const encoder = new TextEncoder()
 const kolkata = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', dateStyle: 'short' })
 const maxItems = 15
 
+const buddyTagLabels: Record<string, string> = {
+  semi_furnished: 'Semi-furnished',
+  furnished: 'Furnished',
+  unfurnished: 'Unfurnished',
+  balanced: 'Balanced',
+  quiet: 'Quiet',
+  peaceful: 'Peaceful',
+  social: 'Social',
+  veg_only: 'Veg only',
+}
+
 function matchesSecret(received: string | null, expected: string) {
   if (!received || expected.length < 32 || expected.length > 128) return false
   const supplied = encoder.encode(received)
@@ -89,7 +100,7 @@ function householdFrom(value: unknown): Household {
   const flag = (key: string) => typeof data[key] === 'boolean' ? data[key] : null
   return {
     gender: choice(data.gender, ['male', 'female', 'any']),
-    furnishing: choice(data.furnishing, ['unfurnished', 'semi_furnished', 'furnished']),
+    furnishing: choice(data.furnishing === 'fully_furnished' ? 'furnished' : data.furnishing, ['unfurnished', 'semi_furnished', 'furnished']),
     diet: choice(data.diet, ['veg_only', 'veg_preferred', 'no_restriction']),
     no_smoking: flag('no_smoking'),
     no_alcohol: flag('no_alcohol'),
@@ -245,7 +256,10 @@ export function createIngestPollHandler(config: Config) {
             preferred_areas: [locality.name],
             budget_max_inr: getRent(extraction.charges),
             move_in: extraction.available_on ?? 'Flexible',
-            tags: [furnishing, diet === 'veg_only' ? 'Veg only' : null, vibe, no_smoking ? 'Non-smoker' : null].filter(Boolean),
+            tags: [
+              furnishing && buddyTagLabels[furnishing], diet === 'veg_only' && buddyTagLabels[diet],
+              vibe && buddyTagLabels[vibe], no_smoking && 'Non-smoker',
+            ].filter(Boolean),
             gender,
             source_url: candidate.canonical_url,
             source_label: candidate.access || 'Social media post',

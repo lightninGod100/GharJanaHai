@@ -1,3 +1,4 @@
+import { createTenantMedia } from '../../supabase/functions/_shared/tenant-media'
 import { createEnrichPhotos } from '../../supabase/functions/_shared/enrich-photos'
 import { expect, it, vi } from 'vitest'
 import { moderateImage, scoreRoomPhoto } from '../../supabase/functions/_shared/photo-guard'
@@ -59,9 +60,20 @@ it('extracts up to three non-logo MagicBricks photos', async () => {
   expect(result.items.map(item => item.photo_urls)).toEqual([photos.slice(0, 3), [photos[0]]])
 })
 
-async function enrichFixture({ flagged = false, flyer = false } = {}) {
+it('fails closed when the moderation key is missing', async () => {
+  const fetcher = vi.fn<typeof fetch>()
+  await expect(moderateImage(new Uint8Array(), 'image/jpeg', '', fetcher)).resolves.toEqual({
+    safe: false, flaggedCategories: ['moderation_unavailable'],
+  })
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+const ingestSecret = 'x'.repeat(32)
+
+async function enrichFixture({
+  flagged = false, flyer = false, unavailable = false, photo = 'https://cdn.nobroker.in/room.jpg',
+}: { flagged?: boolean; flyer?: boolean; unavailable?: boolean; photo?: string | null } = {}) {
   const source = 'https://www.nobroker.in/property/pune/room/detail'
-  const photo = 'https://cdn.nobroker.in/room.jpg'
   const listing = '00000000-0000-4000-8000-000000000001'
   const jpeg = new Uint8Array(6000)
   jpeg.set([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 1, 44, 1, 144, 1, 1, 0x11, 0])
@@ -72,9 +84,10 @@ async function enrichFixture({ flagged = false, flyer = false } = {}) {
     if (url.endsWith('/listings_needing_photos')) {
       return Response.json([{ id: listing, source_url: source, source_origin: 'nobroker' }])
     }
-    if (url === source) return new Response(`<meta content="${photo}" property="og:image">`)
+    if (url === source) return new Response(photo ? `<meta content="${photo}" property="og:image">` : '')
     if (url === photo) return new Response(jpeg, { headers: { 'Content-Type': 'image/jpg' } })
     if (url.endsWith('/moderations')) {
+      if (unavailable) return new Response(null, { status: 503 })
       return Response.json({ results: [{ flagged, categories: { sexual: flagged } }] })
     }
     if (url.endsWith('/chat/completions')) {
@@ -87,16 +100,17 @@ async function enrichFixture({ flagged = false, flyer = false } = {}) {
     throw new Error(`Unexpected fetch ${url} ${init?.method}`)
   })
   const handler = createEnrichPhotos({
-    url: 'https://supabase.example', serviceKey: 'service', ingestSecret: 'secret', openAIKey: 'key', fetcher,
+    url: 'https://supabase.example', serviceKey: 'service', ingestSecret, openAIKey: 'key', fetcher,
   })
   const response = await handler(new Request('https://edge.example', {
-    method: 'POST', headers: { 'x-ingest-secret': 'secret' },
+    method: 'POST', headers: { 'x-ingest-secret': ingestSecret },
   }))
   expect(response.status).toBe(200)
   const calls = fetcher.mock.calls
   return {
     summary: await response.json(),
     uploads: calls.filter(([url]) => String(url).includes('/storage/v1/object/')),
+    download: calls.find(([url]) => String(url) === photo),
     moderation: calls.find(([url]) => String(url).endsWith('/moderations')),
     scoring: calls.find(([url]) => String(url).endsWith('/chat/completions')),
     attach: calls.find(([url]) => String(url).endsWith('/attach_ingested_photo')),
@@ -135,4 +149,128 @@ it('records a flyer rejection without uploading the photo', async () => {
   expect(JSON.parse(String(rejection?.[1]?.body))).toEqual({
     p_listing: listing, p_status: 'rejected_quality', p_source_origin: 'nobroker', p_source_image_url: photo,
   })
+})
+
+it('retries when moderation is unavailable without persisting a rejection', async () => {
+  const { summary, uploads, rejection } = await enrichFixture({ unavailable: true })
+  expect(summary).toMatchObject({ errors: 1, flagged_nsfw: 0, attached: 0 })
+  expect(uploads).toHaveLength(0)
+  expect(rejection).toBeUndefined()
+})
+
+it.each([null, 'https://cdn.nobroker.in.example/room.jpg'])(
+  'records a missing photo without downloading from %s', async photo => {
+    const { summary, rejection, download, listing } = await enrichFixture({ photo })
+    expect(summary).toMatchObject({ skipped: 1, errors: 0, attached: 0 })
+    expect(download).toBeUndefined()
+    expect(JSON.parse(String(rejection?.[1]?.body))).toEqual({
+      p_listing: listing, p_status: 'no_photo_found', p_source_origin: 'nobroker', p_source_image_url: photo ?? '',
+    })
+  },
+)
+
+it.each([true, false])('publishes only a complete commute matrix (complete: %s)', async complete => {
+  const locality = { id: '00000000-0000-4000-8000-000000000001', point: [73.85, 18.52] }
+  const hub = { id: '00000000-0000-4000-8000-000000000002', point: [73.93, 18.55] }
+  const cell = { source_index: 0, target_index: 0, time: 1200, distance: 6000 }
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const url = new URL(String(input))
+    if (url.pathname.endsWith('/commute_refresh_manifest')) {
+      return Response.json({ localities: [locality], hubs: [hub] })
+    }
+    if (url.hostname === 'api.geoapify.com') {
+      const body = JSON.parse(String(init?.body))
+      const valid = complete || body.mode === 'drive'
+      return Response.json({ sources_to_targets: valid ? [[cell]] : [[]] })
+    }
+    if (url.pathname.endsWith('/apply_commutes')) return Response.json(2)
+    throw new Error('Unexpected fetch ' + url.pathname)
+  })
+  const handler = createEnrichPhotos({
+    url: 'https://supabase.example', serviceKey: 'service', ingestSecret, openAIKey: '', geoapifyKey: 'test', fetcher,
+  })
+  const response = await handler(new Request('https://edge.example', {
+    method: 'POST', headers: { 'x-ingest-secret': ingestSecret },
+    body: JSON.stringify({ action: 'refresh_commutes' }),
+  }))
+  const matrices = fetcher.mock.calls.filter(([url]) => new URL(String(url)).hostname === 'api.geoapify.com')
+  expect(matrices.map(([, init]) => JSON.parse(String(init?.body)))).toEqual(
+    ['drive', 'motorcycle'].map(mode => ({
+      sources: [{ location: locality.point }], targets: [{ location: hub.point }],
+      mode, traffic: 'free_flow', units: 'metric',
+    })),
+  )
+  const publish = fetcher.mock.calls.find(([url]) => String(url).endsWith('/apply_commutes'))
+  if (!complete) {
+    expect(response.status).toBe(502)
+    expect(publish).toBeUndefined()
+    return
+  }
+  expect(response.status).toBe(200)
+  const result = await response.json()
+  expect(result).toMatchObject({ refreshed: true, version: expect.any(String), cells: 2 })
+  expect(JSON.parse(String(publish?.[1]?.body))).toEqual({
+    p_version: result.version, p_source: 'geoapify',
+    p_routes: ['car', 'motorbike'].map(mode => ({
+      locality_id: locality.id, hub_id: hub.id, direction: 'home_to_office', mode,
+      seconds: cell.time, distance_m: cell.distance,
+    })),
+  })
+})
+
+function tenantFixture(openAIKey: string) {
+  const actor = '00000000-0000-4000-8000-000000000001'
+  const headers = { Authorization: 'Bearer ' + 'x'.repeat(24) }
+  const moderation = vi.fn()
+    .mockResolvedValueOnce(Response.json({ results: [{ flagged: false }] }))
+    .mockResolvedValueOnce(Response.json({ results: [{ flagged: true, categories: { sexual: true } }] }))
+  const backendFetch = vi.fn<typeof fetch>(async input => {
+    const url = String(input)
+    if (url.endsWith('/auth/v1/user')) return Response.json({ id: actor })
+    if (url.endsWith('/moderations')) return moderation()
+    throw new Error('Unexpected photo upload request')
+  })
+  const handler = createTenantMedia({
+    url: 'https://supabase.example', publishableKey: 'public', serviceKey: 'service', openAIKey, backendFetch,
+  })
+  const jpeg = new Uint8Array([
+    0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 1, 44, 1, 144, 1, 1, 0x11, 0, 0xff, 0xd9,
+  ])
+  const form = new FormData()
+  form.append('listing_id', actor)
+  form.append('consent', 'true')
+  form.append('thumbnail', new Blob([jpeg], { type: 'image/jpeg' }), 'thumb.jpg')
+  form.append('detail', new Blob([jpeg], { type: 'image/jpeg' }), 'detail.jpg')
+  return { handler, headers, form, moderation, backendFetch }
+}
+
+it.each([
+  { key: '', status: 503, checks: 0 },
+  { key: 'test', status: 422, checks: 2 },
+])('rejects tenant uploads when moderation is missing or flags the detail variant', async ({ key, status, checks }) => {
+  const { handler, headers, form, moderation, backendFetch } = tenantFixture(key)
+  const response = await handler(new Request('https://edge.example', { method: 'POST', headers, body: form }))
+  expect(response.status).toBe(status)
+  expect(moderation).toHaveBeenCalledTimes(checks)
+  expect(backendFetch).toHaveBeenCalledTimes(1 + checks)
+})
+
+it('caps tenant uploads without a Content-Length header', async () => {
+  const { handler, headers, backendFetch } = tenantFixture('test')
+  const cancel = vi.fn()
+  const body = new ReadableStream({
+    start(controller) {
+      controller.enqueue(new Uint8Array(420_000))
+      controller.enqueue(new Uint8Array(420_000))
+    },
+    cancel,
+  })
+  const request = new Request('https://edge.example', Object.assign({
+    method: 'POST', headers: { ...headers, 'Content-Type': 'multipart/form-data; boundary=fixture' }, body,
+  }, { duplex: 'half' }))
+  expect(request.headers.get('Content-Length')).toBeNull()
+  const response = await handler(request)
+  expect(response.status).toBe(413)
+  expect(cancel).toHaveBeenCalledOnce()
+  expect(backendFetch).toHaveBeenCalledTimes(1)
 })

@@ -7,8 +7,8 @@
 }
 
 export async function moderateImage(bytes: Uint8Array, mime: string, openAIKey: string, fetcher: typeof fetch = fetch) {
-  if (!openAIKey) return { safe: true, flaggedCategories: [] as string[] }
   const unavailable = { safe: false, flaggedCategories: ['moderation_unavailable'] }
+  if (!openAIKey) return unavailable
   try {
     const response = await fetcher('https://api.openai.com/v1/moderations', {
       method: 'POST',

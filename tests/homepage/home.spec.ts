@@ -8,6 +8,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     expect(response.ok()).toBe(true)
     const cities = await response.json() as { slug: string; live_count: number }[]
     const count = cities.find(city => city.slug === 'pune')!.live_count
+    const buddyResponse = await request.post(url + '/rest/v1/rpc/list_search_buddies', {
+      headers: { apikey: anonKey }, data: { p_city: 'pune' },
+    })
+    expect(buddyResponse.ok()).toBe(true)
+    const buddies = await buddyResponse.json() as { source_url?: string | null }[]
     await page.setViewportSize(viewport)
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
@@ -19,16 +24,25 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(page.getByText(count + ' live listings')).toBeVisible()
     await expect(page.locator('.mini-price').first()).toContainText('₹')
     await expect(page.locator('.price-line').first()).toContainText('₹')
-    await expect(page.locator('.person-sheet .fact-pair')).toHaveCount(3)
-    await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(3)
+    await expect(page.locator('.person-sheet .fact-pair')).toHaveCount(buddies.length)
+    await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(buddies.filter(buddy => !buddy.source_url).length)
     await expect(page.locator('#fmGrid .room-sheet')).toHaveCount(4)
+    const displayedIds = await page.locator('#carTrack .shot-link, #fmGrid .room-action').evaluateAll(links =>
+      Array.from(new Set(links.map(link => link.getAttribute('href')!.split('/').pop()!))))
+    await Promise.all(displayedIds.map(async id => {
+      const detail = await request.post(url + '/rest/v1/rpc/listing_detail', {
+        headers: { apikey: anonKey }, data: { p_ref: { kind: 'vacancy', id } },
+      })
+      expect(detail.ok()).toBe(true)
+      expect((await detail.json()).source_url ?? '').not.toMatch(/nobroker\.in|magicbricks\.com/i)
+    }))
     await page.getByRole('button', {name:'More properties'}).click()
     await expect(page.locator('#carTrack')).not.toHaveCSS('transform','matrix(1, 0, 0, 1, 0, 0)')
     await page.getByRole('button', {name:'Previous properties'}).click()
     const female = page.locator('#fmPills button').filter({hasText:'Female'})
     const visibleRooms = Number((await female.innerText()).split(' ').pop())
     await female.click()
-    await expect(page.locator('#fmGrid .room-sheet')).toHaveCount(visibleRooms)
+    await expect(page.locator('#fmGrid .room-sheet')).toHaveCount(Math.min(visibleRooms, 4))
     await page.locator('#fmPills button').filter({hasText:'All'}).click()
     await expect(page.locator('.pop-card img')).toHaveCount(6)
     await page.locator('.pop-grid').scrollIntoViewIfNeeded()
@@ -42,6 +56,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     expect(await size()).toEqual(before)
     await page.getByRole('tab', { name: 'Pasted post' }).click()
     expect(await size()).toEqual(before)
+    await expect(page.locator('.ed-foot')).toContainText('owners or portals can request instant removal.')
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
     await expect(page.locator('body')).not.toContainText(/whatsapp/i)
     await page.locator('[data-popcity="Mumbai"]').click()
