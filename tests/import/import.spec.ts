@@ -30,7 +30,7 @@ async function start(page:Page) {
     await route.fulfill({response})
   })
   await page.goto('/import')
-  await expect(page.getByRole('heading',{name:'Import a lead'})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'AI Import'})).toBeVisible()
 }
 
 async function syntheticPhoto(page:Page) {
@@ -51,23 +51,25 @@ async function syntheticPhoto(page:Page) {
 test('S4-01 all input paths reach review; denied GPS and edited private pin survive reload',async ({page}) => {
   await start(page)
   const photo=await syntheticPhoto(page)
-  for (const [type,label] of [['paste','Paste listing'],['screenshot','Screenshot'],['board','Street-board photo']] as const) {
+  for (const [type,label] of [['paste','Paste text'],['screenshot','Screenshot'],['board','To-Let photo']] as const) {
     await page.goto('/import')
-    await page.getByRole('radio',{name:label}).check()
+    await page.getByRole('tab',{name:label}).click()
     if (type==='paste') await page.getByLabel('Listing text').fill('S4 synthetic room 12000 INR')
     else await page.getByLabel('Source image').setInputFiles({name:`synthetic-${type}.jpg`,mimeType:'image/jpeg',buffer:photo})
     if (type==='board') {
-      await page.getByRole('button',{name:'Use device location'}).click()
+      await page.getByRole('button',{name:'Use current location'}).click()
       await expect(page.getByText(/location unavailable|location permission/i)).toBeVisible()
     }
-    await page.getByRole('button',{name:'Review with AI'}).click()
+    await page.getByRole('button',{name:'Extract with AI'}).click()
     await expect(page.getByLabel('Title',{exact:true})).toHaveValue('Synthetic extracted room')
     await page.getByLabel('Rent basis',{exact:true}).selectOption('room')
+    await page.getByRole('button',{name:'Drop pin on map'}).click()
     await page.getByLabel('Pin longitude').fill('77.5946')
     await page.getByLabel('Pin latitude').fill('12.9716')
     await page.getByRole('button',{name:'Save draft',exact:true}).click()
     await expect(page.getByText('Draft saved',{exact:true})).toBeVisible()
     await page.reload()
+    await page.getByRole('button',{name:'Drop pin on map'}).click()
     await expect(page.getByLabel('Pin longitude')).toHaveValue('77.5946')
     await expect(page.getByLabel('Rent basis',{exact:true})).toHaveValue('room')
   }
@@ -76,7 +78,7 @@ test('S4-01 all input paths reach review; denied GPS and edited private pin surv
 test('S4-02 confirmed extraction failure preserves original text and permits manual save',async ({page}) => {
   await start(page)
   await page.getByLabel('Listing text').fill('S4_PROVIDER_ERROR synthetic lead')
-  await page.getByRole('button',{name:'Review with AI'}).click()
+  await page.getByRole('button',{name:'Extract with AI'}).click()
   await expect(page.getByText(/continue manually/i)).toBeVisible()
   await page.reload()
   await expect(page.getByLabel('Listing text')).toHaveValue('S4_PROVIDER_ERROR synthetic lead')
@@ -96,7 +98,7 @@ test('S4-05 reorients EXIF pixels, removes metadata and falls back to JPEG',asyn
   })
   await start(page)
   const photo=await syntheticPhoto(page)
-  await page.getByRole('radio',{name:'Screenshot'}).check()
+  await page.getByRole('tab',{name:'Screenshot'}).click()
   await page.getByLabel('Source image').setInputFiles({name:'rotated.jpg',mimeType:'image/jpeg',buffer:photo})
   await expect(page.getByRole('img',{name:'Compressed source preview'})).toBeVisible()
   const output=await page.getByRole('img',{name:'Compressed source preview'}).evaluate(async img => ({

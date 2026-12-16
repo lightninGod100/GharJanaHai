@@ -40,7 +40,7 @@ export type Card = Pin & {
   last_confirmed_at: string | null
 }
 
-type Detail = Card & { source_url: string | null; source_access: string | null }
+export type Detail = Card & { source_url: string | null; source_access: string | null; poster_note?: string; poster_name?: string }
 export type CitySummary = { slug: string; name: string; public_enabled: boolean; live_count: number }
 type Cursor = { sort_at: string; key: string; scope: object }
 type CatalogPage = { cards: Card[]; pins: Pin[]; pins_truncated: boolean; next_cursor: Cursor | null }

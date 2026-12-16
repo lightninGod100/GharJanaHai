@@ -1,53 +1,50 @@
-import { calculateCosts, chargeAmount, type ChargeType } from '../domain/costs'
-import { formatMoney, formatRentBasis } from '../discover/catalog'
-import type { HuntItem } from './data'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { categories, formatMoney, formatRentBasis } from '../discover/catalog'
+import { statuses, type HuntItem } from './data'
+import { chargeLabels, costDetails, CostValue, LeadImage, timingLabels } from './LeadCosts'
 
-const chargeNames: Record<ChargeType, string> = {
-  rent: 'Rent', maintenance: 'Maintenance', deposit: 'Deposit', setup: 'One-time setup', brokerage: 'Brokerage',
-}
-const timingNames = { signing: 'Due at signing', later: 'Due later', monthly: 'Monthly' }
+export function Comparison({items, photoFor, onClose, onClear}: {
+  items:HuntItem[]; photoFor:(item:HuntItem)=>string|undefined; onClose:()=>void; onClear:()=>void
+}) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  useEffect(() => {
+    const element = dialog.current
+    element?.showModal()
+    return () => element?.close()
+  }, [])
+  const columns = items.map(item => ({item, costs: costDetails(item)}))
+  function row(title:string, cell:(column:typeof columns[number])=>ReactNode) {
+    return <tr key={title}><td>{title}</td>{columns.map(c => <td key={c.item.id}>{cell(c)}</td>)}</tr>
+  }
+  function costRow(period:'monthly'|'signing') {
+    const min = Math.min(...columns.filter(c => c.costs[period].complete).map(c => c.costs[period].amount))
+    return <tr><td>{period === 'monthly' ? 'All-in monthly' : 'Move-in cash'}</td>{columns.map(({item,costs}) => {
+      const lowest = costs[period].complete && costs[period].amount === min
+      return <td key={item.id} className={lowest ? 'lowest' : ''}><CostValue total={costs[period]} fallback="Not quoted"/>
+        {lowest && <span className="lowest-badge">Lowest</span>}</td>
+    })}</tr>
+  }
 
-export function Comparison({ items }: { items: HuntItem[] }) {
-  return <section className="hunt-comparison" role="region" aria-labelledby="comparison-heading">
-    <h2 id="comparison-heading">Cost comparison</h2>
-    <div className="hunt-compare-grid">
-      {items.map((item) => {
-        const total = calculateCosts(item.charges, item.rent_basis)
-        const rent = item.charges.find((charge) => charge.type === 'rent')
-        const rentAmount = rent ? chargeAmount(rent, null, null) : null
-        const monthlyUnknown = !total.monthly.complete && total.monthly.amount === 0 &&
-          !item.charges.some((charge) => charge.due === 'monthly' &&
-            chargeAmount(charge, rentAmount, item.rent_basis) !== null)
-        const signingUnknown = !total.signing.complete && total.signing.amount === 0 &&
-          !item.charges.some((charge) =>
-            (charge.due === 'signing' || (charge.due === 'monthly' && charge.first_payment_at_signing === true)) &&
-            chargeAmount(charge, rentAmount, item.rent_basis) !== null)
-        return <article key={item.id} className="hunt-compare-card" aria-label={item.title}>
-          <h3>{item.title}</h3>
-          <p>{item.rent_basis ? `Rent per ${formatRentBasis(item.rent_basis)}` : 'Rent basis unknown'}</p>
-          <dl className="cost-totals">
-            <div><dt>Recurring monthly cost</dt><dd>{monthlyUnknown ? 'Unknown' : <>{formatMoney(total.monthly.amount)}
-              {!total.monthly.complete && <small>Known subtotal</small>}</>}</dd></div>
-            <div><dt>Cash due at signing</dt><dd>{signingUnknown ? 'Unknown' : <>{formatMoney(total.signing.amount)}
-              {!total.signing.complete && <small>Known subtotal</small>}</>}</dd></div>
-          </dl>
-          <dl className="charge-breakdown">
-            {(Object.keys(chargeNames) as ChargeType[]).flatMap((type) => {
-              const amounts = item.charges.filter((charge) => charge.type === type)
-              if (!amounts.length) return [<div key={type}><dt>{chargeNames[type]}</dt><dd>Unknown</dd></div>]
-              return amounts.map((charge, index) => {
-                const amount = chargeAmount(charge, rentAmount, item.rent_basis)
-                return <div key={`${type}-${index}`}>
-                  <dt>{chargeNames[type]} <small>{charge.due ? timingNames[charge.due] : 'Timing unknown'}</small></dt>
-                  <dd>{charge.state === 'included' ? 'Included' : amount === null
-                    ? charge.multiplier_months === null ? 'Unknown' : 'Rent basis unconfirmed'
-                    : formatMoney(amount)}</dd>
-                </div>
-              })
-            })}
-          </dl>
-        </article>
-      })}
-    </div>
-  </section>
+  return <dialog className="overlay" ref={dialog} aria-labelledby="cmp-title" onCancel={e => {e.preventDefault();onClose()}}
+    onClick={e => {if (e.target === e.currentTarget) onClose()}}>
+    <div className="modal-box"><div className="m-head"><h2 id="cmp-title">Compare {items.length} leads</h2>
+      <button className="xbtn" aria-label="Close" onClick={onClose}>×</button></div>
+      <div className="m-body"><p className="cmp-note">Only complete quoted totals can earn the <b>Lowest</b> badge. Partial totals are marked <b>Known</b>.</p>
+        <div className="cmp-scroll"><table className="cmp-tbl cmp-table"><thead><tr><th>Field</th>{items.map(item =>
+          <th key={item.id}><div className="cmp-thumb"><LeadImage photo={photoFor(item)}/></div><div className="cmp-title">{item.title}</div>
+            <div className="cmp-sub">{[item.city,item.snapshot?.locality].filter(Boolean).join(' · ')}</div></th>)}</tr></thead>
+          <tbody>{row('Category & basis', ({item}) => [categories[item.category],formatRentBasis(item.rent_basis)].filter(Boolean).join(' · '))}
+            {costRow('monthly')}{costRow('signing')}
+            {Object.entries(chargeLabels).map(([type,label]) => row(label, ({costs}) => {
+              const charges = costs.lines.filter(c => c.type === type)
+              return charges.length ? charges.map((c,i) => <div key={i}>{c.state === 'included' ? 'Included' : c.amount === null ? 'Not quoted' : formatMoney(c.amount)}
+                {' · '}{c.due ? timingLabels[c.due] : 'Timing unknown'}</div>) : 'Not quoted'
+            }))}
+            {row('Pin precision', ({item}) => item.point ? item.snapshot?.precision === 'exact_society' ? 'Exact society' : item.snapshot ? 'Approx. area' : 'Private pin' : 'No pin')}
+            {row('Status', ({item}) => [statuses[item.status],item.visit_date].filter(Boolean).join(' · '))}
+            {row('Notes', ({item}) => item.notes || '—')}
+          </tbody></table></div></div>
+      <div className="m-foot"><button className="btn line sm" onClick={onClear}>Clear selection</button>
+        <button className="btn dark sm" onClick={onClose}>Done</button></div></div>
+  </dialog>
 }

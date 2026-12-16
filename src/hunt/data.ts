@@ -4,7 +4,7 @@ import { supabase } from '../supabase'
 
 export const statuses = {
   shortlisted: 'Shortlisted', contacted: 'Contacted', visit_scheduled: 'Visit scheduled',
-  visited: 'Visited', finalized: 'Finalized', rejected: 'Rejected',
+  visited: 'Visited', rejected: 'Rejected', finalized: 'Selected',
 } as const
 
 export type Status = keyof typeof statuses
@@ -63,7 +63,7 @@ export async function saveListing({kind,id}: CatalogRef) {
   return savedId(await request('save_listing', { p_ref: {kind,id} }))
 }
 
-export async function saveHunt(item: HuntFields & ({ id: string } | { create_key: string })) {
+export async function saveHunt(item: (Partial<HuntFields> & { id: string }) | (HuntFields & { create_key: string })) {
   return savedId(await request('save_hunt', { p_item: item }))
 }
 

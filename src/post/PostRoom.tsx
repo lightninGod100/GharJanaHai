@@ -3,13 +3,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { loadTenantLocalities, publishRoom, type ContactChannel } from '../connect/data'
 import { extractDraft, loadDraft, saveDraft, type Draft } from '../import/data'
-import type { Charge, ChargeType } from '../domain/costs'
-import './post.css'
+import { calculateCosts, chargeAmount, type Charge, type ChargeType } from '../domain/costs'
+import { formatMoney } from '../discover/catalog'
+import { RoomPhoto, uploadRoomPhoto } from './RoomPhoto'
 
 const HuntMap=lazy(()=>import('../hunt/HuntMap'))
 const charge=(type:ChargeType, amount:number|null, due:Charge['due']):Charge=>({
   type,state:amount===null?'unknown':amount===0?'zero':'amount',amount_inr:amount===0?null:amount,due,
-  multiplier_months:null,multiplier_basis:null,first_payment_at_signing:type==='rent'?true:null,
+  multiplier_months:null,multiplier_basis:null,first_payment_at_signing:due==='monthly'?true:null,
 })
 const value=(amount:string)=>amount===''?null:Number(amount)
 
@@ -20,9 +21,13 @@ export function PostRoom({owner}:{owner:string}) {
   const [text,setText]=useState('')
   const [title,setTitle]=useState('')
   const [rent,setRent]=useState('')
-  const [deposit,setDeposit]=useState('')
-  const [setup,setSetup]=useState('')
-  const [depositRule,setDepositRule]=useState<Charge|null>(null)
+  const [extras,setExtras]=useState<Charge[]>(()=>[
+    charge('maintenance',null,'monthly'),charge('deposit',null,'signing'),charge('setup',null,'signing'),
+  ])
+  const [file,setFile]=useState<File|null>(null)
+  const [consent,setConsent]=useState(false)
+  const [published,setPublished]=useState('')
+  const [bhk,setBhk]=useState('')
   const [locality,setLocality]=useState('')
   const [lng,setLng]=useState('')
   const [lat,setLat]=useState('')
@@ -40,6 +45,13 @@ export function PostRoom({owner}:{owner:string}) {
     ?[Number(lng),Number(lat)]:null
 
   function setPin([x,y]:[number,number]) {setLng(String(x));setLat(String(y))}
+  function chooseLocality(id:string) {
+    setLocality(id)
+    const next=localities.data?.find(item=>item.id===id)
+    setPrecision('approx_area')
+    if(next?.point) setPin(next.point)
+    else {setLng('');setLat('')}
+  }
   async function autofill() {
     if(working || !text.trim()) return
     setWorking(true);setNotice('')
@@ -57,94 +69,127 @@ export function PostRoom({owner}:{owner:string}) {
       setSource(filled)
       if(review.title) setTitle(review.title)
       const amounts=review.charges ?? []
-      const findAmount=(kind:ChargeType)=>amounts.find(item=>item.type===kind)?.amount_inr
-      const monthly=findAmount('rent'),depositValue=findAmount('deposit'),setupValue=findAmount('setup')
+      const monthly=amounts.find(c=>c.type==='rent')?.amount_inr
       if(review.rent_basis==='room' && typeof monthly==='number') setRent(String(monthly))
-      if(typeof depositValue==='number' && (review.rent_basis==='room'||depositValue===0)) setDeposit(String(depositValue))
-      const depositGuess=amounts.find(item=>item.type==='deposit' && item.multiplier_months!==null)
-      if(depositGuess) setDepositRule(depositGuess)
-      if(typeof setupValue==='number') setSetup(String(setupValue))
+      setExtras(current=>current.map(c=>{
+        const match=amounts.find(item=>item.type===c.type)
+        if(!match || (match.type==='deposit' && review.rent_basis!=='room' && match.amount_inr)) return c
+        return match
+      }))
       const match=localities.data?.find(item=>item.name.toLowerCase()===(review.locality ?? '').toLowerCase())
-      if(match) setLocality(match.id)
+      if(match) chooseLocality(match.id)
       setNotice('Autofill ready. Review the costs and confirm a Pune pin.')
     } catch {
       setNotice('Could not autofill. You can enter the room manually.')
     } finally {setWorking(false)}
   }
 
+  const charges=[charge('rent',value(rent),'monthly'),...extras,charge('brokerage',0,'signing')]
+  const costs=calculateCosts(charges,'room')
+  function chargeDescription(item:Charge) {
+    const amount=chargeAmount(item,value(rent),'room')
+    if(item.state==='included') return item.type+' included'
+    return amount===null?item.type+' not quoted':formatMoney(amount)+' '+item.type
+  }
+  const monthlyDetail=[rent?formatMoney(Number(rent))+'/room':'Rent not quoted',...extras.filter(c=>c.due==='monthly').map(chargeDescription)].join(' + ')
+  const signingDetail=['First month',...extras.filter(c=>c.due==='signing' && c.state!=='zero').map(chargeDescription)].join(' + ')+' · ₹0 brokerage'
+  const precisionLabel=precision==='approx_area'?'Approximate area':'Exact society'
+  const channels={telegram:'Telegram',whatsapp:'Messaging app',linkedin:'LinkedIn',instagram:'Instagram'}
+  const chargeLabels={maintenance:'Maintenance',deposit:'Deposit',setup:'One-time setup cost'} as const
+  function editCharge(index:number,change:Partial<Charge>) {
+    setExtras(current=>current.map((item,i)=>i===index?{...item,...change,multiplier_months:null,multiplier_basis:null}:item))
+  }
   async function publish(event:FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if(working) return
+    if(working || published || (file && !consent)) return
     setNotice('')
     if(!pin) {setNotice('Choose or enter a valid Pune pin.');return}
     setWorking(true)
     try {
       const result=await publishRoom(key,{
         title,locality_id:locality,point:pin,precision,contact:{channel,handle},
-        charges:[charge('rent',value(rent),'monthly'),deposit===''&&depositRule
-          ?depositRule:charge('deposit',value(deposit),'signing'),charge('setup',value(setup),'signing')],
+        charges,bhk:bhk?Number(bhk):null,
       })
+      setPublished(result.id)
       await Promise.all([
         cache.invalidateQueries({queryKey:['hunt',owner,'owned-listings']}),
         cache.invalidateQueries({queryKey:['public-catalog']}),
       ])
+      if(file) {
+        try {
+          await uploadRoomPhoto(result.id,file)
+          await cache.invalidateQueries({queryKey:['listing-photos']})
+        } catch {
+          setNotice('Your room is published. Add the photo from Intro Requests to finish.')
+          return
+        }
+      }
       navigate(`/listing/${result.id}`,{replace:true})
     } catch(error) {
       setNotice(error instanceof Error ? error.message : 'Could not publish this room.')
     } finally {setWorking(false)}
   }
 
-  return <section className="hunt-panel tenant-editor">
-    <div className="hunt-title"><h1>Post a room</h1><Link to="/requests">My listings</Link></div>
-    <form className="hunt-form" onSubmit={(event)=>void publish(event)}>
-      <div className="hunt-notes"><label htmlFor="tenant-source">Listing text</label>
-        <textarea id="tenant-source" value={text} rows={4} maxLength={12000} onChange={event=>setText(event.target.value)}/>
-      </div>
-      <button className="hunt-secondary" type="button" disabled={working||!text.trim()} onClick={()=>void autofill()}>Autofill from text</button>
-      <fieldset disabled={working}>
-        <legend>Review the public room</legend>
-        <div className="hunt-field-grid">
-          <label>Title<input required maxLength={180} value={title} onChange={event=>setTitle(event.target.value)}/></label>
-          <div className="tenant-field"><label htmlFor="room-locality">Locality</label>
-            <select id="room-locality" required value={locality} onChange={event=>setLocality(event.target.value)}>
-              <option value="">Choose a Pune locality</option>
-              {localities.data?.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}
-            </select></div>
-          <label>Monthly rent<input required type="number" min="1" max="999999999" step="1" value={rent} onChange={event=>setRent(event.target.value)}/></label>
-          <label>Deposit<input type="number" min="0" max="999999999" step="1" value={deposit} onChange={event=>setDeposit(event.target.value)}/></label>
-          <label>One-time setup cost<input type="number" min="0" max="999999999" step="1" value={setup} onChange={event=>setSetup(event.target.value)}/></label>
+  return <>
+    <section className="autofill"><div className="af-head"><h2>Already wrote a post elsewhere? Autofill from listing text</h2></div>
+      <div className="af-row"><textarea aria-label="Listing text" value={text} maxLength={12000}
+        placeholder="Paste your existing social media listing text here and click Autofill…" onChange={e=>setText(e.target.value)}/>
+        <button className="btn gold" aria-label="Autofill from text" disabled={working||!!published||!text.trim()} onClick={()=>void autofill()}>Autofill</button></div></section>
+    <form className="post-grid" onSubmit={publish}>
+      <fieldset className="card" aria-label="Room listing" disabled={working||!!published}>
+        <div className="sec-h"><h2>Room &amp; flat details</h2></div>
+        <div className="fgrid"><label className="fld full">Listing title<input aria-label="Title" required maxLength={180} value={title}
+          onChange={e=>setTitle(e.target.value)} placeholder="e.g. Private room with balcony in 2BHK"/></label>
+          <label className="fld">Pune locality<select aria-label="Locality" required value={locality} onChange={e=>chooseLocality(e.target.value)}><option value="">Choose a Pune locality</option>{localities.data?.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+          <label className="fld">Bedrooms in flat (optional)<input type="number" min="1" max="10" value={bhk} onChange={e=>setBhk(e.target.value)}/></label></div>
+        {localities.isError && <p role="alert">Could not load Pune localities. <button type="button" onClick={()=>void localities.refetch()}>Retry</button></p>}
+        <div className="sec-h"><h2>Honest charges</h2><span className="zero-tag">Direct tenant · ₹0 brokerage</span></div>
+        <div className="charges"><div className="crow"><label htmlFor="room-rent">Monthly rent</label>
+          <select disabled aria-label="Rent basis"><option>per room (₹)</option></select>
+          <input id="room-rent" required type="number" min="1" max="999999999" step="1" value={rent} onChange={e=>setRent(e.target.value)}/></div>
+          {extras.map((item,i)=>{
+            const label=chargeLabels[item.type as keyof typeof chargeLabels]
+            return <div className="crow" key={item.type}><label htmlFor={'cost-'+item.type}>{label}</label>
+              <select aria-label={label+' state'} value={item.state} onChange={e=>editCharge(i,{state:e.target.value as Charge['state'],amount_inr:null})}>
+                <option value="amount">Amount (₹)</option>{(item.type==='maintenance'||item.state==='included') && <option value="included">Included in rent</option>}
+                <option value="zero">₹0</option><option value="unknown">Not quoted yet</option></select>
+              <input id={'cost-'+item.type} type="number" min="0" max="999999999" step="1" required={item.state==='amount' && item.multiplier_months===null}
+                disabled={item.state!=='amount'} placeholder={item.multiplier_months!==null?item.multiplier_months+'× rent':'—'}
+                value={item.amount_inr??''} onChange={e=>editCharge(i,{amount_inr:value(e.target.value)})}/></div>
+          })}
+          <div className="crow"><label htmlFor="brokerage">Brokerage</label><select aria-label="Brokerage basis" disabled><option>Direct tenant</option></select><input id="brokerage" disabled value="₹0"/></div>
         </div>
-        {!deposit && depositRule && <p>Deposit from source: {depositRule.multiplier_months}× rent. Enter a confirmed amount to replace it.</p>}
-        <p>Rent per room · ₹0 brokerage</p>
-        <div className="hunt-actions">
-          {area?.point && <button className="hunt-secondary" type="button" onClick={()=>{setPin(area.point!);setPrecision('approx_area')}}>
-            Use {area.name} approximate pin</button>}
-          <button className="hunt-secondary" type="button" onClick={()=>setPick(!pick)}>{pick?'Close map':'Choose on map'}</button>
-        </div>
-        {pick && <Suspense fallback={<p role="status">Loading map…</p>}>
-          <HuntMap pins={pin?[{id:'room',point:pin,title:'Room location'}]:[]} onPlace={setPin}/>
-        </Suspense>}
-        <div className="hunt-field-grid">
-          <label>Pin longitude<input required type="number" min="73.59" max="74.16" step="any" value={lng} onChange={event=>setLng(event.target.value)}/></label>
-          <label>Pin latitude<input required type="number" min="18.35" max="18.76" step="any" value={lat} onChange={event=>setLat(event.target.value)}/></label>
-          <div className="tenant-field"><label htmlFor="room-precision">Pin precision</label>
-            <select id="room-precision" value={precision} onChange={event=>setPrecision(event.target.value as typeof precision)}>
-              <option value="approx_area">Approximate area</option><option value="exact_society">Exact society</option>
-            </select></div>
-        </div>
+        <div className="sec-h"><h2>Location &amp; pin precision</h2></div>
+        <div className="prec-grid" role="radiogroup" aria-label="Location precision">{(['approx_area','exact_society'] as const).map(kind=><label key={kind} className={'prec-opt'+(precision===kind?' on':'')}>
+          <input type="radio" name="precision" checked={precision===kind} onChange={()=>setPrecision(kind)}/><span>
+            <strong>{kind==='approx_area'?<>Approx. area (~600 m) <span className="rec-pill">Recommended</span></>:'Exact society'}</strong>
+            <small>{kind==='approx_area'?'Shows a dashed neighbourhood circle so your exact gate stays private.':'Best for large gated townships where seekers check exact commute times.'}</small></span></label>)}</div>
+        <div className="pin-panel"><div className="pin-top"><span>Map pin (Pune)</span>
+          <button type="button" className="btn line sm" aria-expanded={pick} onClick={()=>setPick(!pick)}>{pick?'Hide map pin picker':'Open map pin picker'}</button></div>
+          {pick && <Suspense fallback={<p role="status">Loading map…</p>}><HuntMap pins={pin?[{id:'room',point:pin,title:'Room location',precision}]:[]} onPlace={setPin}/></Suspense>}
+          <details className="pin-foot"><summary>Pin coordinates{pin?' · '+pin[1].toFixed(4)+', '+pin[0].toFixed(4):''}</summary>{area?.point && <button className="btn line sm" type="button" onClick={()=>{setPin(area.point!);setPrecision('approx_area')}}>Use {area.name} approximate pin</button>}
+            <div className="fgrid"><label className="fld">Pin longitude<input required type="number" min="73.59" max="74.16" step="any" value={lng} onChange={e=>setLng(e.target.value)}/></label>
+              <label className="fld">Pin latitude<input required type="number" min="18.35" max="18.76" step="any" value={lat} onChange={e=>setLat(e.target.value)}/></label></div></details></div>
+        <div className="sec-h"><h2>Room photo (optional)</h2></div>
+        <RoomPhoto file={file} consent={consent} onFile={setFile} onConsent={setConsent}/>
+        <div className="sec-h"><h2>Private contact handle</h2></div>
+        <div className="fgrid"><label className="fld">Preferred channel<select aria-label="Contact channel" value={channel==='telegram'?'telegram':'messaging'} onChange={e=>setChannel(e.target.value==='telegram'?'telegram':'whatsapp')}>
+          <option value="telegram">Telegram</option><option value="messaging">Messaging app</option></select></label>
+          {channel!=='telegram' && <label className="fld">App or account<select value={channel} onChange={e=>setChannel(e.target.value as ContactChannel)}>
+            <option value="whatsapp">Mobile number</option><option value="linkedin">LinkedIn</option><option value="instagram">Instagram</option></select></label>}
+          <label className="fld">Contact handle<input required maxLength={180} value={handle} onChange={e=>setHandle(e.target.value)} placeholder="@username or number"/></label></div>
+        <div className="priv-note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
+          Your contact stays hidden until you approve a seeker’s intro request.</div>
       </fieldset>
-      <fieldset disabled={working}><legend>Contact shared only after you accept</legend>
-        <div className="hunt-field-grid">
-          <div className="tenant-field"><label htmlFor="room-channel">Contact channel</label>
-            <select id="room-channel" value={channel} onChange={event=>setChannel(event.target.value as ContactChannel)}>
-              <option value="telegram">Telegram</option><option value="whatsapp">WhatsApp</option>
-              <option value="linkedin">LinkedIn</option><option value="instagram">Instagram</option>
-            </select></div>
-          <label>Contact handle<input required maxLength={180} value={handle} onChange={event=>setHandle(event.target.value)}/></label>
-        </div>
-      </fieldset>
-      {notice && <p role="status">{notice}</p>}
-      <button className="hunt-primary" type="submit" disabled={working}>Publish room</button>
-    </form>
-  </section>
+      <aside className="sticky-col"><div className="preview-card">
+        <div className="prev-top"><small>Live seeker preview · Pune</small><h3>{title.trim()||'Untitled Pune room'}</h3>
+          <p>{area?.name||'Pune'} · {precisionLabel}</p></div>
+        <div className="prev-ledger">{([['All-in monthly',costs.monthly],['Move-in cash',costs.signing]] as const).map(([label,total])=><div key={label}>
+          <small>{label}</small><b>{!total.complete && <span className="known">Known</span>}{rent?formatMoney(total.amount):'—'}</b>
+          <em>{label==='All-in monthly'?monthlyDetail:signingDetail}</em></div>)}</div>
+        <div className="prev-list"><div><span>Brokerage</span><b>₹0 (Direct room)</b></div><div><span>Location shown</span><b>{precisionLabel}</b></div>
+          <div><span>Contact visibility</span><b>Hidden until approved</b></div><div><span>Private channel</span><b>{channel==='telegram'?'Telegram':'Messaging app'}{(channel==='linkedin'||channel==='instagram') && ' · '+channels[channel]}{handle.trim() && ' · '+handle.trim()}</b></div></div></div>
+        <button className="btn dark" type="submit" disabled={working||!!published}>{working?'Working…':'Publish room'}</button>
+        {notice && <p role="status">{notice}</p>}{published && <Link className="btn line" to="/requests">Manage published room</Link>}</aside>
+    </form></>
 }

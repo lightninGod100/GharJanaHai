@@ -1,183 +1,157 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
-import {
-  PUNE_EXTENT, type Category, type Extent, type Filters, type Pin,
-  catalogKey, catalogPath, categories, fetchCatalog, formatCatalogDate, precisionLabel, rentText,
-} from './catalog'
-import { DiscoveryFilters } from './DiscoveryFilters'
-import { useCommute, useHubs, type Point } from '../commute/data'
-import { OfficePicker, useOffice } from '../commute/Office'
-import { CommuteSummary } from '../commute/Details'
-import { photoURL, usePhotos } from '../connect/data'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useOffice } from '../commute/Office'
+import { useHubs, useCommute, isPoint, type Hub, type Point } from '../commute/data'
+import { catalogKey, fetchCatalog, type Category, type Extent, type Pin } from './catalog'
+import { ExploreControls, readFilters } from './ExploreControls'
+import { ExploreCard, MiniCard, ledger } from './ExploreCard'
+import { Icon } from './ExploreIcon'
+import { ListingDetail } from './ListingDetail'
 import './discovery.css'
-
+import './explore.css'
 const DiscoveryMap = lazy(() => import('./DiscoveryMap'))
-
+const pune: Extent = [73.45,18.15,74.44,19.14]
+const normalize = (s:string) => s.toLowerCase().replace(/\bph\b/g,'phase').replace(/[^a-z0-9]+/g,' ').trim()
+function findHub(hubs:Hub[], value:string) {
+  const aliases:Record<string,string>={'baner it park':'baner-balewadi','cybercity magarpatta':'magarpatta-cybercity'}
+  const term=normalize(value)
+  return hubs.find(h=>normalize(h.name)===term||normalize(h.slug)===term||h.slug===aliases[term])
+}
 export function Discovery() {
-  const [category, setCategory] = useState<Category | null>(null)
-  const [filters, setFilters] = useState<Filters>({})
-  const [extent, setExtent] = useState(PUNE_EXTENT)
-  const [oversized, setOversized] = useState(false)
-  const [selected, setSelected] = useState<Pin | null>(null)
-  const [placing, setPlacing] = useState(false)
-  const { destination, setOffice } = useOffice()
-  const hubs = useHubs()
-  const viewportTimer = useRef<number | undefined>(undefined)
-  const cardLinks = useRef(new Map<string, HTMLAnchorElement>())
-  const rangeInvalid = [filters.min_rent, filters.max_rent].some(
-    (value) => value !== undefined && (!Number.isInteger(value) || value < 0 || value > 999999999),
-  ) || (filters.min_rent ?? 0) > (filters.max_rent ?? 999999999)
-
-  const result = useInfiniteQuery({
-    queryKey: ['public-catalog', extent, category, filters],
-    queryFn: ({ pageParam, signal }) => fetchCatalog(extent, category, filters, pageParam, signal),
-    initialPageParam: null as Parameters<typeof fetchCatalog>[3],
-    getNextPageParam: (lastPage) => lastPage.next_cursor ?? undefined,
-    enabled: !rangeInvalid,
-    retry: false,
-    staleTime: 30_000,
+  const [params,setParams]=useSearchParams()
+  const location=useLocation()
+  const navigate=useNavigate()
+  const open=params.get('open')?.match(/^(vacancy|place):([a-f0-9-]+)$/i)
+  function openDetail(card:Pin) {
+    const next=new URLSearchParams(params)
+    next.set('open',catalogKey(card))
+    setParams(next,{state:{fromExplore:true},preventScrollReset:true})
+  }
+  function closeDetail() {
+    if(location.state?.fromExplore) { navigate(-1); return }
+    const next=new URLSearchParams(params)
+    next.delete('open')
+    setParams(next,{replace:true,preventScrollReset:true})
+  }
+  const filters=useMemo(()=>readFilters(params),[params])
+  const raw=params.get('category')
+  const category:Category|null=raw==='room'||raw==='flat'||raw==='pg'?raw:null
+  const [sort,setSort]=useState('')
+  const [hidden,setHidden]=useState(false)
+  const [mobileMap,setMobileMap]=useState(false)
+  const [placing,setPlacing]=useState(false)
+  const [area,setArea]=useState<Extent|null>(null)
+  const [resetKey,setResetKey]=useState(0)
+  const [hover,setHover]=useState<string|null>(null)
+  const [selected,setSelected]=useState<Pin|null>(null)
+  const [limit,setLimit]=useState(24)
+  const {destination:stored,setOffice}=useOffice()
+  const hubsQuery=useHubs()
+  const hubs=useMemo(()=>hubsQuery.data?.hubs??[],[hubsQuery.data])
+  const hubText=params.get('hub')?.trim()??''
+  const queryText=params.get('q')?.trim()??''
+  const hub=findHub(hubs,hubText||queryText)
+  const pinParam=params.get('pin')
+  const coords=useMemo(()=>pinParam?.split(',').map(Number),[pinParam])
+  const dest=useMemo(()=>isPoint(coords)?{kind:'custom' as const,point:coords}:hub?{kind:'hub' as const,slug:hub.slug}:
+    hubText||queryText?null:stored,[coords,hub,hubText,queryText,stored])
+  const officeHub=hubs.find(h=>dest?.kind==='hub'&&h.slug===dest.slug)
+  const point=dest?.kind==='custom'?dest.point:officeHub?.point
+  const office=dest?.kind==='custom'?'Your office pin':officeHub?.name??''
+  const terms=[hubText,queryText].filter(t=>t&&!findHub(hubs,t)).map(normalize)
+  const activeSort=sort||(office?'near':'fresh')
+  // The discover RPC bounds base rent. Compare the known monthly ledger locally
+  // so maintenance can qualify a home for the minimum or push it over the maximum.
+  const rpcFilters=useMemo(()=>{const next={...filters};delete next.min_rent;return next},[filters])
+  const hasBudget=filters.min_rent!==undefined||filters.max_rent!==undefined
+  const result=useInfiniteQuery({
+    queryKey:['explore',category,rpcFilters], queryFn:({pageParam,signal})=>fetchCatalog(pune,category,rpcFilters,pageParam,signal),
+    initialPageParam:null as Parameters<typeof fetchCatalog>[3],getNextPageParam:page=>page.next_cursor??undefined,staleTime:30000,retry:false,
   })
-
-  const onViewport = useCallback((next: Extent) => {
-    window.clearTimeout(viewportTimer.current)
-    viewportTimer.current = window.setTimeout(() => {
-      const tooLarge = next[2] - next[0] > 1 || next[3] - next[1] > 1 ||
-        next[0] < -180 || next[2] > 180 || next[1] < -90 || next[3] > 90
-      setOversized(tooLarge)
-      if (tooLarge) return
-      setSelected(null)
-      setExtent(next)
-    }, 250)
-  }, [])
-
-  useEffect(() => () => window.clearTimeout(viewportTimer.current), [])
-
-  const cards = Array.from(new Map(result.data?.pages.flatMap((page) =>
-    page.cards.map((card) => [catalogKey(card), card] as const))).values())
-  const commute = useCommute(cards, destination, destination !== null && !rangeInvalid)
-  const showCommuteCredit = destination && Object.values(commute.data ?? {}).some((context) =>
-    context.baseline && !context.is_demo)
-  const photos=usePhotos(cards.filter(card=>card.kind==='vacancy' && card.contact_kind==='tenant_request').map(card=>card.id))
-  const officePoint = destination?.kind === 'custom' ? destination.point
-    : hubs.data?.hubs.find((hub) => hub.slug === destination?.slug)?.point ?? null
-  const pins = result.data?.pages[0]?.pins ?? []
-  const hasManyPins = result.data?.pages[0]?.pins_truncated || pins.length >= 2000
-  const active = selected ? catalogKey(selected) : null
-  const selectedCardVisible = cards.some((card) => catalogKey(card) === active)
-
-  function selectPin(pin: Pin) {
-    setSelected(pin)
-    const card = cardLinks.current.get(catalogKey(pin))
-    card?.focus({ preventScroll: true })
-    card?.scrollIntoView({ block: 'nearest' })
+  const loaded=useMemo(()=>result.data?.pages.flatMap(p=>p.cards)??[],[result.data])
+  const allPins=useMemo(()=>result.data?.pages[0]?.pins??[],[result.data])
+  const commute=useCommute(loaded,dest,!!dest)
+  const matching=loaded.filter(c=>{
+    if(hasBudget){
+      const monthly=ledger(c).monthly
+      if(monthly===null||monthly<(filters.min_rent??0)||monthly>(filters.max_rent??Infinity))return false
+    }
+    return terms.every(t=>normalize(c.locality+' '+c.title).includes(t))&&
+    (!area||c.point[0]>=area[0]&&c.point[1]>=area[1]&&c.point[0]<=area[2]&&c.point[1]<=area[3])
+  })
+  const idsKey=matching.map(c=>c.id).join(',')
+  const pins=useMemo(()=>{const ids=new Set(idsKey.split(','));return hasBudget||terms.length||area?allPins.filter(p=>ids.has(p.id)):allPins},[idsKey,terms.length,area,allPins,hasBudget])
+  const active=selected && pins.some(p=>p.id===selected.id)?selected:null
+  const selectedCard=loaded.find(c=>c.id===active?.id)
+  const needsAll=hasBudget||!!terms.length||!!area||activeSort!=='fresh'
+  const next=result.fetchNextPage
+  useEffect(()=>{
+    if(result.hasNextPage&&!result.isFetching&&!result.isFetchNextPageError&&(needsAll||active&&!selectedCard||loaded.length<limit))void next()
+  },[needsAll,active,selectedCard,limit,loaded.length,result.isFetching,result.hasNextPage,result.isFetchNextPageError,next])
+  const ranked=matching.sort((a,b)=>{
+    if(activeSort==='fresh')return 0
+    if(activeSort==='near'){
+      const distance=(c:typeof a)=>{const m=commute.data?.[catalogKey(c)];return m?.baseline?.car_seconds??(m?.straight_line_m!=null?1e8+m.straight_line_m:Infinity)}
+      return distance(a)-distance(b)
+    }
+    const field=activeSort==='monthly'?'monthly':'signing'
+    return (ledger(a)[field]??Infinity)-(ledger(b)[field]??Infinity)
+  })
+  const selectedIndex=active?ranked.findIndex(c=>c.id===active.id):-1
+  const displayedLimit=Math.max(limit,selectedIndex+1)
+  const shown=ranked.slice(0,displayedLimit)
+  const [scrollToPin,setScrollToPin]=useState<string|null>(null)
+  useEffect(()=>{
+    if(scrollToPin && selectedCard?.id===scrollToPin)
+      document.getElementById('card-'+scrollToPin)?.scrollIntoView({block:'nearest'})
+  },[scrollToPin,selectedCard])
+  function update(values:Record<string,string|null>){
+    const nextParams=new URLSearchParams(params)
+    for(const [key,value] of Object.entries(values)) if(value===null)nextParams.delete(key);else nextParams.set(key,value)
+    setParams(nextParams);setLimit(24);setSelected(null)
   }
-
-  function changeCategory(value: Category | null) {
-    setSelected(null)
-    setCategory(value)
-    setFilters((current) => {
-      if (value === 'pg') {
-        const next = { ...current }
-        delete next.bhk
-        return next
-      }
-      if (value === 'room' || value === 'flat') {
-        const next = { ...current }
-        delete next.pg_sharing
-        return next
-      }
-      return current
-    })
-  }
-
-  function clearFilters() {
-    setSelected(null)
-    setCategory(null)
-    setFilters({})
-  }
-
-  function placeOffice(point: Point) {
-    setOffice({ kind: 'custom', point })
-    setPlacing(false)
-  }
-
-  return (
-    <main className="discover-shell">
-      <header className="app-banner">
-        <h1>GharJanaHai</h1>
-        <nav className="app-links" aria-label="Main"><span>Pune</span><Link to="/hunt">My Hunt</Link>
-          <Link to="/post">Post a room</Link><Link to="/requests">Requests</Link>
-          <Link to="/waitlist">For Landlords / PG Owners</Link></nav>
-      </header>
-      <div className="discovery-intro"><h2>Find a place in Pune</h2></div>
-      <OfficePicker placing={placing} onPlace={() => setPlacing(true)}
-        onCancel={() => setPlacing(false)} onConfirm={placeOffice} />
-      <DiscoveryFilters category={category} filters={filters} onCategory={changeCategory} onClear={clearFilters}
-        onChange={(value) => { setSelected(null); setFilters(value) }} />
-      <div className="discovery-columns">
-        <div className="map-panel">
-          <Suspense fallback={<div className="map-surface" role="status">Loading map…</div>}>
-            <DiscoveryMap pins={pins} selected={selected} onSelect={selectPin} onViewport={onViewport}
-              officePoint={officePoint} onOfficePoint={placing ? placeOffice : undefined} />
-          </Suspense>
-          {(oversized || hasManyPins) && <p className="viewport-message" role="status">
-            {oversized ? 'Zoom in to update the results. Cards show the last valid area.' :
-              result.data?.pages[0]?.pins_truncated ? 'Zoom in for all pins. The map shows a partial set.' : 'Zoom in to narrow the map results.'}
-          </p>}
-          {selected && !selectedCardVisible &&
-            <Link className="selected-detail" to={catalogPath(selected)}>View {selected.title}</Link>}
-        </div>
-        <section className="result-sheet" aria-label="Results">
-          <div className="results-heading"><h3>Listings</h3>{cards.length > 0 &&
-            <span>{cards.length}{result.hasNextPage ? '+' : ''} shown</span>}</div>
-          {rangeInvalid ? <p className="result-message" role="alert">Enter a valid rent range in whole rupees.</p>
-            : result.isPending ? <p className="result-message" role="status">Loading Pune listings…</p>
-            : result.isError && !result.data ? <div className="result-message" role="alert">
-              <p>Listings couldn’t load.</p><button type="button" onClick={() => void result.refetch()}>Try again</button>
-            </div>
-            : cards.length === 0 ? <div className="result-message">
-              <p>No listings match this area and filters.</p>
-              {(category !== null || Object.keys(filters).length > 0) &&
-                <button type="button" onClick={clearFilters}>Clear filters</button>}
-            </div> :
-              <ul className="listing-grid" aria-label="Pune listings">
-                {cards.map((card) => {
-                  const key = catalogKey(card)
-                  return <li key={key} className={key === active ? 'listing-card is-active' : 'listing-card'}>
-                    {photos.data?.[card.id] && <img className="room-photo-thumb" loading="lazy"
-                      alt="Public room thumbnail" src={photoURL(photos.data[card.id]!.thumbnail_key)}/>}
-                    <div className="listing-meta"><span>{categories[card.category]}</span>{card.is_demo && <span>Demo</span>}</div>
-                    <h4><Link ref={(element) => {
-                      if (element) cardLinks.current.set(key, element)
-                      else cardLinks.current.delete(key)
-                    }} to={catalogPath(card)} onFocus={() => setSelected(card)} onPointerEnter={() => setSelected(card)}>{card.title}</Link></h4>
-                    <p>{card.locality} <span aria-hidden="true">·</span> {precisionLabel(card)}</p>
-                    <p className="listing-price">{card.kind === 'place' ? 'Availability unknown' : rentText(card)}</p>
-                    {destination && <CommuteSummary title={card.title} context={commute.data?.[key]} pending={commute.isPending}
-                      precision={card.precision} locality={card.locality} compact />}
-                    {card.kind === 'vacancy' && <>
-                      {!card.cost_complete && <p><span className="cost-badge">Incomplete costs</span></p>}
-                      {([
-                        ['Posted', card.posted_at], ['Bumped', card.bumped_at], ['Last confirmed', card.last_confirmed_at],
-                      ] as const).map(([label, timestamp]) => timestamp &&
-                        <p key={label}>{label} <time dateTime={timestamp}>{formatCatalogDate(timestamp)}</time></p>)}
-                    </>}
-                    {card.is_broker === true && <p>Broker listing</p>}
-                    {card.kind === 'vacancy' && card.is_broker === null && <p>Brokerage status unknown</p>}
-                  </li>
-                })}
-              </ul>}
-          {result.hasNextPage && <button type="button" className="more-results" disabled={result.isFetchingNextPage}
-            onClick={() => void result.fetchNextPage()}>
-            {result.isFetchingNextPage ? 'Loading…' : result.isFetchNextPageError ? 'Retry loading more' : 'Load more'}
-          </button>}
-          {showCommuteCredit && <p className="commute-credit">
-            Commute baselines powered by <a href="https://www.geoapify.com/">Geoapify</a>
-            {' · '}<a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
-          </p>}
-        </section>
-      </div>
-    </main>
-  )
+  function setHub(h:Hub|null){setOffice(h?{kind:'hub',slug:h.slug}:null);update({hub:h?.slug??null,pin:null,...(hub && queryText&&!hubText?{q:null}:{})});setSort('')}
+  function clear(){setParams(params.has('city')?{city:'pune'}:{});setOffice(null);setArea(null);setSort('');setSelected(null);setLimit(24)}
+  function showMap(){setHidden(false);if(matchMedia('(max-width:760px)').matches)setMobileMap(true)}
+  function drop(){showMap();setPlacing(v=>!v)}
+  function place(point:Point){setOffice({kind:'custom',point});update({hub:null,pin:point.join(',')});setPlacing(false);setSort('')}
+  useEffect(()=>{
+    const escape=(e:KeyboardEvent)=>{if(!e.defaultPrevented && e.key==='Escape'){setPlacing(false);setMobileMap(false)}}
+    window.addEventListener('keydown',escape);return ()=>window.removeEventListener('keydown',escape)
+  },[])
+  const [mobile,setMobile]=useState(()=>matchMedia('(max-width:760px)').matches)
+  useEffect(()=>{const mq=matchMedia('(max-width:760px)');const change=()=>setMobile(mq.matches);mq.addEventListener('change',change);return()=>mq.removeEventListener('change',change)},[])
+  const places=pins.filter(p=>p.kind==='place').length
+  return <><div inert={!!open} className={'explore-page'+(mobile&&mobileMap?' mmap':'')+(hidden?' nomap':'')}>
+    <ExploreControls {...{category,filters,params,update,clear,hubs,office}} count={pins.length} onHub={setHub} onPlace={drop}/>
+    <main className={'ws'+(hidden&&!mobile?' nomap':'')}>
+    <aside id="mapcol" className={'mapcol'+(placing?' dropping':'')} aria-label="Pune map">
+      {(mobile?mobileMap:!hidden)&&<Suspense fallback={<div className="map-status">Loading map…</div>}><DiscoveryMap cards={pins} hubs={hubs} office={point} officeName={office}
+        selected={active??undefined} hover={hover} placing={placing} onHover={setHover} onSelect={p=>{setSelected(p)
+          const index=ranked.findIndex(c=>c.id===p.id);setLimit(v=>Math.max(v,index+1))
+          setScrollToPin(mobile?null:p.id)}}
+        onHub={setHub} onPlace={place} onArea={setArea} resetKey={resetKey}/></Suspense>}
+      <div className="map-tools"><button className={'mtool'+(placing?' armed':'')} aria-pressed={placing} onClick={drop}><Icon name="pin"/>Drop office pin</button>
+        <button className="mtool" onClick={()=>{setArea(null);setSelected(null);setPlacing(false);setResetKey(n=>n+1)}}><Icon name="reset"/>Reset map</button></div>
+      <div className="drop-hint" hidden={!placing}>Click the map to set your office · Esc to cancel</div>
+      <div className="legend" hidden={!!active}>{[['','Exact society'],['ap','Approx. area'],['pg','Directory PG'],['hub','IT hub']].map(([c,t])=><span key={t}><i className={'lg '+c}/>{t}</span>)}</div>
+      {selectedCard && <MiniCard onOpen={openDetail} card={selectedCard} close={()=>setSelected(null)}/>}
+    </aside><section className="feed" id="feed" aria-label="Listings">
+      <div className="rbar"><div><p className="eyebrow">Pune · all-in cost ledger</p><h1>{result.isPending?'Homes in Pune':pins.length+' homes in Pune'}</h1>
+      <p className="sum"><b>{pins.length-places}</b> vacancies · <b>{places}</b> directory PGs</p></div>
+      <div className="rbar-ctl"><label className="sort">Sort<select aria-label="Sort listings" value={activeSort} onChange={e=>setSort(e.target.value)}>
+        <option value="fresh">Freshest first</option><option value="monthly">Lowest monthly</option><option value="signing">Lowest move-in</option>{office&&<option value="near">Nearest office</option>}</select></label>
+        <button id="mapToggle" className="ctl" onClick={()=>setHidden(v=>!v)}><Icon name="map"/>{hidden?'Show map':'Hide map'}</button></div></div>
+      <p className="lede"><b>Compare monthly and move-in costs.</b> Each home shows the charges quoted so far and whether its pin marks the exact society or just the area.</p>
+      {office&&<p className="note">Commute to {office} · Locality drive estimates where available, otherwise straight-line distance.</p>}
+      {area&&<button className="btn text" onClick={()=>setArea(null)}>Show all of Pune</button>}
+      <div className="list" id="list">{shown.map(c=><ExploreCard onOpen={openDetail} key={c.id} card={c} selected={active?.id===c.id} hovered={hover===c.id}
+        onHover={setHover} onMap={()=>{showMap();setScrollToPin(null);setSelected(c)}} office={office} commute={commute.data?.[catalogKey(c)]}/>)}</div>
+      {result.isPending?<p role="status">Loading Pune listings…</p>:result.isError?<div role="alert">Listings could not load. <button className="btn line" onClick={()=>void(result.isFetchNextPageError?next():result.refetch())}>Try again</button></div>:
+        !matching.length&&!result.isFetching&&<div className="empty"><h3>No matching homes</h3><button className="btn line" onClick={clear}>Clear filters</button></div>}
+      {(ranked.length>displayedLimit||result.hasNextPage)&&<button className="btn line load-more" disabled={result.isFetchingNextPage} onClick={()=>{setLimit(displayedLimit+24);if(result.hasNextPage&&loaded.length<displayedLimit+24)void next()}}>{result.isFetchingNextPage?'Loading…':'Load more'}</button>}
+      {office&&<p className="fine">Commute baselines powered by <a href="https://www.geoapify.com/">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p>}
+    </section></main><div className="dock"><button className="pill-dark" onClick={()=>{setMobileMap(v=>!v);setPlacing(false)}}><Icon name="map"/>{mobileMap?'List':'Show map'}</button></div>
+  </div>{open && <ListingDetail key={open[0]} kind={open[1] === 'place' ? 'place':'vacancy'} modalId={open[2]} onClose={closeDetail}/>}</>
 }

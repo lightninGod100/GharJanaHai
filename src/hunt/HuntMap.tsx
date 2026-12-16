@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { LngLatBounds, Map, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl'
+import { LngLatBounds, Map, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 setWorkerUrl(workerUrl)
 
 type Point = [number, number]
-export type HuntPin = { id: string; point: Point; title: string }
+export type HuntPin = { id: string; point: Point; title: string; label?: string; precision?: string }
 
 export default function HuntMap({ pins, onPlace }: {
   pins: HuntPin[]
@@ -48,11 +48,7 @@ export default function HuntMap({ pins, onPlace }: {
     map.once('load', () => {
       window.clearTimeout(deadline)
       setReady(true)
-      if (!place.current && initialPins.current.length > 1) {
-        const bounds = new LngLatBounds()
-        initialPins.current.forEach((pin) => bounds.extend(pin.point))
-        map.fitBounds(bounds, { padding: 42, maxZoom: 13, duration: 0 })
-      }
+
     })
     map.on('click', ({ lngLat }) => {
       const { lng, lat } = lngLat.wrap()
@@ -72,8 +68,38 @@ export default function HuntMap({ pins, onPlace }: {
     const map = activeMap.current
     if (!map || !ready) return
     markers.current.forEach((marker) => marker.remove())
-    markers.current = pins.map(({ point, title }) => {
-      const marker = new Marker({ color: '#9e4316' }).setLngLat(point).addTo(map)
+    if (!place.current && pins.length) {
+      const bounds = new LngLatBounds()
+      pins.forEach(pin => bounds.extend(pin.point))
+      map.fitBounds(bounds, { padding: 48, maxZoom: 13.5, duration: 0 })
+      const areas: { type: 'FeatureCollection'; features: { type: 'Feature'; properties: Record<string, never>; geometry: { type: 'Polygon'; coordinates: number[][][] } }[] } = { type:'FeatureCollection', features:[] }
+      for (const pin of pins.filter(pin => pin.precision === 'approx_area')) {
+        const [lng,lat] = pin.point
+        const latitudeRadius = 600 / 6371000 * 180 / Math.PI
+        const longitudeRadius = latitudeRadius / Math.cos(lat * Math.PI / 180)
+        const ring = Array.from({length:41}, (_, i) => {
+          const angle = 2 * Math.PI * (i % 40) / 40
+          return [lng + longitudeRadius * Math.cos(angle), lat + latitudeRadius * Math.sin(angle)]
+        })
+        areas.features.push({type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[ring]}})
+      }
+      const source = map.getSource<GeoJSONSource>('hunt-areas')
+      if (source) source.setData(areas)
+      else {
+        map.addSource('hunt-areas',{type:'geojson',data:areas})
+        map.addLayer({id:'hunt-area-fill',source:'hunt-areas',type:'fill',paint:{'fill-color':'#995116','fill-opacity':0.12}})
+        map.addLayer({id:'hunt-area-edge',source:'hunt-areas',type:'line',paint:{'line-color':'#995116','line-width':1.6,'line-dasharray':[3,3]}})
+      }
+    }
+    markers.current = pins.map(({ id, point, title, label, precision }) => {
+      const element = label ? document.createElement('button') : undefined
+      if (element && label) {
+        element.type = 'button'
+        element.className = 'lpin' + (precision === 'approx_area' ? ' approx' : '')
+        element.textContent = label
+        element.onclick = () => document.getElementById('lead-'+id)?.scrollIntoView({block:'center',behavior:'smooth'})
+      }
+      const marker = new Marker({ element, color: '#995116' }).setLngLat(point).addTo(map)
       marker.getElement().setAttribute('aria-label', title)
       return marker
     })

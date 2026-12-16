@@ -44,17 +44,18 @@ for (const [device, viewport] of [
       await expect(page.getByRole('link', { name: 'Open saved lead' })).toBeVisible()
 
       await page.goto('/import')
-      await page.getByRole('radio', { name: 'Screenshot' }).check()
+      await page.getByRole('tab', { name: 'Screenshot' }).click()
       await page.getByLabel('Source image').setInputFiles({
-        name: 'synthetic-permissioned-whatsapp.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(sampleJPEG),
+        name: 'synthetic-social-media.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(sampleJPEG),
       })
       await expect(page.getByRole('img', { name: 'Compressed source preview' })).toBeVisible()
       await page.getByLabel('Title', { exact: true }).fill(title)
       await page.getByLabel('City', { exact: true }).fill('Pune')
       await page.getByLabel('Rent basis', { exact: true }).selectOption('flat')
+      await page.getByRole('button', { name: 'Drop pin on map' }).click()
       await page.getByLabel('Pin longitude').fill('73.94')
       await page.getByLabel('Pin latitude').fill('18.55')
-      await page.getByLabel('Notes', { exact: true }).fill('S7 owner-only note')
+      await page.getByLabel('Private notes', { exact: true }).fill('S7 owner-only note')
       await page.getByRole('button', { name: 'Save draft', exact: true }).click()
       await expect(page.getByText('Draft saved', { exact: true })).toBeVisible()
       const draftId = new URL(page.url()).pathname.split('/').at(-1)!
@@ -65,6 +66,7 @@ for (const [device, viewport] of [
       await page.reload()
       await expect(page.getByLabel('Rent basis', { exact: true })).toHaveValue('flat')
       await page.getByLabel('Rent basis', { exact: true }).selectOption('room')
+      await page.getByRole('button', { name: 'Edit payment timing and charge details' }).click()
       await page.getByRole('button', { name: 'Add charge' }).click()
       const rent = page.getByRole('group', { name: 'Charge 1', exact: true })
       await rent.getByLabel('Charge type').selectOption('rent')

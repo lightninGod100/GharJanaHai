@@ -1,0 +1,30 @@
+const paths = {
+  home: <><path d="M2 19V9l7-5 7 5v10H9V9l6-5 7 5v10"/></>,
+  heart: <><path d="M12 20.5s-7.5-4.6-9.2-9.3C1.6 7.8 3.8 4.5 7.2 4.5c2 0 3.6 1.1 4.8 2.8 1.2-1.7 2.8-2.8 4.8-2.8 3.4 0 5.6 3.3 4.4 6.7-1.7 4.7-9.2 9.3-9.2 9.3z"/></>,
+  share: <><path d="M12 15V3m-4 4 4-4 4 4M5 11v9h14v-9"/></>,
+  expand: <><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></>,
+  pin: <><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></>,
+  left: <><path d="M15 5l-7 7 7 7"/></>,
+  right: <><path d="M9 5l7 7-7 7"/></>,
+  back: <><path d="M19 12H5m6-6-6 6 6 6"/></>,
+  bike: <><circle cx="5.5" cy="16.5" r="3.5"/><circle cx="18.5" cy="16.5" r="3.5"/><path d="M5.5 16.5 9 9h5l4.5 7.5M14 9l-2-3H9.5M12 13h4"/></>,
+  car: <><path d="M5 17H3v-5l2-5h14l2 5v5h-2M5 12h14"/><circle cx="7.5" cy="17" r="2"/><circle cx="16.5" cy="17" r="2"/><path d="M9.5 17h5"/></>,
+  phone: <><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2"/></>,
+  clock: <><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
+  check: <><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></>,
+  alert: <><path d="M12 3 2 20h20L12 3Z"/><path d="M12 10v4m0 3v.5"/></>,
+  info: <><circle cx="12" cy="12" r="9"/><path d="M12 11v6m0-9v.5"/></>,
+  flag: <><path d="M5 21V4m0 0h11l-2 4 2 4H5"/></>,
+  chev: <><path d="m6 9 6 6 6-6"/></>,
+  building: <><path d="M4 21V6l9-3 7 4v14H4ZM8 8v2m0 3v2m4-8v2m0 3v2m4-5v2m0 3v2m-6 5v-4h3v4"/></>,
+  lock: <><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></>,
+  ext: <><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></>,
+  grocery: <><path d="M3 4h2l2.5 11h11L21 7H6.5"/><circle cx="9" cy="19.5" r="1.3"/><circle cx="17" cy="19.5" r="1.3"/></>,
+  pharmacy: <><rect x="3" y="9" width="18" height="6" rx="3" transform="rotate(-45 12 12)"/><path d="m9.5 9.5 5 5"/></>,
+  transit: <><rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14M8 21l1.5-4m6.5 4-1.5-4"/><circle cx="9" cy="14" r=".6"/><circle cx="15" cy="14" r=".6"/></>,
+  gym: <><path d="M6 8v8M18 8v8M3 10v4M21 10v4M6 12h12"/></>,
+  hospital: <><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></>,
+}
+export function DetailIcon({name}: {name: keyof typeof paths}) {
+  return <svg className="ico" viewBox="0 0 24 24" aria-hidden="true">{paths[name]}</svg>
+}

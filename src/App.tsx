@@ -1,4 +1,5 @@
 import { Link, Route, Routes } from 'react-router-dom'
+import { Home } from './home/Home'
 import { Discovery } from './discover/Discovery'
 import { ListingDetail } from './discover/ListingDetail'
 import { AuthCallback, Choose } from './auth/Choose'
@@ -13,7 +14,8 @@ import { Waitlist } from './waitlist/Waitlist'
 export default function App() {
   return (
       <Routes>
-        <Route path="/" element={<Discovery />} />
+        <Route path="/" element={<Home />} />
+        <Route path="/explore" element={<Discovery />} />
         <Route path="/waitlist" element={<Waitlist />} />
         <Route path="/listing/:id" element={<ListingDetail kind="vacancy" />} />
         <Route path="/place/:id" element={<ListingDetail kind="place" />} />

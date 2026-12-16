@@ -21,9 +21,9 @@ export function ChargesEditor({ charges, onChange }: { charges: Charge[]; onChan
     {lines.map(({ key, value }, index) => {
       const edit = (patch: Partial<Charge>) => update(lines.map((line) =>
         line.key === key ? { ...line, value: { ...value, ...patch } } : line))
-      return <fieldset className="hunt-charge-line" key={key}>
+      return <fieldset className="hunt-charge-line charge-row" key={key}>
         <legend>Charge {index + 1}</legend>
-        <label>Charge type<select value={value.type} onChange={(event) => {
+        <label className="fld">Charge type<select value={value.type} onChange={(event) => {
           const type = event.target.value as ChargeType
           edit(type === 'rent'
             ? { type, due: 'monthly', multiplier_months: null, multiplier_basis: null }
@@ -31,7 +31,7 @@ export function ChargesEditor({ charges, onChange }: { charges: Charge[]; onChan
         }}>
           {types.map(([type, label]) => <option key={type} value={type}>{label}</option>)}
         </select></label>
-        <label>Payment timing<select disabled={value.type === 'rent'} value={value.due ?? ''}
+        <label className="fld">Payment timing<select disabled={value.type === 'rent'} value={value.due ?? ''}
           onChange={(event) => {
             const due = (event.target.value || null) as Charge['due']
             edit({ due, first_payment_at_signing: due === 'monthly' ? value.first_payment_at_signing : null })
@@ -39,7 +39,7 @@ export function ChargesEditor({ charges, onChange }: { charges: Charge[]; onChan
           <option value="">Unknown</option><option value="monthly">Monthly</option>
           <option value="signing">At signing</option><option value="later">Later</option>
         </select></label>
-        <label>Charge state<select value={value.state} onChange={(event) => {
+        <label className="fld">Charge state<select value={value.state} onChange={(event) => {
           const state = event.target.value as Charge['state']
           edit(state === 'amount' ? { state } : { state, amount_inr: null, multiplier_months: null, multiplier_basis: null })
         }}>
@@ -47,31 +47,31 @@ export function ChargesEditor({ charges, onChange }: { charges: Charge[]; onChan
           <option value="included">Included</option><option value="zero">Zero</option>
         </select></label>
         {value.state === 'amount' && <>
-          <label>Amount (₹)<input type="number" min="0" max="999999999" step="1"
+          <label className="fld">Amount (₹)<input type="number" min="0" max="999999999" step="1"
             required={value.multiplier_months === null} value={value.amount_inr ?? ''}
             onChange={(event) => edit({ amount_inr: event.target.value === '' ? null : event.target.valueAsNumber })} /></label>
           {value.type !== 'rent' && <>
-            <label>Months of rent<input type="number" min="0.001" max="99999.999" step="0.001"
+            <label className="fld">Months of rent<input type="number" min="0.001" max="99999.999" step="0.001"
               value={value.multiplier_months ?? ''} onChange={(event) => {
                 const multiplier_months = event.target.value === '' ? null : event.target.valueAsNumber
                 edit(multiplier_months === null ? { multiplier_months, multiplier_basis: null } : { multiplier_months })
               }} /></label>
-            {value.multiplier_months !== null && <label>Multiplier basis<select value={value.multiplier_basis ?? ''}
+            {value.multiplier_months !== null && <label className="fld">Multiplier basis<select value={value.multiplier_basis ?? ''}
               onChange={(event) => edit({ multiplier_basis: (event.target.value || null) as RentBasis | null })}>
               <option value="">Unknown</option><option value="bed">Bed</option>
               <option value="room">Room</option><option value="flat">Whole flat</option>
             </select></label>}
           </>}
         </>}
-        {value.due === 'monthly' && <label>First payment at signing<select
+        {value.due === 'monthly' && <label className="fld">First payment at signing<select
           value={value.first_payment_at_signing === null ? '' : String(value.first_payment_at_signing)}
           onChange={(event) => edit({ first_payment_at_signing: event.target.value === '' ? null : event.target.value === 'true' })}>
           <option value="">Unknown</option><option value="true">Yes</option><option value="false">No</option>
         </select></label>}
-        <button className="hunt-secondary" type="button" onClick={() => update(lines.filter((line) => line.key !== key))}>Remove charge {index + 1}</button>
+        <button className="hunt-secondary btn line sm" type="button" onClick={() => update(lines.filter((line) => line.key !== key))}>Remove charge {index + 1}</button>
       </fieldset>
     })}
-    <button className="hunt-secondary" type="button" disabled={lines.length >= 32} onClick={() => update([
+    <button className="hunt-secondary btn line sm" type="button" disabled={lines.length >= 32} onClick={() => update([
       ...lines, { key: crypto.randomUUID(), value: {
         type: 'maintenance', state: 'unknown', due: null, amount_inr: null, multiplier_months: null,
         multiplier_basis: null, first_payment_at_signing: null,

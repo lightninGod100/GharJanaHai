@@ -14,11 +14,12 @@ function ContactAction({id,userId,ready}:{id:string;userId?:string;ready:boolean
   const navigate=useNavigate()
   const queryClient=useQueryClient()
   const [contact,setContact]=useState<Handle|null>(null)
+  const [intro,setIntro]=useState('')
   const pending=useRef(false)
   const key=['hunt',userId,'contact',id]
   const current=useQuery({queryKey:key,queryFn:({signal})=>getContactState(id,signal),enabled:!!userId,retry:false})
   const request=useMutation({
-    mutationFn:()=>requestContact(id),
+    mutationFn:(note:string)=>requestContact(id,note.trim() || undefined),
     onSuccess:()=>{
       const intent=readIntent()
       if(intent?.kind==='contact' && intent.source.id===id) clearIntent()
@@ -31,7 +32,7 @@ function ContactAction({id,userId,ready}:{id:string;userId?:string;ready:boolean
     const intent=readIntent()
     if(userId && !pending.current && intent?.kind==='contact' && intent.source.id===id) {
       pending.current=true
-      requestNow()
+      requestNow(intent.intro??'')
     }
   },[id,requestNow,userId])
   if(current.data?.is_owner) return null
@@ -41,12 +42,14 @@ function ContactAction({id,userId,ready}:{id:string;userId?:string;ready:boolean
     {state==='declined' && <p role="status">Request declined</p>}
     {state==='accepted' && !contact && <button className="hunt-primary" type="button" disabled={reveal.isPending}
       onClick={()=>reveal.mutate()}>Reveal contact</button>}
-    {contact && state==='accepted' && <div><strong>{contact.channel}</strong><p>{contact.handle}</p></div>}
-    {!state && <button className="hunt-secondary" type="button" disabled={!ready||request.isPending||(!!userId&&current.isPending)}
+    {contact && state==='accepted' && <div><strong>{contact.channel==='whatsapp'?'social media':contact.channel}</strong><p>{contact.handle}</p></div>}
+    {!state && <><textarea aria-label="Optional intro note" maxLength={500} value={intro} onChange={e=>setIntro(e.target.value)}
+      placeholder="Optional: who you are, move-in month, where you work…"/>
+      <button className="btn gold" type="button" disabled={!ready||request.isPending||(!!userId&&current.isPending)}
       onClick={()=>{
-        if(userId) request.mutate()
-        else { setIntent({kind:'contact',source:{kind:'vacancy',id}});navigate('/choose') }
-      }}>Request contact</button>}
+        if(userId) request.mutate(intro)
+        else { setIntent({kind:'contact',source:{kind:'vacancy',id},intro});navigate('/choose') }
+      }}>Request private intro</button></>}
     {(request.error || reveal.error) && <p role="alert">{(request.error || reveal.error)?.message}</p>}
   </section>
 }

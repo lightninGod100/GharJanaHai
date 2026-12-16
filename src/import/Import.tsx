@@ -1,13 +1,14 @@
-import { lazy, Suspense, useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation as useRouteLocation, useNavigate, useParams } from 'react-router-dom'
-import { ChargesEditor } from '../hunt/charges'
+import { ImportCharges } from './ImportCharges'
+import { costDetails, CostValue } from '../hunt/LeadCosts'
 import type { HuntFields } from '../hunt/data'
 import { categories } from '../discover/catalog'
 import { compressSource } from './compress'
 import { IntakePreview } from '../curation/Preview'
 import { deleteSource, downloadSource, extractDraft, finishDraft, listDrafts, loadDraft, reviewCharges,
-  saveDraft, sourceNames, uploadSource, type Draft, type InputKind, type Review } from './data'
+  saveDraft, sourceNames, uploadSource, type Draft, type DraftListItem, type InputKind, type Review } from './data'
 import './import.css'
 
 const HuntMap=lazy(()=>import('../hunt/HuntMap'))
@@ -17,14 +18,19 @@ const zeroCrop={left:0,top:0,right:0,bottom:0}
 const listKey=(owner:string)=>['hunt',owner,'imports'] as const
 const draftKey=(owner:string,id:string)=>[...listKey(owner),id] as const
 
-export function ImportSources({owner}:{owner:string}) {
-  const list=useQuery({queryKey:listKey(owner),queryFn:({signal})=>listDrafts(signal),retry:false})
-  if (!list.data?.length) return null
-  return <section className="hunt-panel import-sources">
-    <h2>Private imports</h2>
-    <ul>{list.data.map((entry)=><li key={entry.id}><Link to={`/import/${entry.id}`}>
-      {entry.title || sourceNames[entry.input_kind]}{entry.saved_lead_id ? ' · Saved' : ' · Draft'}
-    </Link></li>)}</ul>
+export function useImportSources(owner:string) {
+  return useQuery({queryKey:listKey(owner),queryFn:({signal})=>listDrafts(signal),retry:false})
+}
+
+export function ImportSources({entries}:{entries:DraftListItem[]}) {
+  const drafts = entries.filter(entry => !entry.saved_lead_id)
+  if (!drafts?.length) return null
+  return <section className="drafts" aria-label="Private import drafts">
+    <b className="drafts-lbl">Private import drafts</b>
+    <div className="draft-list">{drafts.map(entry => <div className="draft-chip" key={entry.id}>
+      <b>{entry.title || sourceNames[entry.input_kind]}</b><span>{entry.status}</span>
+      <Link to={`/import/${entry.id}`}>Review →</Link>
+    </div>)}</div>
   </section>
 }
 
@@ -38,11 +44,11 @@ export function ImportPage({owner,curation=false}:{owner:string;curation?:boolea
   if (!id) return <Editor key="new" owner={owner} curation={curation}/>
   if (valid && loaded.isPending) return <p role="status">Loading import…</p>
   if (!loaded.data) return <section className="hunt-panel"><h1>Private import unavailable</h1>
-    <Link to="/hunt">Back to My Hunt</Link></section>
+    <Link to={curation?'/curator':'/hunt'}>{curation?'Back to curation':'Back to My Hunt'}</Link></section>
   const draft=loaded.data
   return <>
     <Editor key={`${id}:${draft.status}:${draft.revision ?? 0}`} owner={owner} draft={draft} curation={curation}/>
-    {curation && <IntakePreview owner={owner} draft={draft} key={`${id}:${draft.status}:${draft.revision}`}/>}
+    {curation && <div className="card intake-preview"><IntakePreview owner={owner} draft={draft} key={`${id}:${draft.status}:${draft.revision}`}/></div>}
   </>
 }
 
@@ -70,6 +76,7 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
   const [createKey]=useState(()=>crypto.randomUUID())
   const [kind,setKind]=useState<InputKind>(draft?.input_kind ?? 'paste')
   const [text,setText]=useState(draft?.text ?? '')
+  const fileInput=useRef<HTMLInputElement>(null)
   const [file,setFile]=useState<File|null>(null)
   const [compressed,setCompressed]=useState<Blob|null>(null)
   const [preview,setPreview]=useState<string|null>(null)
@@ -102,7 +109,7 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
 
   function setPoint([lng,lat]:[number,number]) { setLongitude(String(lng));setLatitude(String(lat)) }
 
-  function useLocation() {
+  function locate() {
     setLocationNotice('')
     if (!navigator.geolocation) { setLocationNotice('Location unavailable. Enter the location manually.');return }
     setLocating(true)
@@ -197,68 +204,129 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
     if (!working && editable) action.mutate('draft')
   }
 
-  return <section className="hunt-panel import-editor">
-    <Link to={curation?'/curator':'/hunt'}>{curation?'← Back to curation':'← Back to My Hunt'}</Link>
-    <div className="hunt-title"><h1>{curation?'Curator source intake':'Import a lead'}</h1><span className="hunt-private">Private</span></div>
-    <form className="hunt-form" onSubmit={submit}>
-      <fieldset disabled={working || !editable}>
-        <legend>Source</legend>
-        <div className="import-kinds">
-          {Object.entries(sourceNames).map(([value,label])=><label key={value}>
-            <input type="radio" checked={kind===value} disabled={!!draft && kind!==value} name="inputKind" value={value}
-              onChange={()=>setKind(value as InputKind)} />{label}
-          </label>)}
+  const charges=reviewCharges(review.charges)
+  const costs=costDetails({charges,rent_basis:review.rent_basis ?? null})
+  const tabs: [InputKind,string][]=[['paste','Paste text'],['screenshot','Screenshot'],['board','To-Let photo']]
+  const camera=kind==='board'
+  const feedback=failure || (working ? 'Updating private draft…' : notice || persistedNotice)
+  const sourceDisabled=working || preparing || !editable
+
+  function selectSource(value:InputKind) {
+    if (value===kind) return
+    setKind(value)
+    setFile(null)
+    setCompressed(null)
+    setPreview(null)
+    setCropping(false)
+    setLocationNotice('')
+  }
+
+  return <>
+    <div className="page-head">
+      <div><p className="eyebrow">{curation?'Curator intake':'AI Import · Any city'}</p>
+        <h1>{curation?'Import a listing':'AI Import'}</h1>
+        <p className="sub">Paste a social media post, upload a listing screenshot, or photograph a To-Let board.
+          Review the extracted charges before {curation?'preparing the listing for publication.':'saving to My Hunt.'}</p></div>
+      <Link className="text-action" to={curation?'/curator':'/hunt'}>{curation?'← Back to curation':'← Back to My Hunt'}</Link>
+    </div>
+    <div className="grid">
+      <section className="card">
+        <div className="card-h"><h2>Bring your listing</h2><span className="step-tag">Step 1 · Source</span></div>
+        <fieldset className="editor-fields" disabled={sourceDisabled} aria-label="Listing source">
+          <div className="tabs" role="tablist" aria-label="Import source type">
+            {tabs.map(([value,label])=><button type="button" role="tab" key={value} id={'tab-'+value}
+              aria-selected={kind===value} aria-controls="source-pane" tabIndex={kind===value?0:-1} disabled={!!draft && kind!==value}
+              onKeyDown={event=>{
+                if (draft || !['ArrowRight','ArrowLeft','Home','End'].includes(event.key)) return
+                event.preventDefault()
+                const index=tabs.findIndex(([tab])=>tab===value)
+                const next=event.key==='Home' ? 0 : event.key==='End' ? tabs.length-1 :
+                  (index+(event.key==='ArrowRight'?1:-1)+tabs.length)%tabs.length
+                const button=event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]
+                button?.click()
+                button?.focus()
+              }} onClick={()=>selectSource(value)}>{label}</button>)}
+          </div>
+          <div id="source-pane" role="tabpanel" aria-labelledby={'tab-'+kind}>
+            {kind==='paste' ? <label className="fld">Raw listing text<textarea id="import-text" value={text} maxLength={12000}
+              placeholder="Paste a social media post, broker message, or listing notes here…"
+              onChange={e=>setText(e.target.value)}/></label> :
+              <>
+                <div className="dropzone">
+                  <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="var(--sienna)" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    {camera?<><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="12" cy="12" r="3.2"/><path d="M8 5l1.5-2h5L16 5"/></>:
+                      <><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M9 6h6M9 10h6M9 14h4"/></>}
+                  </svg>
+                  <p><strong>{camera?'Upload a To-Let board photo':'Upload a listing screenshot'}</strong><br/>JPG, PNG or WebP</p>
+                  <input ref={fileInput} aria-label="Source image" type="file" accept="image/*" capture={camera?'environment':undefined}
+                    onChange={chooseFile}/>
+                  <button className="btn line sm" type="button" onClick={()=>fileInput.current?.click()}>
+                    {camera?'Choose photo':'Choose screenshot'}</button>
+                </div>
+                {camera && <button className="btn line sm" type="button" disabled={locating} onClick={locate}>Use current location</button>}
+                {locationNotice && <p className="notice" role="status">{locationNotice}</p>}
+              </>}
+          </div>
+        </fieldset>
+        {preparing && <p role="status">Preparing source image…</p>}
+        {preview && <div className="preview-img-box">
+          <img src={preview} alt="Compressed source preview"/>
+          <div className="preview-img-bar"><span>{file?.name ?? 'Private source image'}</span>
+            {file && editable && <button className="btn line sm" type="button" disabled={sourceDisabled}
+              aria-expanded={cropping} onClick={()=>setCropping(!cropping)}>{cropping?'Close crop':'Crop image'}</button>}
+          </div>
+          {cropping && file && <fieldset className="editor-fields crop-controls" disabled={sourceDisabled}>
+            <legend>Trim margins (%)</legend><div className="form-grid">{margins.map(side=><label className="fld" key={side}>{side}
+              <input type="number" min="0" max="49" value={crop[side]} onChange={e=>setCrop({...crop,[side]:Math.max(0,Math.min(49,e.target.valueAsNumber || 0))})}/>
+            </label>)}</div><button className="btn line sm" type="button" onClick={()=>void prepare(file,crop)}>Apply crop</button>
+          </fieldset>}
+        </div>}
+        {privateKey && <div className="private-actions">
+          {!preview && <button className="btn line sm" type="button" onClick={()=>void getSource()}>View source image</button>}
+          <button className="btn line sm" type="button" disabled={working} onClick={()=>void removeSource()}>Remove source image</button>
+        </div>}
+        <div className="extract-foot">
+          {editable && <button type="button" className="btn dark full" disabled={sourceDisabled || (kind==='paste'?!text.trim():!compressed&&!privateKey)}
+            onClick={()=>action.mutate('ai')}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/></svg>
+            Extract with AI</button>}
+          {feedback && <div className={'notice '+(failure || statusMessage(draft?.status) ? 'warn' : 'ok')} role={failure?'alert':'status'}>{feedback}</div>}
+          <div className="notice">Source images stay private and expire automatically. AI extraction sends the selected source to OpenAI, where separate retention applies. You can also enter the details manually.</div>
         </div>
-        {kind==='paste' ? <div className="hunt-notes"><label htmlFor="import-text">Listing text</label>
-          <textarea id="import-text" value={text} maxLength={12000} onChange={(e)=>setText(e.target.value)} rows={4}/></div>
-        : <>
-          <label>Source image<input className="source-file" type="file" accept="image/*"
-            capture={kind==='board' ? 'environment' : undefined} onChange={chooseFile} /></label>
-          {kind==='board' && <button className="hunt-secondary" type="button" disabled={locating} onClick={useLocation}>Use device location</button>}
-          {locationNotice && <p role="status">{locationNotice}</p>}
-        </>}
-      </fieldset>
-      {preparing && <p role="status">Preparing source image…</p>}
-      {preview && <img className="compressed-preview" src={preview} alt="Compressed source preview"/>}
-      {!!file && preview && editable && <button className="hunt-secondary" type="button" onClick={()=>setCropping(!cropping)}>{cropping?'Close crop':'Crop image'}</button>}
-      {crop && cropping && file && <fieldset disabled={preparing || working}>
-        <legend>Trim margins (%)</legend>
-        <div className="hunt-field-grid">{margins.map((side)=><label key={side}>{side}
-          <input type="number" min="0" max="49" value={crop[side]} onChange={(e)=>setCrop({...crop,[side]:Math.max(0,Math.min(49,e.target.valueAsNumber || 0))})}/>
-        </label>)}</div>
-        <button className="hunt-secondary" type="button" onClick={()=>void prepare(file,crop)}>Apply crop</button>
-      </fieldset>}
-      {!!privateKey && <div className="hunt-actions">
-        {!preview && <button className="hunt-secondary" type="button" onClick={()=>void getSource()}>View source image</button>}
-        <button className="hunt-secondary" type="button" disabled={working} onClick={()=>void removeSource()}>Remove source image</button>
-      </div>}
-      {editable && <div className="hunt-actions">
-        <button className="hunt-primary" type="button" disabled={working||preparing||(kind==='paste'?!text.trim():!compressed&&!privateKey)}
-          onClick={()=>action.mutate('ai')}>Review with AI</button>
-        <span>AI processing sends the selected source to OpenAI. Separate provider retention applies.</span>
-      </div>}
-      {working && <p role="status">Updating private draft…</p>}
-      {(notice || persistedNotice) && <p role="status">{notice || persistedNotice}</p>}
-      <fieldset disabled={working || !editable}>
-        <legend>Review lead</legend>
-        <div className="hunt-field-grid">
-          <label>Title<input maxLength={180} value={review.title ?? ''} onChange={(e)=>setReview({...review,title:e.target.value})}/></label>
-          <label>City<input maxLength={120} value={review.city ?? ''} onChange={(e)=>setReview({...review,city:e.target.value})}/></label>
-          <div className="import-field"><label htmlFor="import-kind">Listing type</label>
-            <select id="import-kind" value={review.category ?? 'room'} onChange={(e)=>setReview({...review,category:e.target.value as HuntFields['category']})}>
-              {Object.entries(categories).map(([value,label])=><option key={value} value={value}>{label}</option>)}
-            </select></div>
-          <div className="import-field"><label htmlFor="import-basis">Rent basis</label>
-            <select id="import-basis" value={review.rent_basis ?? ''} onChange={(e)=>setReview({...review,rent_basis:(e.target.value||null) as HuntFields['rent_basis']})}>
-              <option value="">Unknown</option><option value="room">Per room</option><option value="bed">Per bed</option><option value="flat">Whole flat</option>
-            </select></div>
-          <label>Locality<input value={review.locality ?? ''} onChange={(e)=>setReview({...review,locality:e.target.value})}/></label>
-          <label>Society<input value={review.society ?? ''} onChange={(e)=>setReview({...review,society:e.target.value})}/></label>
-          <label>Phone from source<input value={review.phone ?? ''} onChange={(e)=>setReview({...review,phone:e.target.value})}/></label>
-        </div>
+      </section>
+      <section className="card">
+        <div className="card-h"><h2>Review honest charges</h2><span className="step-tag">Step 2 · Review &amp; save</span></div>
+        <div className="cost-card">{(['monthly','signing'] as const).map(period=><div key={period}>
+          <small>{period==='monthly'?'All-in monthly':'Move-in cash'}</small>
+          <b><CostValue total={costs[period]} fallback="Not quoted yet"/>
+            {period==='monthly' && costs.monthly.quoted && review.rent_basis && <span className="per">/{review.rent_basis}</span>}</b>
+          <em>{costs[period].description || (period==='monthly'?'Enter rent & maintenance below':'1st month + deposit + setup + brokerage')}</em>
+        </div>)}</div>
+        <form onSubmit={submit}>
+          <fieldset className="editor-fields" disabled={working || !editable} aria-label="Review lead">
+            <div className="form-grid">
+              <label className="fld f-full">Title<input value={review.title ?? ''} maxLength={180} placeholder="e.g. 1 room in 2BHK · Andheri West"
+                onChange={e=>setReview({...review,title:e.target.value})}/></label>
+              <div className="fld"><label htmlFor="import-city">City</label>
+                <input id="import-city" value={review.city ?? ''} maxLength={120} placeholder="Pune, Mumbai, Bengaluru…"
+                  onChange={e=>setReview({...review,city:e.target.value})}/>
+                <div className="city-chips">{['Pune','Mumbai','Bengaluru','Hyderabad','Delhi NCR','Chennai'].map(city=>
+                  <button key={city} type="button" onClick={()=>setReview({...review,city})}>{city}</button>)}</div>
+              </div>
+              <label className="fld">Locality<input value={review.locality ?? ''} placeholder="e.g. Andheri West"
+                onChange={e=>setReview({...review,locality:e.target.value})}/></label>
+              <label className="fld">Category<select value={review.category ?? 'room'} onChange={e=>setReview({...review,category:e.target.value as HuntFields['category']})}>
+                {Object.entries(categories).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+              <label className="fld">Rent basis<select value={review.rent_basis ?? ''} onChange={e=>setReview({...review,rent_basis:(e.target.value||null) as HuntFields['rent_basis']})}>
+                <option value="">Unknown</option><option value="room">Per room</option><option value="flat">Whole flat</option><option value="bed">Per bed</option></select></label>
+            </div>
+            <details className="extra-fields" open={review.society || review.phone ? true : undefined}><summary>Society and source contact</summary>
+              <div className="form-grid"><label className="fld">Society<input value={review.society ?? ''} onChange={e=>setReview({...review,society:e.target.value})}/></label>
+                <label className="fld">Phone from source<input value={review.phone ?? ''} onChange={e=>setReview({...review,phone:e.target.value})}/></label></div>
+            </details>
         {!!review.uncertainty?.length && <ul>{review.uncertainty.map((message,index)=><li key={index}>{message}</li>)}</ul>}
         {!!review.location_candidates?.length && <div className="hunt-actions">
-          {review.location_candidates.map((candidate)=><button className="hunt-secondary" type="button" key={candidate.name}
+          {review.location_candidates.map((candidate)=><button className="btn line sm" type="button" key={candidate.name}
             onClick={()=>{setPoint(candidate.point);setReview({...review,city:candidate.city,locality:candidate.name})}}>
             Use {candidate.name} approximate area
           </button>)}
@@ -266,23 +334,30 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
         {!!review.charge_evidence?.length && <details><summary>Source charge evidence</summary>
           <ul>{review.charge_evidence.map((evidence,index)=><li key={index}>{evidence.excerpt}</li>)}</ul>
         </details>}
-        <button className="hunt-secondary" type="button" onClick={()=>setShowMap(!showMap)}>{showMap?'Close map':'Choose on map'}</button>
-        {showMap && <Suspense fallback={<p role="status">Loading map…</p>}>
-          <HuntMap pins={point?[{id:'draft',title:'Proposed pin',point}]:[]} onPlace={setPoint}/>
-        </Suspense>}
-        <div className="hunt-field-grid">
-          <label>Pin longitude<input type="number" min="-180" max="180" step="any" value={longitude} onChange={(e)=>setLongitude(e.target.value)}/></label>
-          <label>Pin latitude<input type="number" min="-90" max="90" step="any" value={latitude} onChange={(e)=>setLatitude(e.target.value)}/></label>
-        </div>
-        <div className="hunt-notes"><label htmlFor="import-notes">Notes</label>
-          <textarea id="import-notes" maxLength={4000} value={review.notes ?? ''} onChange={(e)=>setReview({...review,notes:e.target.value})} rows={3}/></div>
-        <ChargesEditor charges={reviewCharges(review.charges)} onChange={(charges)=>setReview({...review,charges})}/>
-      </fieldset>
-      {failure && <p role="alert">{failure}</p>}
-      {editable ? <div className="hunt-actions">
-        <button className="hunt-secondary" type="submit" disabled={working || preparing}>Save draft</button>
-        {!curation && <button className="hunt-primary" type="button" disabled={working || preparing} onClick={()=>action.mutate('hunt')}>Save to My Hunt</button>}
-      </div> : <Link to={`/hunt/${draft.saved_lead_id}`}>Open saved lead</Link>}
-    </form>
-  </section>
+
+            <div className="sec-div"><span>All 5 honest charges</span><small>Unmentioned costs stay “Not quoted yet”</small></div>
+            <ImportCharges charges={charges} onChange={charges=>setReview({...review,charges})}/>
+          </fieldset>
+          <div className="pin-box">
+            <div className="pin-head"><span>Optional map pin</span>
+              <button className="btn line sm" type="button" aria-expanded={showMap} onClick={()=>setShowMap(!showMap)}>{showMap?'Hide map':'Drop pin on map'}</button></div>
+            {showMap && <><Suspense fallback={<p role="status">Loading map…</p>}>
+              <HuntMap pins={point?[{id:'draft',title:'Proposed pin',point}]:[]} onPlace={editable && !working ? setPoint : undefined}/>
+            </Suspense><fieldset className="editor-fields" disabled={!editable || working}>
+              <div className="pin-meta form-grid"><label className="fld">Pin latitude<input type="number" min="-90" max="90" step="any" value={latitude} onChange={e=>setLatitude(e.target.value)}/></label>
+                <label className="fld">Pin longitude<input type="number" min="-180" max="180" step="any" value={longitude} onChange={e=>setLongitude(e.target.value)}/></label>
+                {(longitude || latitude) && <button className="btn line sm" type="button" onClick={()=>{setLatitude('');setLongitude('')}}>Clear pin</button>}
+              </div></fieldset></>}
+          </div>
+          <label className="fld notes">Private notes<textarea disabled={!editable || working} maxLength={4000} value={review.notes ?? ''}
+            placeholder="Questions to confirm on call: maintenance split, deposit terms, move-in date…"
+            onChange={e=>setReview({...review,notes:e.target.value})}/></label>
+          <div className="save-bar">{editable ? <div className="save-acts">
+            <button className="btn line" type="submit" disabled={working || preparing}>Save draft</button>
+            {!curation && <button className="btn gold" type="button" disabled={working || preparing} onClick={()=>action.mutate('hunt')}>Save to My Hunt</button>}
+          </div> : <Link className="btn line" to={'/hunt/'+draft.saved_lead_id}>Open saved lead</Link>}</div>
+        </form>
+      </section>
+    </div>
+  </>
 }

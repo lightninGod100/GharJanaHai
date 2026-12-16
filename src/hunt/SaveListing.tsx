@@ -4,14 +4,16 @@ import { Link, useNavigate } from 'react-router-dom'
 import { clearIntent, readIntent, setIntent } from '../auth/intent'
 import { useAuth } from '../auth/session'
 import type { CatalogRef } from '../discover/catalog'
+import { DetailIcon } from '../discover/DetailIcon'
 import { loadHunt, saveListing } from './data'
 
-export function SaveListing({ source }: { source: CatalogRef }) {
+type Props = { source: CatalogRef; variant?: 'tbtn'|'savebtn' }
+export function SaveListing({ source, variant }: Props) {
   const { user } = useAuth()
-  return <SaveListingAction key={user?.id ?? 'guest'} source={source} />
+  return <SaveListingAction key={user?.id ?? 'guest'} source={source} variant={variant} />
 }
 
-function SaveListingAction({ source }: { source: CatalogRef }) {
+function SaveListingAction({ source, variant }: Props) {
   const { user, ready } = useAuth()
   const navigate = useNavigate()
   const queryClient = useQueryClient()
@@ -35,13 +37,13 @@ function SaveListingAction({ source }: { source: CatalogRef }) {
   const savedLeadId = data ?? existing?.id ?? null
 
   useEffect(() => {
-    if (!ready || !user || resumed.current) return
+    if (variant === 'savebtn' || !ready || !user || resumed.current) return
     const intent = readIntent()
     if (intent?.kind === 'save' && intent.source.kind === kind && intent.source.id === id) {
       resumed.current = true
       mutate({ kind, id })
     }
-  }, [id, kind, mutate, ready, user])
+  }, [id, kind, mutate, ready, user, variant])
 
   function save() {
     if (user) mutate(source)
@@ -51,6 +53,10 @@ function SaveListingAction({ source }: { source: CatalogRef }) {
     }
   }
 
+  if (variant) return <><button type="button" className={variant} aria-label={savedLeadId ? 'Open saved lead' : 'Save to My Hunt'}
+    aria-pressed={!!savedLeadId} disabled={!ready || isPending} onClick={()=>savedLeadId ? navigate('/hunt/'+savedLeadId) : save()}>
+    <DetailIcon name="heart"/><span className="lbl">{savedLeadId ? 'Saved' : 'Save'}</span></button>
+    {error && <span role="alert">{error.message}</span>}</>
   return <div className="hunt-actions">
     {user && savedLeadId ? <><span role="status">Saved to My Hunt</span><Link to={`/hunt/${savedLeadId}`}>Open saved lead</Link></>
       : <button className="hunt-primary" type="button" disabled={!ready || isPending} onClick={save}>

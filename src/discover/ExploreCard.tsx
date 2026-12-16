@@ -1,0 +1,67 @@
+import type { MouseEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { calculateCosts } from '../domain/costs'
+import { SaveListing } from '../hunt/SaveListing'
+import { photoURL } from '../connect/data'
+import type { Commute } from '../commute/data'
+import { catalogPath, categories, formatMoney, formatCatalogDate, precisionLabel, type Card } from './catalog'
+import { Icon } from './ExploreIcon'
+
+export function ledger(card: Card) {
+  const { monthly, signing } = calculateCosts(card.charges,card.rent_basis)
+  const knownMonthly = card.rent_inr !== null ? Math.max(monthly.amount,card.rent_inr) : monthly.amount || null
+  return {
+    monthly: knownMonthly, signing: signing.complete || signing.amount > 0 ? signing.amount : null,
+    monthlyLabel: knownMonthly === null ? 'Rent on inquiry' : card.cost_complete && monthly.complete ? 'Monthly total' : 'Known monthly',
+    signingLabel: signing.complete ? 'Move-in cash' : 'Known move-in',
+  }
+}
+function Visual({card}: {card:Card}) {
+  if (card.thumbnail_key) return <img src={photoURL(card.thumbnail_key)} alt={card.title} loading="lazy"/>
+  return <div className="emblem" aria-label="No photo supplied"><Icon name="building"/><span>{card.kind === 'place' ? 'Directory PG' : card.locality}</span></div>
+}
+function Heart({card}: {card:Card}) {
+  return <div className="heart save-control" onClick={e => e.stopPropagation()}><Icon name="heart"/><SaveListing source={{kind:card.kind,id:card.id}}/></div>
+}
+function detailClick(event: MouseEvent<HTMLAnchorElement>, card: Card, open:(card:Card)=>void) {
+  if(event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+  event.preventDefault()
+  open(card)
+}
+export function MiniCard({card, close,onOpen}: {card:Card; onOpen:(card:Card)=>void; close:()=>void}) {
+  const cost = ledger(card)
+  return <div className="mini"><div className="mph"><Visual card={card}/></div><div className="mb">
+    <button className="x" aria-label="Close preview" onClick={close}>×</button>
+    <Link className="mt" to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}>{card.title}</Link><span className="mloc">{card.locality} · {precisionLabel(card)}</span>
+    <div className="mcost"><span>{cost.monthlyLabel}<b>{cost.monthly !== null ? formatMoney(cost.monthly) : 'Ask for rent'}</b></span>
+    <span>{cost.signingLabel}<b>{cost.signing !== null ? formatMoney(cost.signing) : 'Unquoted'}</b></span></div>
+    <div className="mrow"><Link className="act go" to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}>Details →</Link><Heart card={card}/></div></div></div>
+}
+export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,onOpen}: {
+  onOpen:(card:Card)=>void; card:Card; selected:boolean; hovered:boolean; onHover:(id:string|null)=>void; onMap:()=>void; office:string; commute?:Commute
+}) {
+  const cost = ledger(card)
+  const date = card.last_confirmed_at ?? card.bumped_at ?? card.posted_at
+  const tags = [card.bhk !== null && (card.bhk ? card.bhk + ' BHK' : 'Studio'),card.pg_sharing && card.pg_sharing+' sharing',
+    card.furnishing?.replace('_',' '),card.gender && ({male:'Men',female:'Women',any:'Everyone'}[card.gender]),
+    card.available_on && 'From '+formatCatalogDate(card.available_on), card.attached_washroom && 'Attached bath',card.is_broker && 'Broker',
+    card.kind === 'place' && 'Unverified']
+  return <article id={'card-'+card.id} className={['card',card.kind==='place'?'dir':'',selected?'sel':'',hovered?'hl':''].join(' ')}
+    onMouseEnter={() => onHover(card.id)} onMouseLeave={() => onHover(null)} onClick={e => {
+      if (!(e.target as Element).closest('a,button,.save-control')) onOpen(card)
+    }}>
+    <div className="ph"><Visual card={card}/><span className="cat-tag">{categories[card.category]}</span><Heart card={card}/>
+      <span className={'prec '+(card.precision==='approx_area'?'approx':'')}><i/>{precisionLabel(card)}</span></div>
+    <div className="body"><div className="meta"><span className="loc">{card.locality}</span><span className="fresh">
+      {card.kind==='place'?'OpenStreetMap':date && <time dateTime={date}>{formatCatalogDate(date)}</time>}</span></div>
+      <h3><Link to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}>{card.title}</Link></h3>
+      <div className="ledger"><div><small>{cost.monthlyLabel}</small><b>{cost.monthly===null?'Ask for rent':formatMoney(cost.monthly)}{cost.monthly!==null && <span>/mo</span>}</b>
+      <em>{cost.monthlyLabel==='Monthly total'?'Rent + monthly charges':cost.monthly===null?'No rent quoted':'Confirmed amounts only'}</em></div>
+      <div><small>{cost.signingLabel}</small><b>{cost.signing===null?'Unquoted':formatMoney(cost.signing)}</b><em>{cost.signing===null?'Confirm before signing':'Due at signing'}</em></div></div>
+      {office && <div className="commute"><Icon name="clock"/>{commute?.baseline?.car_seconds != null ? Math.round(commute.baseline.car_seconds/60)+' min drive' :
+        commute?.straight_line_m != null ? (commute.straight_line_m/1000).toFixed(1)+' km straight-line' : 'Estimate unavailable'} · {office}</div>}
+      <div className="foot"><div className="specs">{tags.filter(Boolean).map(t=><span className="spec" key={String(t)}>{t}</span>)}</div>
+        <div className="acts"><button className="act" onClick={onMap} aria-label={'Show '+card.title+' on map'}><Icon name="pin"/>Map</button>
+        <Link className="act go" to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}>Details →</Link></div></div></div>
+  </article>
+}

@@ -17,6 +17,8 @@ export type BuddyCard = {
   created_at: string
   is_owner: boolean
   connection_state: ContactState | null
+  source_url?: string | null
+  source_label?: string | null
 }
 
 export type BuddyInput = Pick<BuddyCard, 'display_name' | 'role_blurb' | 'preferred_areas' | 'move_in'> &

@@ -67,10 +67,10 @@ export function useHubs() {
     staleTime: 5 * 60_000, retry: false })
 }
 
-export function useCommute(refs: CatalogRef[], destination: Destination | null, enabled = true) {
-  return useQuery({
+export function commuteQuery(refs: CatalogRef[], destination: Destination | null, enabled = true) {
+  return {
     queryKey: ['commute', refs.map(catalogKey), destination],
-    queryFn: async ({ signal }) => {
+    queryFn: async ({ signal }: {signal:AbortSignal}) => {
       const batches = Array.from({ length: Math.ceil(refs.length / 250) }, (_, index) =>
         request(refs.slice(index * 250, index * 250 + 250), destination, signal),
       )
@@ -78,5 +78,9 @@ export function useCommute(refs: CatalogRef[], destination: Destination | null, 
     },
     enabled: enabled && refs.length > 0,
     retry: false,
-  })
+  }
+}
+
+export function useCommute(refs: CatalogRef[], destination: Destination | null, enabled = true) {
+  return useQuery(commuteQuery(refs,destination,enabled))
 }

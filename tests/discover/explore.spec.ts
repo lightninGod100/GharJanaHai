@@ -1,0 +1,82 @@
+import { expect, test } from '@playwright/test'
+import { devEnv } from '../import/fixtures'
+
+for (const width of [1440, 390]) {
+  test('Explore live Pune catalog at ' + width, async ({ page, request }) => {
+    const { url, anonKey } = devEnv()
+    const summary = await request.post(url + '/rest/v1/rpc/city_summary', { headers: { apikey: anonKey }, data: {} })
+    expect(summary.ok()).toBeTruthy()
+    const count = (await summary.json() as {slug:string; live_count:number}[]).find(c => c.slug === 'pune')!.live_count
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    const errors: string[] = []
+    page.on('pageerror', e => errors.push(e.message))
+    page.on('console', e => { if (e.type() === 'error') errors.push(e.text()) })
+    await page.goto('/explore')
+    await expect(page.locator('#cityBtn .live')).toHaveText(count + ' live')
+    await expect(page.locator('#allBadge')).toBeHidden()
+    const cards = page.locator('#list .card')
+    await expect(cards.first()).toBeVisible()
+    await expect(page.locator('body')).not.toContainText(/whatsapp/i)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+    expect(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('15px House') })).toBe(true)
+    if (width === 1440) {
+      expect((await page.locator('#mapcol').boundingBox())!.x).toBeLessThan((await cards.first().boundingBox())!.x)
+      const columns = () => page.locator('#list').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+      expect(await columns()).toBe(2)
+      await page.getByRole('button', {name:'Hide map'}).click()
+      expect(await columns()).toBe(3)
+      await page.getByRole('button', {name:'Show map'}).click()
+    } else await page.getByRole('button', {name:'Show map'}).click()
+    await expect(page.locator('#map canvas')).toBeVisible()
+    await expect(page.locator('#map .pin').first()).toBeAttached()
+    if (width === 390) await page.getByRole('button', {name:'List', exact:true}).click()
+    await page.goto('/explore?category=room&max_rent=15000')
+    await expect(cards.first()).toBeVisible()
+    await expect(page.getByRole('button', {name:'Rooms',exact:true})).toHaveAttribute('aria-pressed','true')
+    expect(await cards.locator('.cat-tag').allTextContents()).toEqual(Array(await cards.count()).fill('Room'))
+    await page.locator('#officeBtn').click()
+    await page.locator('.hub-row').first().click()
+    await expect(cards.first().locator('.commute')).toContainText(/min drive|km straight-line/)
+    for(const label of await cards.locator('.ledger > div:first-child b').allTextContents()){
+      expect(Number(label.replace(/[^0-9]/g,''))).toBeLessThanOrEqual(15000)
+    }
+    await expect(page.locator('body')).not.toContainText(/whatsapp/i)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+    expect(errors).toEqual([])
+  })
+}
+
+test('Pune pagination, filter drawer, pin preview and custom office', async ({page, request}) => {
+  const {url,anonKey}=devEnv()
+  const summary=await request.post(url+'/rest/v1/rpc/city_summary',{headers:{apikey:anonKey},data:{}})
+  const count=(await summary.json() as {slug:string;live_count:number}[]).find(c=>c.slug==='pune')!.live_count
+  await page.setViewportSize({width:1440,height:900})
+  await page.goto('/explore')
+  await page.locator('#allBtn').click()
+  const drawer=page.getByRole('dialog',{name:'All filters'})
+  await drawer.getByText('Show brokers').click()
+  await drawer.getByRole('button',{name:/Show .* homes/}).click()
+  await expect(page.locator('#allBadge')).toHaveText('1')
+  const cards=page.locator('#list .card')
+  await expect(cards.first()).toBeVisible()
+  while(await cards.count()<count){
+    const before=await cards.count()
+    await page.getByRole('button',{name:'Load more',exact:true}).click()
+    await expect(cards).toHaveCount(Math.min(before+24,count))
+  }
+  await expect(cards).toHaveCount(count)
+  await expect(page.getByRole('button',{name:'Load more'})).toHaveCount(0)
+  await expect(page.locator('body')).not.toContainText(/whatsapp/i)
+  await cards.first().getByRole('button',{name:/Show .* on map/}).click()
+  await expect(page.locator('.mini .mt')).toHaveText(await cards.first().locator('h3').innerText())
+  await expect(page.locator('.pin.sel')).toHaveCount(1)
+  await page.getByRole('button',{name:'Close preview'}).click()
+  await page.getByRole('button',{name:'Drop office pin'}).click()
+  await page.locator('#map canvas').click({position:{x:35,y:150}})
+  await expect(page.locator('#officeBtn')).toContainText('Your office pin')
+  await expect(cards.first().locator('.commute')).toContainText('km straight-line')
+  await page.getByRole('button',{name:'Clear all',exact:true}).click()
+  await expect(page.locator('#allBadge')).toBeHidden()
+  await cards.first().locator('h3 a').click()
+  await expect(page.getByRole('dialog').locator('.ttl')).toBeVisible()
+})

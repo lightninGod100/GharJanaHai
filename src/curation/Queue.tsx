@@ -1,6 +1,6 @@
 import { useState,type ReactNode } from 'react'
 import { useMutation,useQuery,useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
+import { Link, NavLink } from 'react-router-dom'
 import { claimShare,decideShare,getQueue,getReports,isCurator,listingAction,resolveReport,type QueueItem } from './data'
 import './curation.css'
 
@@ -12,7 +12,7 @@ export function CuratorOnly({owner,children}:{owner:string;children:ReactNode}) 
 }
 export function CuratorNav({owner}:{owner:string}) {
   const role=useQuery({queryKey:['hunt',owner,'curator-role'],queryFn:({signal})=>isCurator(signal),retry:false})
-  return role.data ? <Link to="/curator">Curation</Link> : null
+  return role.data ? <NavLink className={({isActive})=>isActive ? "nav-a active" : "nav-a"} to="/curator">Curation</NavLink> : null
 }
 
 export function CuratorQueue({owner}:{owner:string}) {
@@ -71,7 +71,7 @@ function QueueCard({item,refresh}:{item:QueueItem;refresh:()=>Promise<void>}) {
         <label className="curation-check"><input type="checkbox" name="verified"/> I opened this specific post and verified a usable contact route</label>
       </> : <>
         <label>Contact channel<select name="channel" defaultValue="telegram">
-          <option value="telegram">Telegram</option><option value="whatsapp">WhatsApp</option>
+          <option value="telegram">Telegram</option><option value="whatsapp">Social media</option>
           <option value="linkedin">LinkedIn</option><option value="instagram">Instagram</option>
         </select></label>
         <label>Poster-approved handle<input name="handle" maxLength={180}/></label>

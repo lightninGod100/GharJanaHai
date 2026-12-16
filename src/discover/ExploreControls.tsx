@@ -1,0 +1,113 @@
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { Link } from 'react-router-dom'
+import { useQuery } from '@tanstack/react-query'
+import { useAuth } from '../auth/session'
+import { loadHunt } from '../hunt/data'
+import type { Hub } from '../commute/data'
+import { fetchCitySummary, type Filters, type Category } from './catalog'
+import { Icon } from './ExploreIcon'
+
+const groups = {
+  bhk:['BHK','0|Studio','1|1 BHK','2|2 BHK','3|3 BHK','4|4 BHK'],
+  pg_sharing:['PG sharing','1|Private','2|2 sharing','3|3 sharing','4|4 sharing'],
+  gender:['Who can apply','female|Women','male|Men','any|Everyone'],
+  furnishing:['Furnishing','unfurnished|Unfurnished','semi_furnished|Semi-furnished','furnished|Furnished'],
+  vibe:['Vibe','peaceful|Peaceful','balanced|Balanced','social|Social'],
+}
+const toggles = {veg_only:'Vegetarian only',no_smoking:'No smoking',no_alcohol:'No alcohol',attached_washroom:'Attached washroom',show_brokers:'Show brokers'}
+export function readFilters(params:URLSearchParams): Filters {
+  const f: Filters = {}
+  for (const [key,choices] of Object.entries(groups)) {
+    const v=params.get(key)
+    if (choices.slice(1).some(o=>o.split('|')[0]===v)) Object.assign(f,{[key]:key==='bhk'||key==='pg_sharing'?Number(v):v})
+  }
+  for (const k of ['min_rent','max_rent']) if (/^\d{1,9}$/.test(params.get(k)??'')) Object.assign(f,{[k]:Number(params.get(k))})
+  for (const k of Object.keys(toggles)) if (params.get(k)==='true') Object.assign(f,{[k]:true})
+  const d=params.get('move_in_by')
+  if (d && /^\d{4}-\d{2}-\d{2}$/.test(d) && Number.isFinite(Date.parse(d))) f.move_in_by=d
+  return f
+}
+type Change = (values:Record<string,string | null>)=>void
+type Props={category:Category|null;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
+  onHub:(hub:Hub|null)=>void;onPlace:()=>void;count:number}
+export function ExploreControls({category,filters,params,update,clear,hubs,office,onHub,onPlace,count}:Props) {
+  const {user}=useAuth()
+  const cities=useQuery({queryKey:['city-summary'],queryFn:({signal})=>fetchCitySummary(signal)})
+  const hunt=useQuery({queryKey:['hunt',user?.id,'list'],queryFn:({signal})=>loadHunt(signal),enabled:!!user})
+  const saved=hunt.data?.filter(l=>l.source_ref).length ?? 0
+  const [pop,setPop]=useState('')
+  const [pos,setPos]=useState({left:12,top:60})
+  const [min,setMin]=useState('')
+  const [max,setMax]=useState('')
+  const [error,setError]=useState('')
+  const top=useRef<HTMLDivElement>(null)
+  const trigger=useRef<HTMLElement|null>(null)
+  const panel=useRef<HTMLDivElement>(null)
+  function close(){setPop('');trigger.current?.focus({preventScroll:true})}
+  useEffect(()=>{
+    if(!top.current)return
+    const el=top.current
+    const observer=new ResizeObserver(()=>el.parentElement?.style.setProperty('--top',el.offsetHeight+'px'))
+    observer.observe(el);return ()=>observer.disconnect()
+  },[])
+  useEffect(()=>{
+    if (!pop) return
+    panel.current?.querySelector<HTMLElement>('button,input,a')?.focus({preventScroll:true})
+    const key=(e:KeyboardEvent)=>{if(e.key==='Escape')close()
+      if(e.key==='Tab' && pop==='filters'){
+        const els=panel.current?.querySelectorAll<HTMLElement>('button,input,a')
+        if(!els?.length)return
+        if(e.shiftKey && document.activeElement===els[0]){e.preventDefault();els[els.length-1]?.focus()}
+        else if(!e.shiftKey && document.activeElement===els[els.length-1]){e.preventDefault();els[0]?.focus()}
+      }}
+    const outside=(e:PointerEvent)=>{if(!panel.current?.contains(e.target as Node)&&!trigger.current?.contains(e.target as Node))setPop('')}
+    document.addEventListener('keydown',key);document.addEventListener('pointerdown',outside)
+    return ()=>{document.removeEventListener('keydown',key);document.removeEventListener('pointerdown',outside)}
+  },[pop])
+  function open(e:MouseEvent<HTMLButtonElement>,name:string){
+    if(pop===name){close();return}
+    trigger.current=e.currentTarget
+    const rect=e.currentTarget.getBoundingClientRect()
+    setPos({left:Math.max(12,Math.min(rect.left,innerWidth-(name==='menu'?240:330)-12)),top:rect.bottom+8})
+    setMin(String(filters.min_rent??''));setMax(String(filters.max_rent??''));setError('');setPop(name)
+  }
+  const strict=Object.keys(filters).filter(k=>!['min_rent','max_rent'].includes(k)).length
+  const city=(mobile:boolean)=><button className={'city-pill'+(mobile?' mobile-only':'')} id={mobile?'cityBtnM':'cityBtn'} aria-expanded={pop==='city'} onClick={e=>open(e,'city')}>
+    <i className="dot"/>Pune<span className="sep">·</span><span className="live">{cities.data?.find(c=>c.slug==='pune')?.live_count??'…'} live</span><Icon name="chevron"/></button>
+  const links=[['AI Import','/import'],['My Hunt','/hunt'],['Post a Room','/post'],['Requests','/requests']] as const
+  const budget=filters.min_rent!==undefined||filters.max_rent!==undefined
+  const chips=Array.from(params).filter(([key])=>key!=='open'&&key!=='city'&&key!=='pin'&&key!=='hub')
+  return <><div className="top" ref={top}><header className="hdr"><Link className="brand" to="/" aria-label="GharJanaHai home"><Icon name="brand"/>GharJanaHai</Link>{city(false)}
+    <nav className="nav" aria-label="Primary"><Link className="nav-a active" aria-current="page" to="/explore">Explore</Link><a className="nav-a" href="/#popular-cities">Cities</a><Link className="nav-a" to={user?'/hunt':'/choose'}>{user?'My account':'Sign in'}</Link></nav>
+    <Link className="hunt" to="/hunt" aria-label="My Hunt saved homes"><Icon name="heart"/><span className="htxt">My Hunt</span><b>{saved}</b></Link>
+    <button className="menu-btn" aria-label="Open menu" aria-expanded={pop==='menu'} onClick={e=>open(e,'menu')}>☰</button></header>
+    <div className="cmd"><div className="cmd-row">{city(true)}<div className="seg" role="group" aria-label="Category">
+    {([['','All'],['room','Rooms'],['flat','Full Flats'],['pg','PGs']] as const).map(([v,t])=><button key={t} aria-pressed={(category??'')===v} onClick={()=>update({category:v||null,...(v==='pg'?{bhk:null}:v?{pg_sharing:null}:{})})}>{t}</button>)}</div>
+    <button className={'ctl'+(budget?' on':'')} id="budgetBtn" aria-expanded={pop==='budget'} onClick={e=>open(e,'budget')}><Icon name="budget"/>Budget<Icon name="chevron"/></button>
+    <button className={'ctl'+(office?' on':'')} id="officeBtn" aria-expanded={pop==='office'} onClick={e=>open(e,'office')}><Icon name="briefcase"/>{office||'Near office'}<Icon name="chevron"/></button>
+    <button className="ctl" id="allBtn" aria-expanded={pop==='filters'} onClick={e=>open(e,'filters')}><Icon name="filters"/>All filters<b id="allBadge" className="badge" hidden={!strict}>{strict}</b></button>
+    <label className="switch push"><input type="checkbox" checked={!!filters.show_brokers} onChange={e=>update({show_brokers:e.target.checked?'true':null})}/><span className="track"/>Show brokers</label></div>
+    <div className="chips" hidden={!chips.length&&!office&&!params.has('hub')}>{chips.map(([k,v])=><span className="chip" key={k}>{k==='category'||k==='q'?v:k.replaceAll('_',' ')+(v==='true'?'':' '+v)}<button aria-label={'Remove '+k} onClick={()=>update({[k]:null})}>×</button></span>)}
+    {(office||params.get('hub'))&&<span className="chip">{office||params.get('hub')}<button aria-label="Clear office" onClick={()=>onHub(null)}>×</button></span>}<button className="clear" onClick={clear}>Clear all</button></div></div></div>
+    {pop==='filters'?<><div className="scrim open" onClick={close}/><div ref={panel} className="drawer open" role="dialog" aria-modal="true" aria-label="All filters">
+      <div className="dr-head"><h2>All filters</h2><button className="xbtn" onClick={close} aria-label="Close filters">×</button></div><div className="dr-body">
+      {Object.entries(groups).filter(([k])=>!(k==='bhk'&&category==='pg'||k==='pg_sharing'&&category&&category!=='pg')).map(([k,[label,...opts]])=><div className="fgroup" key={k}><h3>{label}</h3><div className="opts">
+      {opts.map(o=>{const [v,t]=o.split('|');return <button key={v} className="opt" aria-pressed={params.get(k)===v} onClick={()=>update({[k]:params.get(k)===v?null:v!})}>{t}</button>})}</div></div>)}
+      <div className="fgroup"><h3>Move in by</h3><input className="date-in" aria-label="Move in by" type="date" value={filters.move_in_by??''} onChange={e=>update({move_in_by:e.target.value||null})}/></div>
+      <div className="fgroup"><h3>House rules & comforts</h3>{Object.entries(toggles).map(([k,t])=><label className="tgl" key={k}>{t}<input type="checkbox" checked={params.get(k)==='true'} onChange={e=>update({[k]:e.target.checked?'true':null})}/><span className="track"/></label>)}</div>
+      <div className="honest"><Icon name="info"/>Strict filters only show listings with confirmed details.</div></div>
+      <div className="dr-foot"><button className="btn text" onClick={clear}>Clear all</button><span className="grow"/><button className="btn dark" onClick={close}>Show {count} homes</button></div></div></>:
+      pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} className={'pop '+(pop==='menu'?'menu-pop':'')} role="dialog" aria-label={pop} style={pos}>
+      {pop==='menu'&&<><a className="m-mobile" href="/#popular-cities">Cities</a><Link className="m-mobile" to={user?'/hunt':'/choose'}>{user?'My account':'Sign in'}</Link>{links.map(([t,path])=><Link key={path} to={path}>{t}</Link>)}</>}
+      {pop==='city'&&<><h4>Cities</h4><p className="hint">GharJanaHai is live in Pune.</p>{cities.data?.map(c=><a key={c.slug} className="city-row" href="/#popular-cities"><b>{c.name}</b><span className={c.public_enabled?'tag-live':'soon'}>{c.public_enabled?c.live_count+' live':'Coming soon'}</span></a>)}</>}
+      {pop==='office'&&<><h4>Near office</h4><p className="hint">Pick your IT hub to see commute estimates and sort nearest first.</p>{['West Pune','East / Central Pune'].map((g,i)=><div className="hub-group" key={g}><span>{g}</span>
+      {hubs.filter(h=>/hinjewadi|baner/.test(h.slug)===!i).map(h=><button className="hub-row" key={h.slug} aria-pressed={office===h.name} onClick={()=>{onHub(h);close()}}>{h.name}</button>)}</div>)}
+      <button className="pin-row" onClick={()=>{onPlace();close()}}><Icon name="pin"/>Drop custom pin on map</button>{office&&<button className="btn text" onClick={()=>{onHub(null);close()}}>Clear office</button>}</>}
+      {pop==='budget'&&<form onSubmit={e=>{e.preventDefault();if(min&&max&&+min>+max){setError('Max should be higher than min.');return}update({min_rent:min||null,max_rent:max||null});close()}}>
+      <h4>Monthly budget</h4><p className="hint">Matches known monthly costs, including quoted maintenance. Homes with unquoted rent are hidden.</p><div className="fields">
+      <label className="field">Min ₹<input type="number" min="0" max="999999999" placeholder="No min" value={min} onChange={e=>setMin(e.target.value)}/></label>
+      <label className="field">Max ₹<input type="number" min="0" max="999999999" placeholder="No max" value={max} onChange={e=>setMax(e.target.value)}/></label></div>
+      <div className="presets">{[12000,18000,25000].map(n=><button key={n} className="opt" type="button" onClick={()=>{update({min_rent:null,max_rent:String(n)});close()}}>Under ₹{n/1000}k</button>)}</div>
+      <p className="err" role="alert">{error}</p><div className="pop-foot"><button type="button" className="btn text" onClick={()=>{update({min_rent:null,max_rent:null});close()}}>Clear</button><button className="btn dark">Apply budget</button></div></form>}</div></>}
+  </>
+}

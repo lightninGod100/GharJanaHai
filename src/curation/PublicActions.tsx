@@ -5,13 +5,15 @@ import { clearIntent,readIntent,setIntent } from '../auth/intent'
 import { useAuth } from '../auth/session'
 import { revealContact,type Handle } from '../connect/data'
 import { submitReport,type ReportKind } from './data'
+import { DetailIcon } from '../discover/DetailIcon'
 import './curation.css'
 
-export function PublicActions({id,thirdParty}:{id:string;thirdParty:boolean}) {
+type Props={id:string;thirdParty:boolean;view?:'contact'|'report'}
+export function PublicActions({id,thirdParty,view}:Props) {
   const {user,ready}=useAuth()
-  return <Actions key={`${user?.id ?? 'guest'}:${id}`} id={id} signedIn={!!user} ready={ready} thirdParty={thirdParty}/>
+  return <Actions key={`${user?.id ?? 'guest'}:${id}`} id={id} signedIn={!!user} ready={ready} thirdParty={thirdParty} view={view}/>
 }
-function Actions({id,signedIn,ready,thirdParty}:{id:string;signedIn:boolean;ready:boolean;thirdParty:boolean}) {
+function Actions({id,signedIn,ready,thirdParty,view}:Props & {signedIn:boolean;ready:boolean}) {
   const navigate=useNavigate()
   const [open,setOpen]=useState(false)
   const [handle,setHandle]=useState<Handle|null>(null)
@@ -22,11 +24,12 @@ function Actions({id,signedIn,ready,thirdParty}:{id:string;signedIn:boolean;read
   useEffect(()=>{
     const intent=readIntent()
     if(!signedIn || resumed.current || (intent?.kind!=='report'&&intent?.kind!=='reveal') || intent.source.id!==id) return
+    if ((view==='contact' && intent.kind==='report') || (view==='report' && intent.kind==='reveal')) return
     resumed.current=true
     clearIntent()
     if(intent.kind==='report') setOpen(true)
     else if(thirdParty) revealNow()
-  },[signedIn,id,thirdParty,revealNow])
+  },[signedIn,id,thirdParty,revealNow,view])
 
   function action(kind:'report'|'reveal') {
     if(!signedIn) {
@@ -36,16 +39,35 @@ function Actions({id,signedIn,ready,thirdParty}:{id:string;signedIn:boolean;read
     else reveal.mutate()
   }
 
-  return <section className="curation-card" aria-label="Listing actions">
+  if(view==='report') return <section className="report" aria-label="Listing actions">
+    <button type="button" className="rep-toggle" aria-expanded={open} onClick={()=>setOpen(!open)}>
+      <DetailIcon name="flag"/>Something off? Report or claim this listing<span className="chev"><DetailIcon name="chev"/></span></button>
+    {report.isSuccess ? <p className="rep-done" role="status"><DetailIcon name="check"/>Report received for review</p> :
+      open && <form className="rep-body" onSubmit={event=>{
+        event.preventDefault()
+        if(!signedIn){action('report');return}
+        const fields=new FormData(event.currentTarget)
+        report.mutate({kind:fields.get('kind') as ReportKind,reason:String(fields.get('reason')??'')})
+      }}>
+        <div className="reasons" role="radiogroup" aria-label="Report type">
+          {Object.entries({claim:'Claim this listing',taken:'Mark taken',remove:'Remove listing'}).map(([kind,label])=>
+            <label key={kind}><input required name="kind" value={kind} type="radio"/><span>{label}</span></label>)}</div>
+        <textarea aria-label="Reason or verification details" placeholder="Optional details" maxLength={500} name="reason"/>
+        <button className="btn dark" disabled={!ready||report.isPending}>Send report</button>
+        {report.error&&<p role="alert">{report.error.message}</p>}
+      </form>}</section>
+  return <section className={view==='contact'?'contact-actions':'curation-card'} aria-label="Listing actions">
     <div className="hunt-actions">
-      {thirdParty&&!handle && <button className="hunt-primary" type="button" disabled={!ready||reveal.isPending}
+      {thirdParty&&!handle && <button className={view==='contact'?'btn gold':'hunt-primary'} type="button" disabled={!ready||reveal.isPending}
         onClick={()=>action('reveal')}>Reveal contact</button>}
-      <button className="hunt-secondary" type="button" disabled={!ready} onClick={()=>action('report')}>Report listing</button>
+      {view!=='contact' && <button aria-expanded={open} className="hunt-secondary" type="button" disabled={!ready}
+        onClick={()=>action('report')}>Report listing</button>}
     </div>
-    {handle && <p><strong>{handle.channel}</strong> {handle.handle}</p>}
+    {handle && <p><strong>{handle.channel==='whatsapp'?'social media':handle.channel}</strong> {handle.handle}</p>}
     {reveal.error && <p role="alert">{reveal.error.message}</p>}
     {open && <form className="hunt-form" onSubmit={event=>{
       event.preventDefault()
+      if(!signedIn){action('report');return}
       const fields=new FormData(event.currentTarget)
       report.mutate({kind:fields.get('kind') as ReportKind,reason:String(fields.get('reason')??'')})
     }}>

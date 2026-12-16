@@ -1,0 +1,112 @@
+import { useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { categories, fetchCatalog, formatCatalogDate, formatMoney, precisionLabel, PUNE_EXTENT, type Card } from '../discover/catalog'
+import { photoURL } from '../connect/data'
+
+function useVacancies(category: 'room' | null, limit: number) {
+  return useQuery({ queryKey: ['home','vacancies',category,limit], queryFn: async ({signal}) => {
+    const cards: Card[] = []
+    let cursor: Awaited<ReturnType<typeof fetchCatalog>>['next_cursor'] = null
+    do {
+      const page = await fetchCatalog(PUNE_EXTENT, category, {}, cursor, signal)
+      cards.push(...page.cards.filter(c => c.kind === 'vacancy' && !c.is_demo && c.rent_inr !== null))
+      cursor = page.next_cursor
+    } while (cursor && cards.length < limit)
+    return cards.slice(0,limit)
+  } })
+}
+
+function Media({card}: {card: Card}) {
+  const [failed, setFailed] = useState(false)
+  if (card.thumbnail_key && !failed) return <img className="room-view" src={photoURL(card.thumbnail_key)} alt={card.title} onError={() => setFailed(true)}/>
+  return <div className="linen-plate" aria-label={`${categories[card.category]} in ${card.locality}, no photo supplied`}>
+    <svg className="plate-drawing" viewBox="0 0 180 96" fill="none" stroke="currentColor" aria-hidden="true">
+      <path d="M12 84h156M26 84V39l54-24 55 23v46M80 15v69M27 40l53-24 54 23M87 39l36 14v25M34 48l35-16v16L34 62zM34 70l35-15v17l-35 12M142 84V51l15 6v27"/>
+    </svg><span>{card.locality}</span><small>{categories[card.category]}</small>
+  </div>
+}
+
+function ListingCard({card, edge, visible}: {card: Card; edge?: string; visible: boolean}) {
+  const [expanded, setExpanded] = useState(false)
+  const path = '/listing/' + card.id
+  const price = formatMoney(card.rent_inr!)
+  const precision = precisionLabel(card)
+  return <article className={'card' + (expanded ? ' expanded' : '')} data-edge={edge} inert={!visible}>
+    <div className="card-face"><div className="photo shot">
+      <Link className="shot-link" to={path} aria-label={card.title}><Media card={card}/></Link>
+      <Link to="/hunt" className="heart" aria-label="My Hunt">♡</Link>
+      <span className="pin">{precision}</span>
+    </div><div className="mini-body">
+      <h3 className="mini-loc"><Link to={path}>{card.locality}</Link></h3>
+      <p className="mini-price">From <strong>{price}</strong>/month</p>
+      <div className="mini-commute">{categories[card.category]} · {card.title}</div>
+      <button className="mob-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Hide preview' : 'Quick preview'}</button>
+    </div></div>
+    <Link className="hover-pop" to={path} aria-label={'View ' + card.title}><div className="hp-media"><Media card={card}/><span className="hp-badge">{categories[card.category]}</span></div>
+      <div className="hp-body"><div className="hp-head"><h4 className="hp-title">{card.title}</h4><span className="hp-pin">{precision}</span></div>
+        <p className="hp-sub">{card.locality}</p><div className="hp-chips">{card.charges.filter(c => c.type !== 'rent' && c.amount_inr !== null).map(c => <span className="hp-chip" key={c.type}>{c.type} {formatMoney(c.amount_inr!)}</span>)}</div>
+        <div className="hp-foot"><span className="hp-price"><strong>{price}</strong>/mo</span><span className="hp-cta">View home →</span></div>
+      </div>
+    </Link>
+  </article>
+}
+
+export function Featured() {
+  const query = useVacancies(null,8)
+  const cards = query.data ?? []
+  const track = useRef<HTMLDivElement>(null)
+  const [index,setIndex] = useState(0)
+  const [layout,setLayout] = useState({ per: 4, stride: 0 })
+  useEffect(() => {
+    const element = track.current
+    if (!element || !cards.length) return
+    const update = () => {
+      const width = element.firstElementChild!.getBoundingClientRect().width
+      const gap = parseFloat(getComputedStyle(element).gap)
+      setLayout({ per: Math.round((element.clientWidth + gap) / (width + gap)), stride: width + gap })
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(element)
+    return () => observer.disconnect()
+  },[cards.length])
+  const max = Math.max(0,cards.length - layout.per)
+  const current = Math.min(index,max)
+  const step = (dir: number) => setIndex((current + dir + max + 1) % (max + 1))
+  return <div className="carousel-wrap" id="carouselWrap">
+    <button className="car-arrow car-prev" hidden={!max} onClick={() => step(-1)} aria-label="Previous properties">←</button>
+    <div className="carousel-viewport" id="carViewport"><div className="grid track" id="carTrack" aria-live="polite" ref={track} style={{ transform: `translateX(-${Math.round(current * layout.stride)}px)` }}>
+      {cards.map((card,i) => <ListingCard key={card.id} card={card} visible={i >= current && i < current + layout.per} edge={i === current ? 'left' : i === current + layout.per - 1 ? 'right' : undefined}/>)}
+      {!cards.length && <p className="empty">{query.isPending ? 'Loading homes…' : query.isError ? 'Homes could not be loaded.' : 'No priced homes available.'}</p>}
+    </div></div>
+    <button className="car-arrow car-next" hidden={!max} onClick={() => step(1)} aria-label="More properties">→</button>
+  </div>
+}
+
+export function Flatmates() {
+  const query = useVacancies('room',4)
+  const rooms = query.data ?? []
+  const [gender,setGender] = useState('All')
+  const filtered = (value: string) => rooms.filter(card => value === 'All' || card.gender === value.toLowerCase())
+  return <section className="lower-band" id="flatmates" aria-labelledby="fmHeading">
+    <div className="inside split-layout"><div className="editor-rail"><div>
+      <p className="eyeline">Occupied flats · Pune</p><h2 className="section-title" id="fmHeading">Find a flatmate</h2>
+      <p className="lead-copy">Move into an occupied flat with a compatible roommate. Phone numbers stay private until both accept.</p>
+    </div><div className="fm-pills" role="group" aria-label="Filter flatmates by preference" id="fmPills">
+      {['All','Female','Male'].map(g => <button key={g} aria-pressed={gender === g} onClick={() => setGender(g)}>{g} {filtered(g).length}</button>)}
+    </div></div><div className="room-list" id="fmGrid">
+      {filtered(gender).map(card => <article className="room-sheet" key={card.id}>
+        <figure className="room-frame"><Media card={card}/></figure>
+        <div className="sheet-copy"><span className="room-place">{card.locality}</span><h3 className="sheet-name">{card.title}</h3>
+          <p className="room-title">{categories[card.category]}{card.bhk ? ' in ' + card.bhk + 'BHK' : ''}</p>
+          <ul className="traits" aria-label="Preferences">{[card.gender && card.gender !== 'any' && card.gender,card.furnishing?.replace('_',' '),card.attached_washroom && 'Attached bath',card.no_smoking && 'No smoking'].filter(Boolean).map(tag => <li key={String(tag)}>{tag}</li>)}</ul>
+        </div><div className="sheet-terms"><p className="price-line">{formatMoney(card.rent_inr!)}<small> / mo</small></p>
+          <p className="ready">{card.available_on ? 'Move-in ' + formatCatalogDate(card.available_on) : 'Move-in date unconfirmed'}</p>
+          <Link className="room-action" to={'/listing/' + card.id}>View home</Link>
+        </div>
+      </article>)}
+      {!filtered(gender).length && <p>{query.isPending ? 'Loading rooms…' : query.isError ? 'Rooms could not be loaded.' : 'No matching rooms.'}</p>}
+    </div></div>
+  </section>
+}

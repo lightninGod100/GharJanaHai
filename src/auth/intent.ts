@@ -6,7 +6,7 @@ const uuidPattern = new RegExp(`^${uuid}$`, 'i')
 const huntPath = new RegExp(`^/(?:hunt(?:/(?:new|${uuid}))?|import(?:/${uuid})?|curator(?:/intake(?:/${uuid})?)?)$`, 'i')
 
 export type Intent = { kind: 'save'; source: CatalogRef } | { kind: 'hunt'; path: string } |
-  {kind:'contact'|'report'|'reveal';source:CatalogRef} | {kind:'tenant';path:'/post'|'/requests'}
+  {kind:'contact'|'report'|'reveal';source:CatalogRef;intro?:string} | {kind:'tenant';path:'/post'|'/requests'}
 
 export function readIntent(): Intent | null {
   try {
@@ -22,7 +22,8 @@ export function readIntent(): Intent | null {
       return {kind:'tenant',path:value.path}
     if ((value?.kind==='contact'||value?.kind==='report'||value?.kind==='reveal') &&
       value.source?.kind==='vacancy' && typeof value.source.id==='string' &&
-      uuidPattern.test(value.source.id)) return {kind:value.kind,source:{kind:'vacancy',id:value.source.id}}
+      uuidPattern.test(value.source.id)) return {kind:value.kind,source:{kind:'vacancy',id:value.source.id},
+      ...(value.kind==='contact' && typeof value.intro==='string' && {intro:value.intro.slice(0,500)})}
   } catch {
     return null
   }

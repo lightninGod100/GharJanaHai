@@ -1,192 +1,103 @@
-import { useEffect, useRef, useState } from 'react'
-import type { FeatureCollection, Point } from 'geojson'
-import { Map, NavigationControl, setWorkerUrl, type GeoJSONSource, type MapMouseEvent } from 'maplibre-gl'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import { Map, Marker, NavigationControl, LngLatBounds, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { catalogKey, formatMoney, precisionLabel, rentText, PUNE_EXTENT, type Extent, type Pin } from './catalog'
-import type { Point as OfficePoint } from '../commute/data'
-
-const style = 'https://tiles.openfreemap.org/styles/liberty'
-const pinSource = 'catalog-pins'
-const focusedSource = 'focused-catalog-pin'
-const officeSource = 'office-destination'
+import { formatMoney, type Pin, type Extent } from './catalog'
+import type { Hub, Point } from '../commute/data'
+import { Icon } from './ExploreIcon'
 
 setWorkerUrl(workerUrl)
-
 type Props = {
-  pins: Pin[]
-  selected: Pin | null
-  onSelect: (pin: Pin) => void
-  onViewport: (extent: Extent) => void
-  officePoint: OfficePoint | null
-  onOfficePoint?: (point: OfficePoint) => void
+  cards: Pin[]; hubs: Hub[]; office?: Point; officeName: string
+  selected?: Pin; hover: string | null; placing: boolean
+  onHover: (id: string | null) => void; onSelect: (c: Pin) => void
+  onHub: (h: Hub) => void; onPlace: (p: Point) => void
+  onArea: (area: Extent | null) => void; resetKey: number
 }
-
-function dataFor(pins: Pin[]): FeatureCollection<Point> {
-  return {
-    type: 'FeatureCollection',
-    features: pins.map((pin) => ({
-      type: 'Feature',
-      id: catalogKey(pin),
-      geometry: { type: 'Point', coordinates: pin.point },
-      properties: {
-        catalogKey: catalogKey(pin),
-        precision: precisionLabel(pin),
-        price: pin.rent_inr === null ? pin.kind === 'place' ? 'PG' : 'Price unknown' : formatMoney(pin.rent_inr),
-      },
-    })),
-  }
-}
-
-function officeData(point: OfficePoint | null): FeatureCollection<Point> {
-  return {
-    type: 'FeatureCollection',
-    features: point ? [{ type: 'Feature', geometry: { type: 'Point', coordinates: point }, properties: {} }] : [],
-  }
+function MapMarker({map, point, cls, children}: {map: Map; point: Point; cls: string; children: ReactNode}) {
+  const [element] = useState(() => document.createElement('div'))
+  useEffect(() => {
+    const marker = new Marker({ element, anchor: 'bottom' }).setLngLat(point).addTo(map)
+    return () => { marker.remove() }
+  }, [map, point, element])
+  useEffect(() => { element.className = 'maplibregl-marker ' + cls }, [element, cls])
+  return createPortal(children, element)
 }
 
 export default function DiscoveryMap(props: Props) {
   const container = useRef<HTMLDivElement>(null)
-  const mapRef = useRef<Map | null>(null)
   const latest = useRef(props)
-  const [generation, setGeneration] = useState(0)
+  useEffect(() => { latest.current = props }, [props])
+  const [map, setMap] = useState<Map | null>(null)
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
-
-  useEffect(() => { latest.current = props }, [props])
-
+  const [generation, retry] = useState(0)
+  const [moved, setMoved] = useState(false)
   useEffect(() => {
     if (!container.current) return
-    let map: Map
-    // Infrastructure failures leave the results and filters available.
+    let instance: Map
     try {
-      map = new Map({
-        cooperativeGestures: true,
-        container: container.current,
-        style,
-        bounds: [[PUNE_EXTENT[0], PUNE_EXTENT[1]], [PUNE_EXTENT[2], PUNE_EXTENT[3]]],
-        fitBoundsOptions: { padding: 22, duration: 0 },
-        maxPitch: 0,
-        renderWorldCopies: false,
-        attributionControl: { compact: true },
-      })
-    } catch {
-      const timer = window.setTimeout(() => setFailed(true), 0)
-      return () => window.clearTimeout(timer)
-    }
-    mapRef.current = map
-    const fail = () => { setFailed(true); setReady(false) }
-    const loadingDeadline = window.setTimeout(fail, 9000)
-    map.on('error', fail)
-    map.on('webglcontextlost', fail)
-    map.addControl(new NavigationControl({ showCompass: false }), 'top-right')
-
-    map.once('load', () => {
-      const markReady = () => {
-        if (!map.getSource(pinSource) || !map.isSourceLoaded(pinSource)) return
-        window.clearTimeout(loadingDeadline)
-        map.off('sourcedata', markReady)
-        setReady(true)
-      }
-      map.on('sourcedata', markReady)
-      map.addSource(pinSource, {
-        type: 'geojson', data: dataFor(latest.current.pins), cluster: true, clusterRadius: 50, clusterMaxZoom: 14,
-      })
-      map.addSource(focusedSource, { type: 'geojson', data: dataFor([]) })
-      map.addSource(officeSource, { type: 'geojson', data: officeData(latest.current.officePoint) })
-      map.addLayer({
-        id: 'catalog-clusters', type: 'circle', source: pinSource,
-        filter: ['has', 'point_count'],
-        paint: { 'circle-radius': 19, 'circle-color': '#163d55', 'circle-stroke-color': '#ffffff', 'circle-stroke-width': 2 },
-      })
-      map.addLayer({
-        id: 'catalog-discrete', type: 'circle', source: pinSource,
-        filter: ['!', ['has', 'point_count']],
-        paint: { 'circle-radius': 12, 'circle-color': '#9e4316', 'circle-stroke-width': 2, 'circle-stroke-color': '#fff7e8' },
-      })
-      if (map.getStyle().glyphs) {
-        const textPaint = { 'text-color': '#ffffff' }
-        map.addLayer({
-          id: 'catalog-cluster-count', type: 'symbol', source: pinSource, filter: ['has', 'point_count'],
-          layout: { 'text-field': ['get', 'point_count_abbreviated'], 'text-font': ['Noto Sans Regular'], 'text-size': 12 },
-          paint: textPaint,
-        })
-        map.addLayer({
-          id: 'catalog-price', type: 'symbol', source: pinSource, filter: ['!', ['has', 'point_count']],
-          layout: { 'text-field': ['get', 'price'], 'text-font': ['Noto Sans Regular'], 'text-size': 12, 'text-offset': [0, -1.5] },
-          paint: { 'text-color': '#212b32', 'text-halo-color': '#ffffff', 'text-halo-width': 2 },
-        })
-      }
-      map.addLayer({
-        id: 'catalog-focus', type: 'circle', source: focusedSource,
-        paint: { 'circle-radius': 16, 'circle-stroke-width': 3, 'circle-color': '#fff3df', 'circle-stroke-color': '#9e4316' },
-      })
-      map.addLayer({
-        id: 'office-marker', type: 'circle', source: officeSource,
-        paint: { 'circle-radius': 9, 'circle-color': '#13614f', 'circle-stroke-width': 3, 'circle-stroke-color': '#fff' },
-      })
-
-      function choose(event: MapMouseEvent) {
-        if (latest.current.onOfficePoint) {
-          const { lng, lat } = event.lngLat.wrap()
-          latest.current.onOfficePoint([Number(lng.toFixed(5)), Number(lat.toFixed(5))])
-          return
-        }
-        const feature = map.queryRenderedFeatures(event.point, { layers: ['catalog-focus', 'catalog-discrete', 'catalog-clusters'] })[0]
-        if (!feature) return
-        const clusterId: unknown = feature.properties.cluster_id
-        if (typeof clusterId === 'number' && feature.geometry.type === 'Point') {
-          const [lng, lat] = feature.geometry.coordinates
-          if (lng === undefined || lat === undefined) return
-          void map.getSource<GeoJSONSource>(pinSource)?.getClusterExpansionZoom(clusterId)
-            .then((zoom) => { if (mapRef.current === map) map.easeTo({ center: [lng, lat], zoom }) })
-            .catch(fail)
-          return
-        }
-        const key: unknown = feature.properties.catalogKey
-        const pin = latest.current.pins.find((candidate) => catalogKey(candidate) === key) ?? latest.current.selected
-        if (pin && catalogKey(pin) === key) latest.current.onSelect(pin)
-      }
-      map.on('click', choose)
-      map.on('moveend', () => {
-        const bounds = map.getBounds()
-        const extent: Extent = [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()]
-        latest.current.onViewport(extent.map((value) => Number(value.toFixed(5))) as Extent)
-      })
+      instance = new Map({container: container.current, style:'https://tiles.openfreemap.org/styles/liberty',
+        center:[73.84,18.545], zoom:11.4, maxZoom:16, maxPitch:0, cooperativeGestures:true, attributionControl:{compact:true}, renderWorldCopies:false})
+    } catch { const timer = setTimeout(() => setFailed(true)); return () => clearTimeout(timer) }
+    instance.addControl(new NavigationControl({showCompass:false}), 'top-right')
+    const timer = setTimeout(() => { if (!instance.isStyleLoaded()) setFailed(true) }, 20000)
+    instance.on('load', () => {
+      clearTimeout(timer)
+      instance.addSource('approx-halo',{type:'geojson',data:{type:'FeatureCollection',features:[]}})
+      instance.addLayer({id:'approx-halo-fill',type:'fill',source:'approx-halo',paint:{'fill-color':'#9e4316','fill-opacity':0.11}})
+      instance.addLayer({id:'approx-halo-line',type:'line',source:'approx-halo',paint:{'line-color':'#9e4316','line-width':1.8,'line-dasharray':[3,3]}})
+      instance.addSource('commute-tether', {type:'geojson',data:{type:'FeatureCollection',features:[]}})
+      instance.addLayer({id:'commute-tether',type:'line',source:'commute-tether',
+        paint:{'line-color':'#13614f','line-width':3,'line-dasharray':[2,2]}})
+      setFailed(false); setReady(true); setMap(instance)
     })
-
-    return () => {
-      window.clearTimeout(loadingDeadline)
-      map.remove()
-      mapRef.current = null
-    }
+    instance.on('click', e => { if (latest.current.placing) latest.current.onPlace([e.lngLat.lng,e.lngLat.lat]) })
+    instance.on('moveend', e => { if (e.originalEvent) setMoved(true) })
+    const observer = new ResizeObserver(() => instance.resize())
+    observer.observe(container.current)
+    return () => { clearTimeout(timer); observer.disconnect(); instance.remove() }
   }, [generation])
-
   useEffect(() => {
-    if (ready) mapRef.current?.getSource<GeoJSONSource>(pinSource)?.setData(dataFor(props.pins))
-  }, [props.pins, ready])
-
+    if (!map || !props.cards.length) return
+    const bounds = new LngLatBounds()
+    props.cards.forEach(c => bounds.extend(c.point))
+    if (props.office) bounds.extend(props.office)
+    if (map.getContainer().clientWidth) map.fitBounds(bounds, {padding:45, maxZoom:14, duration:0})
+  }, [map, props.cards, props.office, props.resetKey])
+  const target = props.cards.find(c => c.id === props.hover) ?? props.selected ?? props.cards[0]
   useEffect(() => {
-    if (ready) mapRef.current?.getSource<GeoJSONSource>(focusedSource)?.setData(dataFor(props.selected ? [props.selected] : []))
-  }, [props.selected, ready])
-
-  useEffect(() => {
-    if (ready) mapRef.current?.getSource<GeoJSONSource>(officeSource)?.setData(officeData(props.officePoint))
-  }, [props.officePoint, ready])
-
-  return (
-    <div className="map-surface" role="region" aria-label="Pune listing map" data-office-placement={!!props.onOfficePoint}>
-      <div className="map-canvas" ref={container} />
-      {!ready && <div className="map-notice">
-        {failed ? <><strong>Map unavailable</strong><button type="button" onClick={() => {
-          setFailed(false)
-          setGeneration((attempt) => attempt + 1)
-        }}>Retry map</button></> : <span role="status">Loading map…</span>}
-      </div>}
-      {ready && props.selected && <div className="pin-readout" role="status" aria-label="Selected map pin">
-        <strong>{props.selected.title}</strong>
-        <span>{rentText(props.selected)} · {precisionLabel(props.selected)}</span>
-      </div>}
+    const focused=props.hover||props.selected
+    const ring=focused && target?.precision==='approx_area' ? Array.from({length:49},(_,i)=>{
+      const angle=i*Math.PI/24
+      const latitudeRadius=600/6371000*180/Math.PI
+      return [target.point[0]+Math.cos(angle)*latitudeRadius/Math.cos(target.point[1]*Math.PI/180),
+        target.point[1]+Math.sin(angle)*latitudeRadius]
+    }):null
+    map?.getSource<GeoJSONSource>('approx-halo')?.setData({type:'FeatureCollection',features:
+      ring?[{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[ring]}}]:[]})
+    map?.getSource<GeoJSONSource>('commute-tether')?.setData({type:'FeatureCollection',features:
+      props.office && target ? [{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[props.office,target.point]}}] : []})
+  }, [map, props.office, target, props.selected, props.hover])
+  return <>
+    <div id="map" ref={container} aria-label="Interactive street map of Pune listings">
+      {map && props.cards.map(c => <MapMarker key={c.id} map={map} point={c.point}
+        cls={'pin-wrap' + (props.hover === c.id ? ' is-hl' : props.selected?.id === c.id ? ' is-sel' : '')}>
+        <button className={['pin',c.kind === 'place' ? 'dir' : c.precision === 'approx_area' ? 'ap' : '',
+          props.selected?.id === c.id ? 'sel' : props.hover === c.id ? 'on' : ''].join(' ')}
+          aria-label={c.title} onMouseEnter={() => props.onHover(c.id)} onMouseLeave={() => props.onHover(null)}
+          onClick={e => { if (!props.placing) { e.stopPropagation(); props.onSelect(c) } }}>
+          {c.rent_inr !== null ? formatMoney(c.rent_inr) : c.kind === 'place' ? 'PG' : 'Inquire'}</button>
+      </MapMarker>)}
+      {map && props.hubs.map(h => <MapMarker key={h.slug} map={map} point={h.point} cls="hub-wrap">
+        <button className="hubm" aria-label={h.name} onClick={() => props.onHub(h)}><Icon name="hub"/><span className="htip">{h.name}</span></button>
+      </MapMarker>)}
+      {map && props.office && <MapMarker map={map} point={props.office} cls="office"><i className="ring"/><span className="core"><Icon name="case"/></span><span className="olabel">{props.officeName}</span></MapMarker>}
     </div>
-  )
+    {moved && map && <div className="area-control"><button className="mtool primary" onClick={() => {
+      const b = map.getBounds(); props.onArea([b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]); setMoved(false)
+    }}>Search this area</button></div>}
+    {!ready && <div className="map-status">{failed ? <div>Map unavailable. <button className="btn line" onClick={() => {setFailed(false); retry(n => n+1)}}>Retry map</button></div> : 'Loading Pune street map…'}</div>}
+  </>
 }
