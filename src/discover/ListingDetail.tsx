@@ -1,13 +1,12 @@
 import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { Navbar } from '../components/Navbar'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useNavigate, useParams } from 'react-router-dom'
-import { useAuth } from '../auth/session'
-import { loadHunt } from '../hunt/data'
+import { Link, useParams } from 'react-router-dom'
 import { SaveListing } from '../hunt/SaveListing'
 import { Contact } from '../connect/Contact'
 import { PublicActions } from '../curation/PublicActions'
 import { photoURL, usePhotos } from '../connect/data'
-import { categories, catalogPath, listingDetailOptions, fetchCitySummary, formatCatalogDate, type Card, type CatalogRef, type Detail } from './catalog'
+import { categories, catalogPath, listingDetailOptions, formatCatalogDate, type Card, type CatalogRef, type Detail } from './catalog'
 import { DetailIcon as I } from './DetailIcon'
 import { HomeReceipt, receiptFor, Total, TotalCard } from './DetailReceipt'
 import './detail.css'
@@ -15,19 +14,6 @@ import './detail.css'
 const DetailLocation=lazy(()=>import('./DetailLocation'))
 const Brand=()=><Link className="brand" to="/"><I name="home"/>GharJanaHai</Link>
 const external={target:'_blank',rel:'noopener noreferrer'}
-function Site(){
-  const {user}=useAuth()
-  const nav=useNavigate()
-  const [menu,setMenu]=useState(false)
-  const cities=useQuery({queryKey:['city-summary'],queryFn:({signal})=>fetchCitySummary(signal)})
-  const hunt=useQuery({queryKey:['hunt',user?.id,'list'],queryFn:({signal})=>loadHunt(signal),enabled:!!user})
-  const count=cities.data?.find(c=>c.slug==='pune')?.live_count
-  return <header className="site"><Brand/><span className="citypill"><i/>Pune <span>{count!=null&&'· '+count+' live'}</span></span>
-    <nav className={'snav'+(menu?' open':'')} aria-label="Primary"><button className="on" onClick={()=>nav('/explore')}>Explore</button>
-    <button onClick={()=>location.assign('/#popular-cities')}>Cities</button><button onClick={()=>nav(user?'/hunt':'/choose')}>{user?'My account':'Sign in'}</button></nav>
-    <Link className="hunt" to="/hunt"><I name="heart"/><span className="htxt">My Hunt</span><b>{hunt.data?.filter(h=>h.source_ref).length??0}</b></Link>
-    <button className="menubtn" aria-label="Toggle navigation" aria-expanded={menu} onClick={()=>setMenu(v=>!v)}>☰</button></header>
-}
 function relative(date:string){
   const m=Math.max(0,Math.round((Date.now()-Date.parse(date))/60000))
   return m<60?m+' min ago':m<1440?Math.floor(m/60)+'h ago':Math.floor(m/1440)+'d ago'
@@ -103,7 +89,7 @@ function DetailBody({l,close}:{l:Detail;close?:()=>void}){
     <div id="scroller">{modal?<div className="wrap"><Head l={l}/><div className="hero"><Gallery l={l} modal/>{totals}</div>{sections}
     <section className="sec"><div className="sh"><span className="num">04</span><h2>Get in touch</h2></div>{contact}{report}</section>
     <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for Pune</p></div>:
-    <><Site/><div className="crumbbar"><Link className="backbtn" to="/explore"><I name="back"/>Back to Explore</Link>
+    <><Navbar surface="app" /><div className="crumbbar"><Link className="backbtn" to="/explore"><I name="back"/>Back to Explore</Link>
     <span className="crumbs">Explore Pune / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':l.title}</b></span><span className="sp"/>{source}{share}{save}</div>
     <main className="fp"><Head l={l}/><div className="fp-grid"><div className="fp-main"><Gallery l={l} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
     <aside className="rail" aria-label="Receipt and contact">{totals}{contact}</aside></div><p className="endnote">{path} · Honest rentals for Pune</p></main></>}</div>

@@ -1,4 +1,4 @@
-@scope (.hunt-page-root) {
+@scope (.hunt-page-root) to (.ghj-nav-root) {
 
 :scope{
   --bg:#fffcf7;

@@ -17,7 +17,7 @@ for (const width of [1440, 390]) {
     page.on('console', e => { if (e.type() === 'error') errors.push(e.text()) })
     await page.goto('/explore')
     await expect(page.getByLabel('Sort listings')).toHaveValue('recommended')
-    await expect(page.locator('#cityBtn .live')).toHaveText(count + ' live')
+    await expect(page.locator('.cmd .city-pill .live')).toHaveText(count + ' live')
     await expect(page.locator('#allBadge')).toBeHidden()
     const cards = page.locator('#list .card')
     await expect(cards.first()).toBeVisible()

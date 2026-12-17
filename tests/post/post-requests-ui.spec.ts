@@ -68,7 +68,7 @@ for (const width of [1440,390]) {
       await page.goto('/post')
       for (const selector of ['.autofill','.prec-grid','.priv-note','.ws-tabs','.preview-card'])
         await expect(page.locator(selector)).toBeVisible()
-      await expect(page.locator('.hdr')).toHaveCount(1)
+      await expect(page.locator('.ghj-nav-root header')).toHaveCount(1)
       await expect(page.locator('.ws-badge')).toHaveText('1')
       await expect(page.locator('.post-page-root')).toHaveCSS('font-family', /House/)
       expect(await page.evaluate(async () => (await document.fonts.load('15px House')).length)).toBeGreaterThan(0)

@@ -1,4 +1,4 @@
-@scope (.auth-page-root) {
+@scope (.auth-page-root) to (.ghj-nav-root) {
 *{box-sizing:border-box}
 :scope{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'House',system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}

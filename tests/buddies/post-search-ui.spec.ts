@@ -30,7 +30,8 @@ for (const width of [1440, 390]) {
       const endpoint = new URL(route.request().url()).pathname.split('/').at(-1)
       switch (endpoint) {
         case 'user': return route.fulfill({ json: user })
-        case 'list_hunt': return route.fulfill({ json: [] })
+        case 'list_hunt':
+        case 'my_listings': return route.fulfill({ json: [] })
         case 'curation_role': return route.fulfill({ json: false })
         case 'list_search_buddies':
           expect(route.request().postDataJSON()).toEqual({ p_city: 'pune' })
@@ -46,7 +47,7 @@ for (const width of [1440, 390]) {
     })
 
     await page.goto('/post-search')
-    await expect(page.locator('.hdr')).toHaveCount(1)
+    await expect(page.locator('.ghj-nav-root header')).toHaveCount(1)
     await expect(page.locator('.ws-badge')).toHaveText('1')
     const toggles = page.locator('.chapter-toggle')
     const chapterStates = () => toggles.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-expanded')))

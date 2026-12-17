@@ -1,5 +1,12 @@
 import { expect, test, type Page } from '@playwright/test'
 
+async function navbarExplore(page: Page, width: number) {
+  const navbar = page.locator('.ghj-nav-root')
+  if (width === 390) await navbar.getByRole('button', { name: 'Open menu' }).click()
+  const nav = navbar.getByRole('navigation', { name: width === 390 ? 'Mobile' : 'Primary' })
+  return nav.getByRole('link', { name: /Explore/ })
+}
+
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
 })
@@ -39,8 +46,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
     const heading = page.getByRole('heading', { name: 'How are you using GharJanaHai?' })
     await expect(heading).toBeVisible()
-    await expect(page.getByRole('link', { name: 'GharJanaHai' })).toHaveAttribute('href', '/')
-    await expect(page.getByRole('link', { name: '← Explore Pune' })).toHaveAttribute('href', '/explore')
+    await expect(page.getByRole('link', { name: 'GharJanaHai — home' })).toHaveAttribute('href', '/')
+    const explore = await navbarExplore(page, viewport.width)
+    await expect(explore).toHaveAttribute('href', '/explore')
+    if (viewport.width === 390) await page.keyboard.press('Escape')
     await expect(page.locator('.step-lbl')).toHaveText('Step 1 of 2')
     await expect(page.locator('.path-btn')).toHaveCount(2)
     await expect(heading).toHaveCSS('font-family', /House/)
@@ -88,13 +97,13 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await page.setViewportSize(viewport)
     // Navigate from auth in the same SPA to check stylesheet isolation.
     await page.goto('/choose')
-    await page.getByRole('link', { name: '← Explore Pune' }).click()
+    await (await navbarExplore(page, viewport.width)).click()
     await expect(page).toHaveURL('/explore')
     await expect(page.locator('#list .card').first()).toBeVisible()
     await expectCleanLayout(page)
 
     await page.goBack()
-    await page.getByRole('link', { name: 'GharJanaHai' }).click()
+    await page.getByRole('link', { name: 'GharJanaHai — home' }).click()
     await expect(page).toHaveURL('/')
     await expect(page.locator('.home-page')).toBeVisible()
     await expect(page.locator('#fmGrid .room-sheet').first()).toBeVisible()

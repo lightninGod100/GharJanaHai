@@ -1,6 +1,7 @@
-import { lazy, useEffect, useMemo, Suspense, useState, type FormEvent, type ReactNode } from 'react'
+import { lazy, useMemo, Suspense, useState, type FormEvent, type ReactNode } from 'react'
+import { Navbar } from '../components/Navbar'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, NavLink, useLocation, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/session'
 import { setIntent } from '../auth/intent'
 import { categories, catalogPath } from '../discover/catalog'
@@ -8,7 +9,6 @@ import { supabase } from '../supabase'
 import { ChargesEditor } from './charges'
 import { Comparison } from './Comparison'
 import { ImportSources, useImportSources } from '../import/Import'
-import { CuratorNav } from '../curation/Queue'
 import { SharePanel } from '../curation/Preview'
 import { deleteLead, loadHunt, loadLead, saveHunt, statuses, type HuntFields, type HuntItem, type Status } from './data'
 import { usePhotos } from '../connect/data'
@@ -40,37 +40,10 @@ export function HuntAccess({ children }: { children: (owner: string) => ReactNod
 }
 
 function PrivateHunt({ children,owner,onSignIn }: { children: ReactNode;owner?:string;onSignIn:()=>void }) {
-  const [menu,setMenu] = useState(false)
-  const [failure,setFailure] = useState(false)
-  const [busy,setBusy] = useState(false)
   const {pathname} = useLocation()
-  const saved = useQuery({queryKey:['hunt',owner,'list'],queryFn:({signal})=>loadHunt(signal),enabled:!!owner,retry:false})
-  useEffect(() => {
-    if (!menu) return
-    function dismiss(e:KeyboardEvent) { if (e.key === 'Escape') setMenu(false) }
-    window.addEventListener('keydown',dismiss)
-    return () => window.removeEventListener('keydown',dismiss)
-  },[menu])
-  async function signOut() {
-    setBusy(true)
-    setFailure(false)
-    try {
-      const result = await supabase?.auth.signOut({scope:'local'})
-      if (result?.error) throw result.error
-    } catch { setFailure(true);setBusy(false) }
-  }
-  const auth = owner ? <button className="sign-btn" disabled={busy} onClick={()=>void signOut()}>Sign out</button> :
-    <Link className="sign-btn" to="/choose" onClick={onSignIn}>Sign in</Link>
-  const links = <>{([['/explore','Explore'],['/import','AI Import'],['/post','Post a room'],['/requests','Requests'],['/hunt','My Hunt']] as const).map(([path,label]) =>
-    <NavLink key={path} className={({isActive})=>isActive ? 'nav-a active' : 'nav-a'} to={path}>{label}</NavLink>)}
-    {owner && <CuratorNav owner={owner}/>}</>
-  return <div className="hunt-page-root"><header className="hdr"><Link className="brand" to="/"><HouseIcon/>GharJanaHai</Link>
-    <nav className="nav" aria-label="Primary">{links}</nav>
-    <Link className="hunt-pill" to="/hunt">My Hunt{owner && <b>{saved.data?.length ?? '…'}</b>}</Link>
-    {auth}<button className="menu-btn" aria-label="Open menu" aria-expanded={menu} aria-controls="hunt-menu" onClick={()=>setMenu(!menu)}>☰</button></header>
-    {menu && <nav id="hunt-menu" className="mob-menu" aria-label="Mobile navigation" onClick={()=>setMenu(false)}>{links}{auth}</nav>}
+  return <div className="hunt-page-root"><Navbar surface="app" onSignIn={onSignIn} />
     <main className={pathname === '/post-search' ? undefined : 'wrap' + (owner && /^\/(?:import|curator\/intake)(?:\/|$)/.test(pathname) ? ' import-page-root' : pathname.startsWith('/hunt') ? '' : ' shared-content')}>
-      {failure && <p role="alert">Couldn’t sign out. Try again.</p>}{children}</main></div>
+      {children}</main></div>
 }
 
 

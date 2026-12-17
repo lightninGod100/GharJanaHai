@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { Navbar } from '../components/Navbar'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { clearIntent, intentPath, readIntent, type Intent } from './intent'
@@ -27,13 +28,7 @@ const roleNames = {
 function AuthCard({ children }: { children: ReactNode }) {
   return (
     <div className="auth-page-root">
-      <header className="hdr">
-        <Link className="brand" to="/" onClick={clearIntent}>
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 19V9l7-5 7 5v10H9V9l6-5 7 5v10"/></svg>
-          GharJanaHai
-        </Link>
-        <Link className="back-exp" to="/explore" onClick={clearIntent}>← Explore Pune</Link>
-      </header>
+      <Navbar surface="app" />
       <main className="stage">
         <section className="card" aria-live="polite">{children}</section>
       </main>

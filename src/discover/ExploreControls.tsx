@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Navbar } from '../components/Navbar'
 import { useQuery } from '@tanstack/react-query'
-import { useAuth } from '../auth/session'
-import { loadHunt } from '../hunt/data'
 import type { Hub } from '../commute/data'
 import { fetchCitySummary, type Filters, type Category } from './catalog'
 import { Icon } from './ExploreIcon'
@@ -31,10 +29,7 @@ type Change = (values:Record<string,string | null>)=>void
 type Props={category:Category|null;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
   onHub:(hub:Hub|null)=>void;onPlace:()=>void;count:number}
 export function ExploreControls({category,filters,params,update,clear,hubs,office,onHub,onPlace,count}:Props) {
-  const {user}=useAuth()
   const cities=useQuery({queryKey:['city-summary'],queryFn:({signal})=>fetchCitySummary(signal)})
-  const hunt=useQuery({queryKey:['hunt',user?.id,'list'],queryFn:({signal})=>loadHunt(signal),enabled:!!user})
-  const saved=hunt.data?.filter(l=>l.source_ref).length ?? 0
   const [pop,setPop]=useState('')
   const [pos,setPos]=useState({left:12,top:60})
   const [min,setMin]=useState('')
@@ -68,20 +63,16 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
     if(pop===name){close();return}
     trigger.current=e.currentTarget
     const rect=e.currentTarget.getBoundingClientRect()
-    setPos({left:Math.max(12,Math.min(rect.left,innerWidth-(name==='menu'?240:330)-12)),top:rect.bottom+8})
+    setPos({left:Math.max(12,Math.min(rect.left,innerWidth-330-12)),top:rect.bottom+8})
     setMin(String(filters.min_rent??''));setMax(String(filters.max_rent??''));setError('');setPop(name)
   }
   const strict=Object.keys(filters).filter(k=>!['min_rent','max_rent'].includes(k)).length
-  const city=(mobile:boolean)=><button className={'city-pill'+(mobile?' mobile-only':'')} id={mobile?'cityBtnM':'cityBtn'} aria-expanded={pop==='city'} onClick={e=>open(e,'city')}>
+  const city=<button className="city-pill" aria-expanded={pop==='city'} onClick={e=>open(e,'city')}>
     <i className="dot"/>Pune<span className="sep">·</span><span className="live">{cities.data?.find(c=>c.slug==='pune')?.live_count??'…'} live</span><Icon name="chevron"/></button>
-  const links=[['AI Import','/import'],['My Hunt','/hunt'],['Post a Room','/post'],['Requests','/requests']] as const
   const budget=filters.min_rent!==undefined||filters.max_rent!==undefined
   const chips=Array.from(params).filter(([key])=>key!=='open'&&key!=='city'&&key!=='pin'&&key!=='hub')
-  return <><div className="top" ref={top}><header className="hdr"><Link className="brand" to="/" aria-label="GharJanaHai home"><Icon name="brand"/>GharJanaHai</Link>{city(false)}
-    <nav className="nav" aria-label="Primary"><Link className="nav-a active" aria-current="page" to="/explore">Explore</Link><a className="nav-a" href="/#popular-cities">Cities</a><Link className="nav-a" to={user?'/hunt':'/choose'}>{user?'My account':'Sign in'}</Link></nav>
-    <Link className="hunt" to="/hunt" aria-label="My Hunt saved homes"><Icon name="heart"/><span className="htxt">My Hunt</span><b>{saved}</b></Link>
-    <button className="menu-btn" aria-label="Open menu" aria-expanded={pop==='menu'} onClick={e=>open(e,'menu')}>☰</button></header>
-    <div className="cmd"><div className="cmd-row">{city(true)}<div className="seg" role="group" aria-label="Category">
+  return <><div className="top" ref={top}><Navbar surface="app" />
+    <div className="cmd"><div className="cmd-row">{city}<div className="seg" role="group" aria-label="Category">
     {([['','All'],['room','Rooms'],['flat','Full Flats'],['pg','PGs']] as const).map(([v,t])=><button key={t} aria-pressed={(category??'')===v} onClick={()=>update({category:v||null,...(v==='pg'?{bhk:null}:v?{pg_sharing:null}:{})})}>{t}</button>)}</div>
     <button className={'ctl'+(budget?' on':'')} id="budgetBtn" aria-expanded={pop==='budget'} onClick={e=>open(e,'budget')}><Icon name="budget"/>Budget<Icon name="chevron"/></button>
     <button className={'ctl'+(office?' on':'')} id="officeBtn" aria-expanded={pop==='office'} onClick={e=>open(e,'office')}><Icon name="briefcase"/>{office||'Near office'}<Icon name="chevron"/></button>
@@ -97,8 +88,7 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
       <div className="fgroup"><h3>House rules & comforts</h3>{Object.entries(toggles).map(([k,t])=><label className="tgl" key={k}>{t}<input type="checkbox" checked={params.get(k)==='true'} onChange={e=>update({[k]:e.target.checked?'true':null})}/><span className="track"/></label>)}</div>
       <div className="honest"><Icon name="info"/>Strict filters only show listings with confirmed details.</div></div>
       <div className="dr-foot"><button className="btn text" onClick={clear}>Clear all</button><span className="grow"/><button className="btn dark" onClick={close}>Show {count} homes</button></div></div></>:
-      pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} className={'pop '+(pop==='menu'?'menu-pop':'')} role="dialog" aria-label={pop} style={pos}>
-      {pop==='menu'&&<><a className="m-mobile" href="/#popular-cities">Cities</a><Link className="m-mobile" to={user?'/hunt':'/choose'}>{user?'My account':'Sign in'}</Link>{links.map(([t,path])=><Link key={path} to={path}>{t}</Link>)}</>}
+      pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} className="pop" role="dialog" aria-label={pop} style={pos}>
       {pop==='city'&&<><h4>Cities</h4><p className="hint">GharJanaHai is live in Pune.</p>{cities.data?.map(c=><a key={c.slug} className="city-row" href="/#popular-cities"><b>{c.name}</b><span className={c.public_enabled?'tag-live':'soon'}>{c.public_enabled?c.live_count+' live':'Coming soon'}</span></a>)}</>}
       {pop==='office'&&<><h4>Near office</h4><p className="hint">Pick your IT hub to see commute estimates and sort nearest first.</p>{['West Pune','East / Central Pune'].map((g,i)=><div className="hub-group" key={g}><span>{g}</span>
       {hubs.filter(h=>/hinjewadi|baner/.test(h.slug)===!i).map(h=><button className="hub-row" key={h.slug} aria-pressed={office===h.name} onClick={()=>{onHub(h);close()}}>{h.name}</button>)}</div>)}

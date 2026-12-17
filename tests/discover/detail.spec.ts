@@ -71,7 +71,8 @@ for (const width of [1440, 390]) {
     await expect(page).toHaveURL(/\/explore\?city=pune$/)
     for(const path of ['/listing/'+vacancy.id, '/place/'+place.id]){
       await page.goto(path)
-      for(const cls of ['site','crumbbar','fp-grid','rail']) await expect(page.locator('.'+cls)).toBeVisible()
+      await expect(page.locator('.ghj-nav-root header')).toBeVisible()
+      for(const cls of ['crumbbar','fp-grid','rail']) await expect(page.locator('.'+cls)).toBeVisible()
       if(width===1440) await expect(page.locator('.rail')).toHaveCSS('position','sticky')
       await expect(page.locator('.mapbox canvas')).toBeAttached()
       if(path.startsWith('/place/')){

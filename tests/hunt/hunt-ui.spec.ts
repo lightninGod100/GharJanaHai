@@ -27,7 +27,7 @@ async function localSession(page: Page) {
   await page.route('**/*.supabase.co/**', async route => {
     const endpoint = new URL(route.request().url()).pathname
     const replies: Record<string,unknown> = { '/rest/v1/rpc/list_hunt': leads, '/rest/v1/rpc/share_status': null, '/rest/v1/rpc/get_hunt': leads[0], '/rest/v1/rpc/list_imports': [{id:owner,title:'Unreviewed room',input_kind:'paste',status:'draft'}],
-      '/rest/v1/rpc/curation_role': false, '/auth/v1/user': user }
+      '/rest/v1/rpc/my_listings': [], '/rest/v1/rpc/curation_role': false, '/auth/v1/user': user }
     expect(Object.keys(replies)).toContain(endpoint)
     await route.fulfill({ json: replies[endpoint] })
   })
@@ -49,7 +49,7 @@ for (const width of [1440, 390]) {
     test('signed-out gate', async ({page}) => {
       const clean = monitor(page)
       await page.goto('/hunt')
-      await expect(page.locator('.hdr .brand')).toHaveText('GharJanaHai')
+      await expect(page.getByRole('link', {name:'GharJanaHai — home'})).toHaveText('GharJanaHai')
       await expect(page.locator('.state-card .btn.dark')).toHaveText('Sign in')
       await expect(page.locator('.state-card')).toHaveCSS('font-family', /House/)
       expect(await page.evaluate(async () => (await document.fonts.load('15px House')).length)).toBeGreaterThan(0)

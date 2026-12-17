@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { Navbar } from '../components/Navbar'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { fetchCitySummary } from '../discover/catalog'
@@ -14,7 +15,6 @@ export function Home() {
   const navigate = useNavigate()
   const { hash } = useLocation()
   const { user } = useAuth()
-  const [menu, setMenu] = useState(false)
   const [output, setOutput] = useState(false)
   const [near, setNear] = useState('')
   const [nearOpen, setNearOpen] = useState(false)
@@ -32,15 +32,6 @@ export function Home() {
     })
     return () => cancelAnimationFrame(frame)
   }, [hash])
-
-  useEffect(() => {
-    if (!menu) return
-    const dismiss = (e: PointerEvent) => { if (!(e.target instanceof Element && e.target.closest('.menu'))) setMenu(false) }
-    const escape = (e: KeyboardEvent) => { if (e.key === 'Escape') setMenu(false) }
-    document.addEventListener('click',dismiss)
-    document.addEventListener('keydown',escape)
-    return () => { document.removeEventListener('click',dismiss); document.removeEventListener('keydown',escape) }
-  }, [menu])
 
   function openCity(city: string) {
     if (city === 'Pune') navigate('/explore?city=pune')
@@ -65,11 +56,7 @@ export function Home() {
 
   return <div className="home-page">
 <div className="mast" id="top">
-<header className="wrap">
-<a className="brand" href="#top"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 19V9l7-5 7 5v10H9V9l6-5 7 5v10"/></svg> GharJanaHai</a>
-<nav className={menu ? "open" : ""} id="nav" aria-label="More options"><a className="mobile-only" href="/explore"><span>Explore</span><span className="nav-sub">Pune live</span></a><a className="mobile-only" href="#popular-cities"><span>Cities</span><span className="nav-sub">6 cities</span></a><a href="/import"><span>AI Import</span><span className="nav-sub">Any city</span></a><a href="/hunt">My Hunt</a><a href="/post"><span>Post a Room</span><span className="nav-sub">For tenants</span></a><a href="/requests">Requests</a></nav>
-<div className="actions"><a className="top-link" href="/explore">Explore</a><a className="top-link" href="#popular-cities">Cities</a><a className="signin-btn" href={user ? "/hunt" : "/choose"}>{user ? "My Hunt" : "Sign in"}</a><button className="menu" onClick={() => setMenu(!menu)} aria-expanded={menu} aria-controls="nav" aria-label="More options"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button></div>
-</header>
+<Navbar surface="hero" />
 <main className="hero wrap">
 <div className="intro"><h1>Real homes.<br />Full cost upfront.</h1><p>Compare monthly rent, move-in cash, and daily commute before you visit.</p></div>
 

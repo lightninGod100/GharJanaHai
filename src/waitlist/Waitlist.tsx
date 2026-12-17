@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react'
+import { Navbar } from '../components/Navbar'
 import { Link } from 'react-router-dom'
 
 const cities = ['Pune', 'Bangalore', 'Chennai', 'Delhi', 'Gurgaon', 'Hyderabad', 'Mumbai']
@@ -42,7 +43,7 @@ export function Waitlist() {
   }
 
   return <main className="hunt-shell">
-    <header className="app-banner"><Link to="/">GharJanaHai</Link></header>
+    <Navbar surface="app" />
     <section className="hunt-panel auth-panel">
       <h1>For Landlords and PG Owners</h1>
       <p>Coming soon. Join the waitlist to hear when you can list your property.</p>
