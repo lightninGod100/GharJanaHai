@@ -69,7 +69,7 @@ function PrivateHunt({ children,owner,onSignIn }: { children: ReactNode;owner?:s
     <Link className="hunt-pill" to="/hunt">My Hunt{owner && <b>{saved.data?.length ?? '…'}</b>}</Link>
     {auth}<button className="menu-btn" aria-label="Open menu" aria-expanded={menu} aria-controls="hunt-menu" onClick={()=>setMenu(!menu)}>☰</button></header>
     {menu && <nav id="hunt-menu" className="mob-menu" aria-label="Mobile navigation" onClick={()=>setMenu(false)}>{links}{auth}</nav>}
-    <main className={'wrap' + (owner && /^\/(?:import|curator\/intake)(?:\/|$)/.test(pathname) ? ' import-page-root' : pathname.startsWith('/hunt') ? '' : ' shared-content')}>
+    <main className={pathname === '/post-search' ? undefined : 'wrap' + (owner && /^\/(?:import|curator\/intake)(?:\/|$)/.test(pathname) ? ' import-page-root' : pathname.startsWith('/hunt') ? '' : ' shared-content')}>
       {failure && <p role="alert">Couldn’t sign out. Try again.</p>}{children}</main></div>
 }
 

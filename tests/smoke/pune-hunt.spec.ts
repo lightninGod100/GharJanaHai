@@ -4,6 +4,10 @@ import { room } from '../commute/fixtures'
 import { hosted } from '../hunt/fixtures'
 import { auth, bucket, cleanObjects, devRef, devURL, rpc, sampleJPEG } from '../import/fixtures'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 for (const [device, viewport] of [
   ['desktop', { width: 1440, height: 900 }],
   ['mobile', { width: 393, height: 852 }],
@@ -117,6 +121,7 @@ for (const [device, viewport] of [
           key: 'sb-' + devRef + '-auth-token', session: other.session,
         })
         const secondPage = await second.newPage()
+        await secondPage.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
         await secondPage.goto(new URL('/hunt', page.url()).href)
         await expect(secondPage.getByRole('heading', { name: 'My Hunt' })).toBeVisible()
         await expect(secondPage.getByRole('link', { name: title, exact: true })).toHaveCount(0)

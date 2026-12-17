@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Map, Marker, NavigationControl, LngLatBounds, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
@@ -13,7 +13,7 @@ type Props = {
   selected?: Pin; hover: string | null; placing: boolean
   onHover: (id: string | null) => void; onSelect: (c: Pin) => void
   onHub: (h: Hub) => void; onPlace: (p: Point) => void
-  onArea: (area: Extent | null) => void; resetKey: number
+  onArea: (area: Extent | null) => void; resetKey: number; focusKey: number
 }
 function MapMarker({map, point, cls, children}: {map: Map; point: Point; cls: string; children: ReactNode}) {
   const [element] = useState(() => document.createElement('div'))
@@ -25,7 +25,21 @@ function MapMarker({map, point, cls, children}: {map: Map; point: Point; cls: st
   return createPortal(children, element)
 }
 
-export default function DiscoveryMap(props: Props) {
+const PinMarker = memo(function PinMarker({map,pin,isHovered,isSelected,placing,onHover,onSelect}: {
+  map:Map; pin:Pin; isHovered:boolean; isSelected:boolean; placing:boolean
+  onHover:Props['onHover']; onSelect:Props['onSelect']
+}) {
+  return <MapMarker map={map} point={pin.point} cls={'pin-wrap'+(isHovered?' is-hl':isSelected?' is-sel':'')}>
+    <button className={['pin',pin.kind==='place'?'dir':pin.precision==='approx_area'?'ap':'',
+      isSelected?'sel':isHovered?'on':''].join(' ')}
+      aria-label={pin.title} onMouseEnter={()=>onHover(pin.id)} onMouseLeave={()=>onHover(null)}
+      onClick={e=>{if(!placing){e.stopPropagation();onSelect(pin)}}}>
+      {pin.rent_inr!==null?formatMoney(pin.rent_inr):pin.kind==='place'?'PG':'Inquire'}
+    </button>
+  </MapMarker>
+})
+
+export default memo(function DiscoveryMap(props: Props) {
   const container = useRef<HTMLDivElement>(null)
   const latest = useRef(props)
   useEffect(() => { latest.current = props }, [props])
@@ -66,6 +80,15 @@ export default function DiscoveryMap(props: Props) {
     if (props.office) bounds.extend(props.office)
     if (map.getContainer().clientWidth) map.fitBounds(bounds, {padding:45, maxZoom:14, duration:0})
   }, [map, props.cards, props.office, props.resetKey])
+  const lastFocused = useRef(0)
+  useEffect(() => {
+    if (!map || !props.focusKey || props.focusKey === lastFocused.current) return
+    const pin = latest.current.selected
+    if (!pin) return
+    lastFocused.current = props.focusKey
+    const zoom = pin.precision === 'approx_area' ? 14.2 : 15.2
+    map.flyTo({ center: pin.point, zoom, duration: 600, essential: true })
+  }, [map, props.focusKey])
   const target = props.cards.find(c => c.id === props.hover) ?? props.selected ?? props.cards[0]
   useEffect(() => {
     const focused=props.hover||props.selected
@@ -82,14 +105,9 @@ export default function DiscoveryMap(props: Props) {
   }, [map, props.office, target, props.selected, props.hover])
   return <>
     <div id="map" ref={container} aria-label="Interactive street map of Pune listings">
-      {map && props.cards.map(c => <MapMarker key={c.id} map={map} point={c.point}
-        cls={'pin-wrap' + (props.hover === c.id ? ' is-hl' : props.selected?.id === c.id ? ' is-sel' : '')}>
-        <button className={['pin',c.kind === 'place' ? 'dir' : c.precision === 'approx_area' ? 'ap' : '',
-          props.selected?.id === c.id ? 'sel' : props.hover === c.id ? 'on' : ''].join(' ')}
-          aria-label={c.title} onMouseEnter={() => props.onHover(c.id)} onMouseLeave={() => props.onHover(null)}
-          onClick={e => { if (!props.placing) { e.stopPropagation(); props.onSelect(c) } }}>
-          {c.rent_inr !== null ? formatMoney(c.rent_inr) : c.kind === 'place' ? 'PG' : 'Inquire'}</button>
-      </MapMarker>)}
+      {map && props.cards.map(pin => <PinMarker key={pin.id} map={map} pin={pin}
+        isHovered={props.hover===pin.id} isSelected={props.selected?.id===pin.id}
+        placing={props.placing} onHover={props.onHover} onSelect={props.onSelect}/>)}
       {map && props.hubs.map(h => <MapMarker key={h.slug} map={map} point={h.point} cls="hub-wrap">
         <button className="hubm" aria-label={h.name} onClick={() => props.onHub(h)}><Icon name="hub"/><span className="htip">{h.name}</span></button>
       </MapMarker>)}
@@ -100,4 +118,4 @@ export default function DiscoveryMap(props: Props) {
     }}>Search this area</button></div>}
     {!ready && <div className="map-status">{failed ? <div>Map unavailable. <button className="btn line" onClick={() => {setFailed(false); retry(n => n+1)}}>Retry map</button></div> : 'Loading Pune street map…'}</div>}
   </>
-}
+})

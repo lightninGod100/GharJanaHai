@@ -2,6 +2,10 @@ import { expect, test, type Page } from '@playwright/test'
 import { auth, devRef, devURL, handle, jwt, media, point, publicBucket, reviewedRoom, rpc } from './fixtures'
 import { testEdge } from '../import/fixtures'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 async function seedSession(page:Page,role:'OWNER'|'OTHER'|'CURATOR') {
   const user=await auth(role)
   await page.addInitScript(({key,session})=>{
@@ -88,12 +92,14 @@ test('S5-02 guest request resumes and acceptance is usable only by the selected 
 
     const secondPage=await secondContext.newPage()
     await seedSession(secondPage,'CURATOR')
+    await secondPage.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
     await secondPage.goto(path)
     await secondPage.getByRole('button',{name:'Request contact',exact:true}).click()
     await expect(secondPage.getByText('Request pending',{exact:true})).toBeVisible()
 
     const inbox=await ownerContext.newPage()
     await seedSession(inbox,'OWNER')
+    await inbox.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
     await inbox.goto('/requests')
     const group=inbox.getByRole('region',{name:`Requests for ${title}`})
     await expect(group.getByRole('button',{name:'Accept',exact:true})).toHaveCount(2)

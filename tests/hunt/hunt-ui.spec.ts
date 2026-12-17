@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { devEnv, devRef } from '../import/fixtures'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 const owner = '01000000-0000-4000-8000-000000000001'
 const leads = ['Garden room', 'Park room'].map((title, i) => ({
   id: owner.slice(0, -1) + (i + 2), title, city: 'Pune', category: 'room',

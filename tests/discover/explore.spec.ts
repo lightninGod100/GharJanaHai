@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { devEnv } from '../import/fixtures'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 for (const width of [1440, 390]) {
   test('Explore live Pune catalog at ' + width, async ({ page, request }) => {
     const { url, anonKey } = devEnv()
@@ -25,7 +29,7 @@ for (const width of [1440, 390]) {
       const columns = () => page.locator('#list').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)
       expect(await columns()).toBe(2)
       await page.getByRole('button', {name:'Hide map'}).click()
-      expect(await columns()).toBe(3)
+      expect(await columns()).toBe(4)
       await page.getByRole('button', {name:'Show map'}).click()
     } else await page.getByRole('button', {name:'Show map'}).click()
     await expect(page.locator('#map canvas')).toBeVisible()
@@ -80,4 +84,38 @@ test('Pune pagination, filter drawer, pin preview and custom office', async ({pa
   await expect(page.locator('#allBadge')).toBeHidden()
   await cards.first().locator('h3 a').click()
   await expect(page.getByRole('dialog').locator('.ttl')).toBeVisible()
+})
+
+test('a pin outside the first page opens Details using one listing lookup', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900})
+  await page.route('https://tiles.openfreemap.org/**', route => route.fulfill({
+    json: { version: 8, sources: {}, layers: [] },
+  }))
+  let catalogRequests=0
+  let detailRequests=0
+  page.on('request', request => {
+    if(request.url().endsWith('/rpc/discover'))catalogRequests++
+    if(request.url().endsWith('/rpc/listing_detail'))detailRequests++
+  })
+  const catalogResponse=page.waitForResponse(response=>response.url().endsWith('/rpc/discover'))
+  await page.goto('/explore')
+  const catalog=await (await catalogResponse).json() as {
+    cards:{id:string}[]; pins:{id:string; title:string}[]
+  }
+  const pin=catalog.pins.find(candidate=>!catalog.cards.some(card=>card.id===candidate.id)
+    && catalog.pins.filter(other=>other.title===candidate.title).length===1)!
+  const marker=page.locator('#map .pin').and(page.getByRole('button',{name:pin.title,exact:true}))
+  await expect(marker).toBeAttached()
+  const cards=page.locator('#list .card')
+  const count=await cards.count()
+  // Dense marker clusters can overlap. Target this specific marker's handler.
+  await marker.dispatchEvent('click')
+  const preview=page.locator('.mini')
+  await expect(preview.locator('.mt')).toHaveText(pin.title)
+  await expect(cards).toHaveCount(count)
+  await expect(page.locator('#list .card.sel, #list .card.hl')).toHaveCount(0)
+  await preview.getByRole('link',{name:/^Details/}).click()
+  await expect(page.getByRole('dialog',{name:pin.title,exact:true})).toBeVisible()
+  expect(catalogRequests).toBe(1)
+  expect(detailRequests).toBe(1)
 })

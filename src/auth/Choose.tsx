@@ -46,11 +46,12 @@ function contextMessage(intent: Intent | null, role: Role) {
     return <>You’ll return right back to saving <b>this {intent.source.kind === 'place' ? 'place' : 'listing'}</b>.</>
   }
   if (intent?.kind === 'hunt') {
+    if (intent.path === '/post-search') return <>You’ll head straight to posting your flat search with private intro approvals.</>
     const destination = intent.path.startsWith('/import') ? 'AI Import'
       : intent.path.startsWith('/curator') ? 'Curation' : 'My Hunt'
     return <>You’ll return right back to <b>{destination}</b>.</>
   }
-  if (intent?.kind === 'tenant' && intent.path === '/post') {
+  if (intent?.kind === 'tenant' && intent.path !== '/requests') {
     return <>You’ll head straight to posting your room for free with <b>₹0 brokerage</b> and private intro approvals.</>
   }
   if (intent?.kind === 'tenant') return <>You’ll return right back to your <b>private intro requests</b>.</>

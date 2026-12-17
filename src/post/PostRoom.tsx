@@ -1,6 +1,6 @@
 import { lazy, Suspense, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { loadTenantLocalities, publishRoom, type ContactChannel } from '../connect/data'
 import { extractDraft, loadDraft, saveDraft, type Draft } from '../import/data'
 import { calculateCosts, chargeAmount, type Charge, type ChargeType } from '../domain/costs'
@@ -19,7 +19,9 @@ export function PostRoom({owner}:{owner:string}) {
   const [sourceKey]=useState(()=>crypto.randomUUID())
   const [source,setSource]=useState<Draft|null>(null)
   const [text,setText]=useState('')
-  const [title,setTitle]=useState('')
+  const [params]=useSearchParams()
+  const spareRoom=params.get('intent')==='flatmate'
+  const [title,setTitle]=useState(spareRoom?'Looking for a flatmate — ':'')
   const [rent,setRent]=useState('')
   const [extras,setExtras]=useState<Charge[]>(()=>[
     charge('maintenance',null,'monthly'),charge('deposit',null,'signing'),charge('setup',null,'signing'),
@@ -137,9 +139,10 @@ export function PostRoom({owner}:{owner:string}) {
         <button className="btn gold" aria-label="Autofill from text" disabled={working||!!published||!text.trim()} onClick={()=>void autofill()}>Autofill</button></div></section>
     <form className="post-grid" onSubmit={publish}>
       <fieldset className="card" aria-label="Room listing" disabled={working||!!published}>
-        <div className="sec-h"><h2>Room &amp; flat details</h2></div>
+        <div className="sec-h"><h2>Room &amp; flat details</h2>
+          {spareRoom && <span className="zero-tag">Looking for a flatmate · Occupied flat</span>}</div>
         <div className="fgrid"><label className="fld full">Listing title<input aria-label="Title" required maxLength={180} value={title}
-          onChange={e=>setTitle(e.target.value)} placeholder="e.g. Private room with balcony in 2BHK"/></label>
+          onChange={e=>setTitle(e.target.value)} placeholder={spareRoom?'e.g. Looking for a flatmate — spare room in 2BHK':'e.g. Private room with balcony in 2BHK'}/></label>
           <label className="fld">Pune locality<select aria-label="Locality" required value={locality} onChange={e=>chooseLocality(e.target.value)}><option value="">Choose a Pune locality</option>{localities.data?.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
           <label className="fld">Bedrooms in flat (optional)<input type="number" min="1" max="10" value={bhk} onChange={e=>setBhk(e.target.value)}/></label></div>
         {localities.isError && <p role="alert">Could not load Pune localities. <button type="button" onClick={()=>void localities.refetch()}>Retry</button></p>}

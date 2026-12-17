@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { queryOptions, useQuery } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 
 export type ContactState='pending'|'accepted'|'declined'
@@ -39,8 +39,11 @@ async function photos(ids:string[],signal:AbortSignal) {
   ))
   return Object.assign({},...responses) as Record<string,Photos>
 }
-export function usePhotos(ids:string[]) {
-  return useQuery({queryKey:['listing-photos',ids],queryFn:({signal})=>photos(ids,signal),enabled:ids.length>0,retry:false})
+export const photoOptions = (ids:string[]) => queryOptions({
+  queryKey:['listing-photos',ids], queryFn:({signal})=>photos(ids,signal), enabled:ids.length>0, retry:false,
+})
+export function usePhotos(ids:string[], staleTime?:number) {
+  return useQuery({...photoOptions(ids),staleTime})
 }
 export function photoURL(key:string) {
   return supabase?.storage.from('tenant-listing-photos').getPublicUrl(key).data.publicUrl ?? ''

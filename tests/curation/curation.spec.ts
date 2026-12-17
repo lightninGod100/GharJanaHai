@@ -3,6 +3,10 @@ import { randomUUID } from 'node:crypto'
 import { auth,devRef,rpc } from '../import/fixtures'
 import { place } from '../commute/fixtures'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 async function session(page:Page,role:'OWNER'|'CURATOR') {
   const {session}=await auth(role)
   expect((await rpc('list_hunt',{},session.access_token)).status).toBe(200)

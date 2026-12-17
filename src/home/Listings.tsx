@@ -25,7 +25,7 @@ function useVacancies(category: 'room' | null, limit: number, excludeCommercialP
         cards.push(...vacancies)
       }
       cursor = page.next_cursor
-    } while (cursor && cards.length < limit && pages < 5)
+    } while (cursor && cards.length < limit && pages < (category === null ? 6 : 5))
     return cards.slice(0,limit)
   } })
 }
@@ -66,14 +66,15 @@ function ListingCard({card, edge, visible}: {card: Card; edge?: string; visible:
 }
 
 export function Featured() {
-  const query = useVacancies(null, 8, true)
+  const query = useVacancies(null, 10, true)
   const cards = query.data ?? []
+  const total = cards.length + (cards.length > 0 ? 1 : 0)
   const track = useRef<HTMLDivElement>(null)
   const [index,setIndex] = useState(0)
   const [layout,setLayout] = useState({ per: 4, stride: 0 })
   useEffect(() => {
     const element = track.current
-    if (!element || !cards.length) return
+    if (!element || !total) return
     const update = () => {
       const width = element.firstElementChild!.getBoundingClientRect().width
       const gap = parseFloat(getComputedStyle(element).gap)
@@ -83,17 +84,22 @@ export function Featured() {
     const observer = new ResizeObserver(update)
     observer.observe(element)
     return () => observer.disconnect()
-  },[cards.length])
-  const max = Math.max(0,cards.length - layout.per)
+  },[total])
+  const max = Math.max(0, total - layout.per)
   const current = Math.min(index,max)
-  const step = (dir: number) => setIndex((current + dir + max + 1) % (max + 1))
+  const step = (dir: number) => setIndex(prev => Math.min(max, Math.max(0, Math.min(prev, max) + dir)))
   return <div className="carousel-wrap" id="carouselWrap">
-    <button className="car-arrow car-prev" hidden={!max} onClick={() => step(-1)} aria-label="Previous properties">←</button>
+    <button className="car-arrow car-prev" hidden={current <= 0} onClick={() => step(-1)} aria-label="Previous properties">←</button>
     <div className="carousel-viewport" id="carViewport"><div className="grid track" id="carTrack" aria-live="polite" ref={track} style={{ transform: `translateX(-${Math.round(current * layout.stride)}px)` }}>
       {cards.map((card,i) => <ListingCard key={card.id} card={card} visible={i >= current && i < current + layout.per} edge={i === current ? 'left' : i === current + layout.per - 1 ? 'right' : undefined}/>)}
+      {cards.length > 0 && <Link className="card pune-more" to="/explore?city=pune" inert={cards.length >= current + layout.per}>
+        <h3>See all Pune homes</h3>
+        <p>Compare every flat, room &amp; PG on the map</p>
+        <span>Explore Pune &rarr;</span>
+      </Link>}
       {!cards.length && <p className="empty">{query.isPending ? 'Loading homes…' : query.isError ? 'Homes could not be loaded.' : 'No priced homes available.'}</p>}
     </div></div>
-    <button className="car-arrow car-next" hidden={!max} onClick={() => step(1)} aria-label="More properties">→</button>
+    <button className="car-arrow car-next" hidden={current >= max} onClick={() => step(1)} aria-label="More properties">→</button>
   </div>
 }
 
@@ -102,13 +108,20 @@ export function Flatmates() {
   const rooms = query.data ?? []
   const [gender,setGender] = useState('All')
   const filtered = (value: string) => rooms.filter(card => value === 'All' || card.gender === value.toLowerCase())
+  const seeAllTo = '/explore?city=pune&category=room' + (gender === 'All' ? '' : '&gender=' + gender.toLowerCase())
   return <section className="lower-band" id="flatmates" aria-labelledby="fmHeading">
-    <div className="inside split-layout"><div className="editor-rail"><div>
+    <div className="inside split-layout"><div className="editor-rail">
       <p className="eyeline">Occupied flats · Pune</p><h2 className="section-title" id="fmHeading">Find a flatmate</h2>
-      <p className="lead-copy">Move into an occupied flat with a compatible roommate. Direct rooms keep numbers private; community posts link to the original post.</p>
-    </div><div className="fm-pills" role="group" aria-label="Filter flatmates by preference" id="fmPills">
-      {['All','Female','Male'].map(g => <button key={g} aria-pressed={gender === g} onClick={() => setGender(g)}>{g} {filtered(g).length}</button>)}
-    </div></div><div className="room-list" id="fmGrid">
+      <p className="lead-copy">Looking for a room? Move in with people who already call the flat home.</p>
+      <div className="fm-pills" role="group" aria-label="Room preference" id="fmPills">
+      {['All','Female','Male'].map(g => <button key={g} aria-pressed={gender === g} onClick={() => setGender(g)}>{g}</button>)}
+      </div>
+      <aside className="fm-cue">
+        <h3>Have a room opening up?</h3>
+        <p>Find someone to move into your flat. Your phone stays private until you approve an intro.</p>
+        <Link className="fm-postroom" to="/post?intent=flatmate">Post a spare room →</Link>
+      </aside>
+    </div><div className="fm-right"><div className="room-list" id="fmGrid">
       {filtered(gender).slice(0, 4).map(card => <article className="room-sheet" key={card.id}>
         <figure className="room-frame"><Media card={card}/></figure>
         <div className="sheet-copy"><span className="room-place">{card.locality}</span><h3 className="sheet-name">{card.title}</h3>
@@ -120,6 +133,8 @@ export function Flatmates() {
         </div>
       </article>)}
       {!filtered(gender).length && <p>{query.isPending ? 'Loading rooms…' : query.isError ? 'Rooms could not be loaded.' : 'No matching rooms.'}</p>}
+    </div>
+      <div className="fm-footline"><Link className="fm-see-all" to={seeAllTo}>See all rooms →</Link></div>
     </div></div>
   </section>
 }

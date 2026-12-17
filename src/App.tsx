@@ -1,4 +1,5 @@
 import { Link, Route, Routes } from 'react-router-dom'
+import { DisclaimerModal } from './components/DisclaimerModal'
 import { Home } from './home/Home'
 import { Discovery } from './discover/Discovery'
 import { ListingDetail } from './discover/ListingDetail'
@@ -6,6 +7,7 @@ import { AuthCallback, Choose } from './auth/Choose'
 import { HuntAccess, HuntList, Lead } from './hunt/Hunt'
 import { ImportPage } from './import/Import'
 import { TenantAccess } from './post/TenantAccess'
+import { PostSearchAccess } from './buddies/PostSearch'
 import { PostRoom } from './post/PostRoom'
 import { Requests } from './connect/Requests'
 import { CuratorOnly,CuratorQueue } from './curation/Queue'
@@ -13,6 +15,8 @@ import { Waitlist } from './waitlist/Waitlist'
 
 export default function App() {
   return (
+    <>
+      <DisclaimerModal />
       <Routes>
         <Route path="/" element={<Home />} />
         <Route path="/explore" element={<Discovery />} />
@@ -25,6 +29,7 @@ export default function App() {
         <Route path="/hunt/new" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
         <Route path="/hunt/:id" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
         <Route path="/import/:id?" element={<HuntAccess>{(owner) => <ImportPage owner={owner} />}</HuntAccess>} />
+        <Route path="/post-search" element={<PostSearchAccess />} />
         <Route path="/post" element={<TenantAccess path="/post">{owner=><PostRoom owner={owner}/>}</TenantAccess>}/>
         <Route path="/requests" element={<TenantAccess path="/requests">{owner=><Requests owner={owner}/>}</TenantAccess>}/>
         <Route path="/curator" element={<HuntAccess>{owner=><CuratorOnly owner={owner}><CuratorQueue owner={owner}/></CuratorOnly>}</HuntAccess>}/>
@@ -41,5 +46,6 @@ export default function App() {
           }
         />
       </Routes>
+    </>
   )
 }

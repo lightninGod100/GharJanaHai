@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { devEnv, devRef, sampleJPEG } from './fixtures'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 const id = '01000000-0000-4000-8000-000000000001'
 
 const savedId = '01000000-0000-4000-8000-000000000002'

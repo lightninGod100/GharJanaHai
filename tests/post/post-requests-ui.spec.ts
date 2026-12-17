@@ -1,6 +1,10 @@
 import { test, expect, type Page } from '@playwright/test'
 import { devRef, sampleJPEG } from '../import/fixtures'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 const owner = '01000000-0000-4000-8000-000000000001'
 const room = { id: owner, title: 'Balcony room in Baner', state: 'published', is_live: true,
   expires_at: '2027-01-01', requests: ['pending', 'accepted', 'declined'].map((state,i) => ({
@@ -40,6 +44,24 @@ function monitor(page: Page) {
 for (const width of [1440,390]) {
   test.describe('Tenant workspace at ' + width, () => {
     test.use({viewport: {width, height: width === 390 ? 844 : 900}})
+    test('spare room intent prefills an editable title', async ({page}) => {
+      const clean = monitor(page)
+      await page.goto('/post?intent=flatmate')
+      await expect(page).toHaveURL(/\/choose$/)
+      await page.getByRole('button', { name: /I have a room/ }).click()
+      await expect(page.getByText(/head straight to posting your room/)).toBeVisible()
+      await session(page)
+      await page.reload()
+      await expect(page).toHaveURL(/\/post\?intent=flatmate$/)
+      await expect(page.getByRole('heading', {name:'Post a spare room'})).toBeVisible()
+      await expect(page.getByText('Looking for a flatmate · Occupied flat', {exact:true})).toBeVisible()
+      const title = page.getByRole('textbox', {name:'Title', exact:true})
+      await expect(title).toHaveValue('Looking for a flatmate — ')
+      await expect(title).toHaveAttribute('placeholder', 'e.g. Looking for a flatmate — spare room in 2BHK')
+      await title.fill('Spare room in Baner')
+      await expect(page.locator('.prev-top h3')).toHaveText('Spare room in Baner')
+      await clean()
+    })
     test('post preview and request management', async ({page}) => {
       await session(page)
       const clean = monitor(page)

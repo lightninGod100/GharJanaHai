@@ -1,5 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 function trackErrors(page: Page) {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))

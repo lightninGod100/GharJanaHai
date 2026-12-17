@@ -1,6 +1,10 @@
 import { expect, test, type Page } from '@playwright/test'
 import { auth, bucket, cleanObjects, devRef, devURL, rpc, testEdge } from './fixtures'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 const cleanupByPage=new WeakMap<Page,{owner:string;keys:string[]}>()
 test.afterEach(async ({page})=>{
   const cleanup=cleanupByPage.get(page)

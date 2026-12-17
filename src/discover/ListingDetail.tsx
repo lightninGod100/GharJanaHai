@@ -7,7 +7,7 @@ import { SaveListing } from '../hunt/SaveListing'
 import { Contact } from '../connect/Contact'
 import { PublicActions } from '../curation/PublicActions'
 import { photoURL, usePhotos } from '../connect/data'
-import { categories, catalogPath, fetchDetail, fetchCitySummary, formatCatalogDate, type CatalogRef, type Detail } from './catalog'
+import { categories, catalogPath, listingDetailOptions, fetchCitySummary, formatCatalogDate, type Card, type CatalogRef, type Detail } from './catalog'
 import { DetailIcon as I } from './DetailIcon'
 import { HomeReceipt, receiptFor, Total, TotalCard } from './DetailReceipt'
 import './detail.css'
@@ -53,8 +53,8 @@ function Freshness({l}:{l:Detail}){
     <div className={'rel '+(Date.now()-Date.parse(date)<86400000?'hot':'')}><i/>{relative(date)}</div></>:<div className="v nc">{label==='Posted'&&l.kind==='place'?'Not posted · directory entry':label==='Bumped'?'Not bumped yet':'Not confirmed'}</div>}</div>)}</div>
 }
 function Gallery({l,modal}:{l:Detail;modal:boolean}){
-  const photos=usePhotos(l.kind==='vacancy'?[l.id]:[])
-  const photo=photos.data?.[l.id]?.detail_key
+  const photos=usePhotos(l.kind==='vacancy'?[l.id]:[], 60_000)
+  const photo=photos.data?.[l.id]?.detail_key ?? l.thumbnail_key
   const [expanded,setExpanded]=useState(false)
   const trigger=useRef<HTMLButtonElement>(null)
   const closeBtn=useRef<HTMLButtonElement>(null)
@@ -114,11 +114,17 @@ function DetailBody({l,close}:{l:Detail;close?:()=>void}){
     <div id="toast" className={toast?'on':''} role="status">{toast}</div></>
 }
 
-export function ListingDetail({kind,modalId,onClose}:{kind:CatalogRef['kind'];modalId?:string;onClose?:()=>void}){
+export function ListingDetail({kind,modalId,initialCard,onClose}:{kind:CatalogRef['kind'];modalId?:string;initialCard?:Card;onClose?:()=>void}){
   const params=useParams()
   const id=modalId??params.id
   const valid=!!id&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
-  const detail=useQuery({queryKey:['public-listing',kind,id],queryFn:({signal})=>fetchDetail({kind,id:id!},signal),enabled:valid,retry:false})
+  const detail=useQuery({
+    ...listingDetailOptions(kind,id),
+    enabled:valid,
+    placeholderData:valid&&initialCard?.id===id&&initialCard?.kind===kind
+      ? {...initialCard,source_url:initialCard.source_url??null,source_access:null}
+      : undefined,
+  })
   const shell=useRef<HTMLDivElement>(null)
   const closeRef=useRef(onClose)
   useEffect(()=>{closeRef.current=onClose},[onClose])

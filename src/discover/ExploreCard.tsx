@@ -37,8 +37,8 @@ export function MiniCard({card, close,onOpen}: {card:Card; onOpen:(card:Card)=>v
     <span>{cost.signingLabel}<b>{cost.signing !== null ? formatMoney(cost.signing) : 'Unquoted'}</b></span></div>
     <div className="mrow"><Link className="act go" to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}>Details →</Link><Heart card={card}/></div></div></div>
 }
-export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,onOpen}: {
-  onOpen:(card:Card)=>void; card:Card; selected:boolean; hovered:boolean; onHover:(id:string|null)=>void; onMap:()=>void; office:string; commute?:Commute
+export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,onOpen,onPrefetch}: {
+  onOpen:(card:Card)=>void; onPrefetch:(card:Card)=>void; card:Card; selected:boolean; hovered:boolean; onHover:(id:string|null)=>void; onMap:()=>void; office:string; commute?:Commute
 }) {
   const cost = ledger(card)
   const date = card.last_confirmed_at ?? card.bumped_at ?? card.posted_at
@@ -62,6 +62,7 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
         commute?.straight_line_m != null ? (commute.straight_line_m/1000).toFixed(1)+' km straight-line' : 'Estimate unavailable'} · {office}</div>}
       <div className="foot"><div className="specs">{tags.filter(Boolean).map(t=><span className="spec" key={String(t)}>{t}</span>)}</div>
         <div className="acts"><button className="act" onClick={onMap} aria-label={'Show '+card.title+' on map'}><Icon name="pin"/>Map</button>
-        <Link className="act go" to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}>Details →</Link></div></div></div>
+        <Link className="act go" to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}
+          onMouseEnter={()=>onPrefetch(card)} onFocus={()=>onPrefetch(card)}>Details →</Link></div></div></div>
   </article>
 }

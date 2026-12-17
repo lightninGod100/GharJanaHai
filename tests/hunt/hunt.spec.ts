@@ -3,6 +3,10 @@ import { expect, test, type Page } from '@playwright/test'
 import { bedCharges, devRef, hosted, manualLead, place, room, roomCharges } from './fixtures'
 import { findCard } from '../discover/find-card'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 test.use({ actionTimeout: 7_000 })
 
 const run = `S2 ${randomUUID()}`

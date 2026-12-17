@@ -1,6 +1,10 @@
 import { expect, test } from '@playwright/test'
 import { devEnv } from '../import/fixtures'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 for (const width of [1440, 390]) {
   test('Live property details at ' + width, async ({ page, request }) => {
     test.setTimeout(120_000)
@@ -92,4 +96,22 @@ test('Share copies the standalone URL and guest Save enters the My Hunt sign-in 
   expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe(new URL(path!,page.url()).href)
   await dialog.locator('.bar').getByRole('button',{name:'Save to My Hunt'}).click()
   await expect(page).toHaveURL(/\/choose$/)
+})
+
+test('first Details click shows the card while the full listing is still loading', async ({ page }) => {
+  let release!: () => void
+  const pending = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/rest/v1/rpc/listing_detail', async route => {
+    await pending
+    await route.continue().catch(() => undefined)
+  })
+  try {
+    await page.goto('/explore')
+    const card = page.locator('#list .card').first()
+    const title = await card.locator('h3').innerText()
+    await card.getByRole('link', { name: 'Details →' }).click()
+    await expect(page.getByRole('dialog').getByRole('heading', { level: 1 })).toContainText(title)
+  } finally {
+    release()
+  }
 })

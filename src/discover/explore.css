@@ -154,7 +154,7 @@ svg{flex:none}
 .note.strict{background:#fff4d2;border:1px solid #f0d58a}
 
 .list{display:grid;grid-template-columns:minmax(0,1fr);gap:18px}
-.ws.nomap .list{grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.ws.nomap .list{grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
 .empty{padding:40px 24px;text-align:center;border:1.5px dashed var(--seam);border-radius:var(--r);color:var(--muted)}
 .empty h3{color:var(--ink);margin:0 0 6px}
 
@@ -273,7 +273,7 @@ svg{flex:none}
 .mini .mrow{display:flex;gap:6px;align-items:center;margin-top:auto}
 .mini .x{position:absolute;top:6px;right:6px;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;font-size:17px;color:var(--muted);z-index:2}
 .mini .x:hover{background:var(--linen);color:var(--ink)}
-.mini .heart{position:static;width:32px;height:32px;box-shadow:none;border:1px solid var(--seam)}
+.mini .heart{position:relative;inset:auto;width:32px;height:32px;box-shadow:none;border:1px solid var(--seam)}
 .mini .heart svg{width:15px;height:15px}
 
 /* ---------- Dock (compare tray over RIGHT cards + mobile map pill) ---------- */

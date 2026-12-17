@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { fetchCitySummary } from '../discover/catalog'
 import { useAuth } from '../auth/session'
@@ -12,13 +12,26 @@ const hubs = ['EON IT Park','Hinjewadi Ph 1','Hinjewadi Ph 2','Baner IT Park','W
 
 export function Home() {
   const navigate = useNavigate()
+  const { hash } = useLocation()
   const { user } = useAuth()
   const [menu, setMenu] = useState(false)
   const [output, setOutput] = useState(false)
+  const [near, setNear] = useState('')
+  const [nearOpen, setNearOpen] = useState(false)
   const [dialog, setDialog] = useState<DialogState | null>(null)
+  const matchedHubs = hubs.filter(h => !near.trim() || h.toLowerCase().includes(near.trim().toLowerCase()))
   const summary = useQuery({ queryKey: ['home','cities'], queryFn: ({signal}) => fetchCitySummary(signal) })
   const pune = summary.data?.find(city => city.slug === 'pune')
   const liveCount = pune ? pune.live_count + ' live listings' : summary.isError ? 'Count unavailable' : 'Loading…'
+
+  useEffect(() => {
+    if (!hash) return
+    const id = hash.slice(1)
+    const frame = requestAnimationFrame(() => {
+      document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [hash])
 
   useEffect(() => {
     if (!menu) return
@@ -64,7 +77,14 @@ export function Home() {
 <form className="search" id="search" onSubmit={search}>
 <label>City<select id="city" name="city" onChange={e => { if (e.target.value !== "Pune") openCity(e.target.value) }}>{cityNames.map(c => <option key={c} value={c}>{c} · {c === "Pune" ? "Live" : "Coming soon"}</option>)}</select></label>
 <label>Looking for<select id="intent" name="category"><option value="">All</option><option value="room">Rooms &amp; Flatmates</option><option value="flat">Full Flats</option><option value="pg">PGs</option></select></label>
-<label>Near<input type="search" autoComplete="off" id="near" name="hub" list="hubs" placeholder="Locality, society or IT hub" /><datalist id="hubs">{hubs.map(h => <option key={h} value={h}/>)}</datalist></label>
+<label className="near-field">Near<input type="search" autoComplete="off" id="near" name="hub" value={near} placeholder="Locality, society or IT hub"
+  onFocus={() => setNearOpen(true)} onBlur={() => setNearOpen(false)}
+  onKeyDown={e => { if (e.key === 'Escape') setNearOpen(false) }}
+  onChange={e => { setNear(e.target.value); setNearOpen(true) }} />
+  {nearOpen && matchedHubs.length > 0 && <div className="near-list" role="listbox" aria-label="Pune localities and IT hubs">
+    {matchedHubs.map(h => <button type="button" role="option" aria-selected={near === h} key={h}
+      onMouseDown={e => { e.preventDefault(); setNear(h); setNearOpen(false) }}>{h}</button>)}
+  </div>}</label>
 <label>Max monthly (all-in)<select id="budget" name="max_rent"><option value="">Any</option><option value="15000">≤ ₹15,000</option><option value="20000">≤ ₹20,000</option><option value="30000">≤ ₹30,000</option></select></label>
 <button className="primary" type="submit">Search <span aria-hidden="true">↗</span></button>
 </form>
@@ -92,7 +112,7 @@ export function Home() {
         <h2 className="section-title" id="buddiesHeading">House-hunt together</h2>
         <p className="lead-copy">Connect with people also looking for flats. Find renters who share your budget, preferred areas, and move-in date for a 2BHK or 3BHK.</p>
       </div>
-      <button type="button" className="main-cta" onClick={() => openBuddy({kind: "post"})}>Post your search</button>
+      <Link to="/post-search" className="main-cta">Post your search</Link>
     </div>
     <Buddies onConnect={buddy => openBuddy({kind: "connect", buddy})} />
   </div>

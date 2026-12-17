@@ -2,6 +2,10 @@ import { expect, test } from '@playwright/test'
 import { loadEnv } from 'vite'
 import { findCard } from './find-card'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 test.beforeAll(() => {
   const env = loadEnv('test', process.cwd(), 'VITE_SUPABASE_')
   expect(env.VITE_SUPABASE_URL?.replace(/\/$/, '')).toBe('https://cbrdkbgfgrricmimeaed.supabase.co')

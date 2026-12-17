@@ -2,6 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { query } from './fixtures'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 test('an anonymous owner can open the waitlist, correct an invalid phone, and join', async ({ page }) => {
   test.setTimeout(60_000)
   const email = 's7-browser-' + randomUUID() + '@example.invalid'

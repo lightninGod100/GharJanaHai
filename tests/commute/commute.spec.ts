@@ -2,6 +2,10 @@ import { expect, test } from '@playwright/test'
 import { dev, presets, room } from './fixtures'
 import { findCard } from '../discover/find-card'
 
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+})
+
 test.use({ actionTimeout: 7_000 })
 
 test.beforeAll(async () => {

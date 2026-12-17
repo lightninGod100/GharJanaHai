@@ -1,16 +1,56 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/session'
-import { formatBuddyBudget, listSearchBuddies, postSearchBuddy, requestBuddyConnect, type BuddyCard } from '../buddies/data'
+import { formatBuddyBudget, listSearchBuddies, requestBuddyConnect, type BuddyCard } from '../buddies/data'
 
-export type DialogState = { kind: 'city'; city: string } | {kind: 'post'} | {kind: 'connect'; buddy: BuddyCard}
+export type DialogState = { kind: 'city'; city: string } | {kind: 'connect'; buddy: BuddyCard}
+
+export function BuddyAvatar({buddy, inferGender = true}: {buddy: Pick<BuddyCard, 'gender' | 'display_name'>; inferGender?: boolean}) {
+  const kind = buddy.gender === 'female' || inferGender && /^female\b/i.test(buddy.display_name)
+    ? 'female'
+    : buddy.gender === 'male' || inferGender && /^male\b/i.test(buddy.display_name)
+      ? 'male'
+      : null
+  if (kind === 'female') return <span className="monogram avatar-female" aria-hidden="true">
+    <svg viewBox="0 0 44 44" fill="none" style={{width:'100%',height:'100%',display:'block'}}>
+      <rect width="44" height="44" fill="#f4e3d7"/>
+      <path d="M11 23c0-7.6 4.7-13 11-13s11 5.4 11 13c0 4.5-.8 8.2-2.2 11H13.2C11.8 31.2 11 27.5 11 23Z" fill="#3a251c"/>
+      <path d="M7.5 44c1.3-7.6 6.7-11.5 14.5-11.5S35.2 36.4 36.5 44H7.5Z" fill="#b65a38"/>
+      <rect x="19" y="25.5" width="6" height="6.8" rx="3" fill="#e8b994"/>
+      <ellipse cx="22" cy="20.2" rx="7.2" ry="8.1" fill="#e8b994"/>
+      <path d="M14.4 18.8c.5-5 4-8.3 8.1-8.3 4.3 0 7.2 3.1 7.6 7.8-2.2-.8-4.2-2.3-5.6-4.2-1.8 2.4-5.4 4.1-10.1 4.7Z" fill="#3a251c"/>
+      <circle cx="19.3" cy="20.4" r="1" fill="#2b1e17"/>
+      <circle cx="24.7" cy="20.4" r="1" fill="#2b1e17"/>
+      <path d="M19.8 24c1.2 1 3.2 1 4.4 0" stroke="#7d4732" strokeWidth="1.25" strokeLinecap="round"/>
+    </svg>
+  </span>
+  if (kind === 'male') return <span className="monogram avatar-male" aria-hidden="true">
+    <svg viewBox="0 0 44 44" fill="none" style={{width:'100%',height:'100%',display:'block'}}>
+      <rect width="44" height="44" fill="#e1eae1"/>
+      <path d="M6.5 44c1.5-8 7.2-11.8 15.5-11.8S36 36 37.5 44H6.5Z" fill="#2e5443"/>
+      <path d="M18 32.3 22 36l4-3.7" fill="#fffcf7"/>
+      <rect x="18.8" y="25.5" width="6.4" height="7.2" rx="3" fill="#e2b28b"/>
+      <circle cx="14.6" cy="20.8" r="1.7" fill="#d9a57d"/>
+      <circle cx="29.4" cy="20.8" r="1.7" fill="#d9a57d"/>
+      <ellipse cx="22" cy="20.2" rx="7.4" ry="8.2" fill="#e2b28b"/>
+      <path d="M14.5 19c-.3-5.6 3.1-9.3 8-9.3 4.7 0 7.6 3.2 7.2 9.1-.8-2.2-2.4-3.7-5-4.1-3.1-.5-6.6.4-8.8 2.6-.5.5-1 1.1-1.4 1.7Z" fill="#2b221c"/>
+      <circle cx="19.2" cy="20.5" r="1" fill="#241c17"/>
+      <circle cx="24.8" cy="20.5" r="1" fill="#241c17"/>
+      <path d="M19.7 24.1c1.3 1 3.3 1 4.6 0" stroke="#7a4c34" strokeWidth="1.25" strokeLinecap="round"/>
+    </svg>
+  </span>
+  return <span className="monogram" aria-hidden="true">{buddy.display_name.split(/\s+/).slice(0,2).map(w => w[0]).join('').toUpperCase()}</span>
+}
 
 export function Buddies({onConnect}: {onConnect: (buddy: BuddyCard) => void}) {
   const {user,ready} = useAuth()
+  const [showAll, setShowAll] = useState(false)
   const query = useQuery({queryKey:['home','buddies',user?.id ?? 'public'], queryFn:({signal}) => listSearchBuddies('pune',signal), enabled:ready})
-  return <div className="people-list" id="buddiesGrid">
-    {query.data?.map(b => <article className="person-sheet" key={b.id}>
-      <div className="person-top"><span className="monogram" aria-hidden="true">{b.display_name.split(/\s+/).slice(0,2).map(w => w[0]).join('').toUpperCase()}</span>
+  const buddies = query.data ?? []
+  const visible = showAll ? buddies : buddies.slice(0, 4)
+  return <div className="buddies-right"><div className="people-list" id="buddiesGrid">
+    {visible.map(b => <article className="person-sheet" key={b.id}>
+      <div className="person-top"><BuddyAvatar buddy={b}/>
         <div><h3 className="person-name">{b.display_name}</h3><p className="role-line">{b.role_blurb}</p></div></div>
       <ul className="area-list" aria-label="Preferred areas">{b.preferred_areas.map(a => <li key={a}>{a}</li>)}</ul>
       <dl className="fact-pair"><div><dt>Budget / person</dt><dd>{formatBuddyBudget(b)}</dd></div><div><dt>Move-in</dt><dd>{b.move_in}</dd></div></dl>
@@ -23,7 +63,13 @@ export function Buddies({onConnect}: {onConnect: (buddy: BuddyCard) => void}) {
           {b.is_owner ? 'Your search' : b.connection_state ?? 'Connect'}</button>
       </>}</div>
     </article>)}
-    {!query.data?.length && <p>{query.isPending ? 'Loading search buddies…' : query.isError ? 'Search buddies could not be loaded.' : 'No active searches.'}</p>}
+    {!buddies.length && <p>{query.isPending ? 'Loading search buddies…' : query.isError ? 'Search buddies could not be loaded.' : 'No active searches.'}</p>}
+  </div>
+    {buddies.length > 4 && <div className="fm-footline">
+      <button type="button" className="fm-see-all" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+        {showAll ? 'Show less ↑' : 'Show more →'}
+      </button>
+    </div>}
   </div>
 }
 
@@ -62,35 +108,22 @@ export function HomeDialog({state,close}: {state: DialogState; close: () => void
     if (pending) return
     const form = new FormData(e.currentTarget)
     const value = (name: string) => String(form.get(name) ?? '').trim()
-    const labels = (name: string) => value(name).split(',').map(s => s.trim()).filter(Boolean)
     setPending(true)
     setError('')
     try {
-      if (state.kind === 'post') await postSearchBuddy({
-        display_name:value('name'), role_blurb:value('bio'), preferred_areas:labels('areas'), move_in:value('move'),
-        budget_max_inr:Number(value('budget')), tags:labels('tags'), contact_channel:'telegram', contact_handle:value('handle'),
-      })
-      else if (state.kind === 'connect') await requestBuddyConnect(state.buddy.id,value('intro'))
+      if (state.kind === 'connect') await requestBuddyConnect(state.buddy.id,value('intro'))
       await client.invalidateQueries({queryKey:['home','buddies']})
       close()
     } catch { setPending(false); setError('Could not submit. Check your details and try again.') }
   }
   return <dialog ref={dialog} aria-labelledby="dialogTitle" onClose={close} onClick={e => { if (e.target === dialog.current && !dialog.current.matches(':hover')) close() }}>
-    <div className="between"><h2 id="dialogTitle">{state.kind === 'city' ? state.city + ' is coming soon' : state.kind === 'post' ? 'Post your flat search' : 'Connect with ' + state.buddy.display_name}</h2>
+    <div className="between"><h2 id="dialogTitle">{state.kind === 'city' ? state.city + ' is coming soon' : 'Connect with ' + state.buddy.display_name}</h2>
       <button className="close" aria-label="Close" onClick={close}>×</button></div>
     {state.kind === 'city' ? <WaitlistForm city={state.city}/> : <form onSubmit={submit}>
-      {state.kind === 'connect' ? <><p>Your contact details stay private until your intro is accepted.</p><label>Short intro<textarea name="intro" rows={3} maxLength={500} required/></label></> :
-        <><p>Let other renters looking in the same areas team up with you to split a 2BHK or 3BHK.</p>
-          <label>First name &amp; age<input name="name" required maxLength={80}/></label>
-          <label>Short bio<input name="bio" required maxLength={120}/></label>
-          <label>Preferred areas (up to six, comma separated)<input name="areas" required/></label>
-          <label>Maximum monthly budget per person (₹)<input name="budget" type="number" required min="0" step="1"/></label>
-          <label>Move-in timeline<input name="move" required maxLength={40}/></label>
-          <label>Preferences (up to five, comma separated)<input name="tags"/></label>
-          <label>Private Telegram handle<input name="handle" required maxLength={100}/></label>
-        </>}
+      <p>Your contact details stay private until your intro is accepted.</p>
+      <label>Short intro<textarea name="intro" rows={3} maxLength={500} required/></label>
       {error && <p role="alert">{error}</p>}
-      <button className="primary" disabled={pending}>{pending ? 'Sending…' : state.kind === 'post' ? 'Post search card' : 'Send private intro'}</button>
+      <button className="primary" disabled={pending}>{pending ? 'Sending…' : 'Send private intro'}</button>
     </form>}
   </dialog>
 }

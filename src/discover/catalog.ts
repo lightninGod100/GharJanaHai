@@ -1,3 +1,4 @@
+import { queryOptions } from '@tanstack/react-query'
 import type { Charge, RentBasis } from '../domain/costs'
 import { supabase } from '../supabase'
 
@@ -145,6 +146,13 @@ export async function fetchDetail(ref: CatalogRef, signal: AbortSignal): Promise
   }
   return response as Detail
 }
+
+export const listingDetailOptions = (kind: Kind, id: string | undefined) => queryOptions({
+  queryKey: ['public-listing', kind, id],
+  queryFn: ({ signal }) => fetchDetail({ kind, id: id! }, signal),
+  staleTime: 60_000,
+  retry: false,
+})
 
 export const catalogKey = (ref: CatalogRef) => `${ref.kind}:${ref.id}`
 export const catalogPath = (ref: CatalogRef) => `/${ref.kind === 'place' ? 'place' : 'listing'}/${ref.id}`
