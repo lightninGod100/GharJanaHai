@@ -143,13 +143,13 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
 .sh h2{font-size:23px;font-weight:800;letter-spacing:-.04em}
 .sh .aside{margin-left:auto;font-size:12.5px;color:var(--muted);text-align:right}
 
-/* 50/50 split: Home (left) + Honest Receipt (right) */
-.split50{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}
+/* Stacked full-width: Home (01) above Honest Receipt (02) */
+.split50{display:grid;grid-template-columns:1fr;gap:32px;align-items:start}
 .split50 .col{min-width:0}
 .split50 .sh{margin-bottom:14px;flex-wrap:wrap;gap:6px 10px}
 .split50 .sh h2{font-size:21px}
 .split50 .sh .aside{font-size:12px}
-.receipt{position:relative;background:var(--paper);border:1px solid var(--line);border-top:0;border-radius:0 0 16px 16px;padding:24px 20px 18px;box-shadow:var(--sh-card);margin-top:8px}
+.receipt{position:relative;background:var(--paper);border:1px solid var(--line);border-radius:16px;padding:24px 20px 18px;box-shadow:var(--sh-card)}
 .receipt::before{content:'';position:absolute;left:-1px;right:-1px;top:-8px;height:9px;background:var(--paper)}
 .rhd{display:flex;justify-content:space-between;align-items:baseline;gap:10px;padding-bottom:12px;border-bottom:1.5px solid var(--ink)}
 .rhd span:last-child{font-size:11px;color:var(--faint);font-weight:650}
@@ -175,7 +175,7 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
 .rsign{margin-top:14px;padding-top:10px;border-top:1px dashed var(--seam);display:flex;justify-content:space-between;gap:8px;font-size:11px;color:var(--faint);font-weight:600}
 
 /* specs */
-.specs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--paper)}
+.specs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--paper)}
 .specs>div{padding:11px 13px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
 .specs>div:last-child:nth-child(odd){grid-column:1/-1}
 .specs dt{font-size:10px;font-weight:800;letter-spacing:.11em;text-transform:uppercase;color:var(--faint)}
@@ -384,7 +384,7 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
 .fp-main .mosaic{height:430px}
 .fp-main .fresh3{margin-top:24px}
 .fp-main .eng-strip+.fresh3{margin-top:0}
-.fp-main .split50{grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px}
+.fp-main .split50{grid-template-columns:1fr;gap:32px}
 .fp .mapbox{height:380px}
 .fp .tbtn{border:1px solid var(--line);background:var(--paper)}
 
