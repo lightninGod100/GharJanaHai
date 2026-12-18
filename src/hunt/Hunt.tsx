@@ -30,12 +30,15 @@ function HouseIcon({heart=false}:{heart?:boolean}) {
 export function HuntAccess({ children }: { children: (owner: string) => ReactNode }) {
   const { user, ready } = useAuth()
   const {pathname} = useLocation()
+  const isAccount = pathname === '/account'
   const intent = () => setIntent({kind:'hunt', path:pathname})
   return <PrivateHunt key={user?.id ?? 'guest'} owner={user?.id} onSignIn={intent}>
     {!ready ? <p role="status">Checking your session…</p> : user ? children(user.id) :
       <section className="state-card"><div className="state-ico"><HouseIcon heart/></div>
-        <p className="eyebrow">Private tracker</p><h1>Sign in to view My Hunt</h1>
-        <p>Keep saved Pune listings, imported leads from any city, visit dates, and honest side-by-side cost comparisons in one place.</p>
+        <p className="eyebrow">{isAccount ? 'Your account' : 'Private tracker'}</p>
+        <h1>{isAccount ? 'Sign in to view your account' : 'Sign in to view My Hunt'}</h1>
+        <p>{isAccount ? 'Manage your profile, preferences, and activity.' :
+          'Keep saved Pune listings, imported leads from any city, visit dates, and honest side-by-side cost comparisons in one place.'}</p>
         <div className="state-acts"><Link className="btn dark" to="/choose" onClick={intent}>Sign in</Link>
           <Link className="btn line" to="/explore">Explore Pune</Link></div></section>}
   </PrivateHunt>
@@ -44,7 +47,7 @@ export function HuntAccess({ children }: { children: (owner: string) => ReactNod
 function PrivateHunt({ children,owner,onSignIn }: { children: ReactNode;owner?:string;onSignIn:()=>void }) {
   const {pathname} = useLocation()
   const isImport = owner && /^\/(?:import|curator\/intake)(?:\/|$)/.test(pathname)
-  const fullWidth = pathname === '/post-search' || pathname === '/post' || isImport
+  const fullWidth = (owner && pathname === '/account') || pathname === '/post-search' || pathname === '/post' || isImport
   return <div className="hunt-page-root"><Navbar surface="app" onSignIn={onSignIn} />
     <main className={fullWidth ? undefined : pathname.startsWith('/hunt') ? 'wrap' : 'wrap shared-content'}>
       {children}</main></div>

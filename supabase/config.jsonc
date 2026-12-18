@@ -466,6 +466,9 @@
   },
 
   "functions": {
+    "delete-account": {
+      "verify_jwt": true
+    },
     "ingest-poll": {
       // The Vault cron uses the handler's x-ingest-secret authentication.
       "verify_jwt": false

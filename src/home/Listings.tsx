@@ -94,7 +94,6 @@ export function Featured() {
       {cards.map((card,i) => <ListingCard key={card.id} card={card} visible={i >= current && i < current + layout.per} edge={i === current ? 'left' : i === current + layout.per - 1 ? 'right' : undefined}/>)}
       {cards.length > 0 && <Link className="card pune-more" to="/explore?city=pune" inert={cards.length >= current + layout.per}>
         <h3>See all Pune homes</h3>
-        <p>Compare every flat, room &amp; PG on the map</p>
         <span>Explore Pune &rarr;</span>
       </Link>}
       {!cards.length && <p className="empty">{query.isPending ? 'Loading homes…' : query.isError ? 'Homes could not be loaded.' : 'No priced homes available.'}</p>}

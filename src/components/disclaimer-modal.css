@@ -22,7 +22,7 @@
   align-items: center;
   gap: 8px;
   min-height: 24px;
-  margin: 0 44px 12px 0;
+  margin: 0 0 12px 0;
   color: #804813;
   font-size: 12px;
   font-weight: 700;
@@ -84,26 +84,12 @@
   outline-offset: 3px;
 }
 
-.ghj-disclaimer .ghj-disclaimer-close {
-  position: absolute;
-  inset: 10px 10px auto auto;
-  width: 44px;
-  padding: 0;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: #605b52;
-  font-size: 25px;
-}
-
-.ghj-disclaimer .ghj-disclaimer-close:hover {
-  background: #f6f1e6;
-}
-
 .ghj-disclaimer .ghj-disclaimer-continue {
-  padding: 10px 18px;
+  display: block;
+  margin: 0 auto;
+  padding: 10px 26px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 999px;
   background: #1b1814;
   color: #fff;
   font-weight: 700;

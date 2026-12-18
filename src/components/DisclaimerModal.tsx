@@ -41,9 +41,8 @@ export function DisclaimerModal() {
   if (!shouldShow) return null
 
   return (
-    <dialog ref={dialogRef} className="ghj-disclaimer" aria-labelledby="ghj-disclaimer-title" onCancel={acknowledge}>
+    <dialog ref={dialogRef} className="ghj-disclaimer" aria-labelledby="ghj-disclaimer-title" onCancel={(e) => e.preventDefault()}>
       <form method="dialog" onSubmit={acknowledge}>
-        <button type="submit" className="ghj-disclaimer-close" aria-label="Close disclaimer">×</button>
         <p className="ghj-disclaimer-eyebrow">Before you browse</p>
         <h2 id="ghj-disclaimer-title">GharJanaHai is an aggregator, not a broker</h2>
         <ul>

@@ -296,7 +296,12 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
   const { user } = useAuth()
   const { pathname } = useLocation()
   const isAuthenticated = !!user
-  const userLabel = user?.email ? user.email.split('@')[0] : 'Account'
+  const metaName = typeof user?.user_metadata?.full_name === 'string' && user.user_metadata.full_name.trim()
+    ? user.user_metadata.full_name.trim()
+    : typeof user?.user_metadata?.name === 'string' && user.user_metadata.name.trim()
+      ? user.user_metadata.name.trim()
+      : ''
+  const userLabel = metaName || (user?.email ? user.email.split('@')[0] : 'Account')
   const hunt = useQuery({
     queryKey: ['hunt', user?.id, 'list'],
     queryFn: ({ signal }) => loadHunt(signal),
@@ -399,6 +404,10 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
         )}
         {helpRows(close)}
         <hr className="o1-rule" />
+        <Link to="/account" className="o1-row" data-nav-item="" aria-current={current(pathname === '/account')} onClick={close}>
+          <Icon name="people" className="o1-row-icon" />
+          <span className="o1-row-copy"><b>Account &amp; settings</b></span>
+        </Link>
         <button type="button" className="o1-row o1-signout" data-nav-item="" disabled={signingOut} onClick={() => { void onSignOut() }}>
           <Icon name="logout" className="o1-row-icon" />
           <span className="o1-row-copy"><b>{signingOut ? 'Signing out…' : 'Sign out'}</b></span>

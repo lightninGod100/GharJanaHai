@@ -108,7 +108,7 @@ function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:bool
   }}><I name="share"/><span className="lbl">Share</span></button>
   const save=<SaveListing source={{id:l.id,kind:l.kind}} variant="tbtn"/>
   const source=href&&<a className="fullbtn" href={href} {...external}>{sourceLabel} ↗</a>
-  const full=<Link className={href?'tbtn':'fullbtn'} to={path} aria-label="Open full page">{href&&<I name="ext"/>}<span className={href?'lbl':''}>Open full page ↗</span></Link>
+  const full=<a className="tbtn" href={path} {...external} aria-label="Open full page"><I name="ext"/><span className="lbl">Open full page</span></a>
   const r=receiptFor(l)
   const totals=<TotalCard receipt={r}/>
   const report=l.kind==='vacancy'&&<PublicActions id={l.id} thirdParty={false} view="report"/>
@@ -117,7 +117,7 @@ function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:bool
     {href?<a className="btn gold" href={href} {...external}><I name={place?'pin':'ext'}/>{sourceLabel} ↗</a>:l.contact_kind==='tenant_request'?<Contact id={l.id}/>:l.contact_kind==='poster_permission'&&!l.is_demo?<PublicActions id={l.id} thirdParty view="contact"/>:<p>Contact unavailable</p>}
     <p className="guard"><I name="lock"/><span>GharJanaHai never collects tokens or deposits. Pay only after you've seen the home.</span></p></div>
   const sections=<><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><Suspense fallback={<p>Loading location…</p>}><DetailLocation listing={l}/></Suspense></>
-  return <>{modal&&<header className="bar"><Brand/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}{source}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
+  return <>{modal&&<header className="bar"><Brand/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
     <div id="scroller">{modal?<div className="wrap"><Head l={l} confirmed={confirmed}/><div className="hero"><Gallery key={l.id} l={l} modal/>{totals}</div>{sections}
     <section className="sec"><div className="sh"><span className="num">04</span><h2>Get in touch</h2></div>{contact}{report}</section>
     <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for Pune</p></div>:

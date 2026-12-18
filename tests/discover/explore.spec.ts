@@ -25,12 +25,27 @@ for (const width of [1440, 390]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
     expect(await page.evaluate(async () => { await document.fonts.ready; return document.fonts.check('15px House') })).toBe(true)
     if (width === 1440) {
+      const sort = page.getByLabel('Sort listings')
+      for (const [column, label] of ['Highest monthly', 'Highest move-in'].entries()) {
+        await sort.selectOption({ label })
+        await expect(sort).toHaveValue(column === 0 ? 'monthly_desc' : 'signing_desc')
+        await expect.poll(async () => {
+          const amounts = (await cards.locator(`.ledger > div:nth-child(${column + 1}) b`).allTextContents())
+            .map(value => /\d/.test(value) ? Number(value.replace(/[^0-9]/g, '')) : -Infinity)
+          return amounts.length > 1 && Number.isFinite(amounts[0]) &&
+            amounts.every((amount, index) => amount >= (amounts[index + 1] ?? -Infinity))
+        }).toBe(true)
+      }
+      await sort.selectOption('recommended')
       expect((await page.locator('#mapcol').boundingBox())!.x).toBeLessThan((await cards.first().boundingBox())!.x)
       const columns = () => page.locator('#list').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)
       expect(await columns()).toBe(2)
-      await page.getByRole('button', {name:'Hide map'}).click()
+      const hide = page.locator('#mapcol').getByRole('button', {name:'Hide map'})
+      await expect(page.locator('.rbar-ctl').getByRole('button', {name:'Show map'})).toHaveCount(0)
+      await hide.click()
       expect(await columns()).toBe(4)
-      await page.getByRole('button', {name:'Show map'}).click()
+      await page.locator('.rbar-ctl').getByRole('button', {name:'Show map'}).click()
+      await expect(hide).toBeVisible()
     } else await page.getByRole('button', {name:'Show map'}).click()
     await expect(page.locator('#map canvas')).toBeVisible()
     await expect(page.locator('#map .pin').first()).toBeAttached()
@@ -210,5 +225,55 @@ for (const width of [1440, 390]) {
     await picker.getByRole('button', { name: 'Clear location' }).click()
     await expect(page).toHaveURL(/\/explore$/)
     await expect(location).toHaveText('Location')
+  })
+}
+
+for (const width of [1440, 390]) {
+  test('expands and collapses the Explore map at ' + width, async ({ page }) => {
+    devEnv()
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    await page.goto('/explore')
+    if (width === 390) await page.getByRole('button', { name: 'Show map' }).click()
+
+    const map = page.locator('#mapcol')
+    const expand = map.getByRole('button', { name: 'Expand map fullscreen' })
+    const exit = map.getByRole('button', { name: 'Exit fullscreen map' })
+    const drop = map.getByRole('button', { name: 'Drop office pin', exact: true })
+    const reset = map.getByRole('button', { name: 'Reset map', exact: true })
+    const canvas = await map.locator('.maplibregl-canvas').elementHandle()
+    const canvasMatchesMapSize = () => canvas.evaluate(node =>
+      node.clientWidth === node.closest('#map')!.clientWidth &&
+      node.clientHeight === node.closest('#map')!.clientHeight
+    )
+    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+
+    await expect(map.locator('.map-tools')).toHaveCount(0)
+    await drop.hover()
+    await expect(drop.locator('.map-tip')).toBeVisible()
+    expect(await overflow()).toBe(0)
+    await drop.click()
+    await expect(drop).toHaveAttribute('aria-pressed', 'true')
+    await reset.click()
+    await expect(drop).toHaveAttribute('aria-pressed', 'false')
+    await expand.click()
+    await expect(map).toHaveClass(/\bexpanded\b/)
+    await expect(exit).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(canvasMatchesMapSize).toBe(true)
+    await expect(page.locator('body')).not.toContainText(/whatsapp/i)
+    expect(await overflow()).toBe(0)
+    expect(await canvas.evaluate(node => node === document.querySelector('#mapcol .maplibregl-canvas'))).toBe(true)
+
+    await exit.click()
+    await expect(map).not.toHaveClass(/\bexpanded\b/)
+    await expand.click()
+    await map.getByRole('button', { name: 'Close fullscreen map' }).click()
+    await expect(map).not.toHaveClass(/\bexpanded\b/)
+    await expand.click()
+    await page.keyboard.press('Escape')
+    await expect(map).not.toHaveClass(/\bexpanded\b/)
+    await expect(expand).toHaveAttribute('aria-pressed', 'false')
+    await expect.poll(canvasMatchesMapSize).toBe(true)
+    expect(await canvas.evaluate(node => node === document.querySelector('#mapcol .maplibregl-canvas'))).toBe(true)
+    expect(await overflow()).toBe(0)
   })
 }

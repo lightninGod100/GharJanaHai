@@ -53,7 +53,7 @@ export default memo(function DiscoveryMap(props: Props) {
     let instance: Map
     try {
       instance = new Map({container: container.current, style:'https://tiles.openfreemap.org/styles/liberty',
-        center:[73.84,18.545], zoom:11.4, maxZoom:16, maxPitch:0, cooperativeGestures:true, attributionControl:{compact:true}, renderWorldCopies:false})
+        center:[73.84,18.545], zoom:11.4, maxZoom:16, maxPitch:0, attributionControl:{compact:true}, renderWorldCopies:false})
     } catch { const timer = setTimeout(() => setFailed(true)); return () => clearTimeout(timer) }
     instance.addControl(new NavigationControl({showCompass:false}), 'top-right')
     const timer = setTimeout(() => { if (!instance.isStyleLoaded()) setFailed(true) }, 20000)

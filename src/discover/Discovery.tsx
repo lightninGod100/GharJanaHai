@@ -50,6 +50,7 @@ export function Discovery() {
   const [sort,setSort]=useState('')
   const [hidden,setHidden]=useState(false)
   const [mobileMap,setMobileMap]=useState(false)
+  const [mapExpanded,setMapExpanded]=useState(false)
   const [placing,setPlacing]=useState(false)
   const [area,setArea]=useState<Extent|null>(null)
   const [resetKey,setResetKey]=useState(0)
@@ -126,8 +127,12 @@ export function Discovery() {
       const distance=(c:typeof a)=>{const m=commute.data?.[catalogKey(c)];return m?.baseline?.car_seconds??(m?.straight_line_m!=null?1e8+m.straight_line_m:Infinity)}
       return distance(a)-distance(b)
     }
-    const field=activeSort==='monthly'?'monthly':'signing'
-    return (ledger(a)[field]??Infinity)-(ledger(b)[field]??Infinity)
+    const field=activeSort.startsWith('monthly')?'monthly':'signing'
+    const first=ledger(a)[field]
+    const second=ledger(b)[field]
+    return activeSort.endsWith('_desc')
+      ? (second??-Infinity)-(first??-Infinity)||0
+      : (first??Infinity)-(second??Infinity)||0
   }),[activeSort,matching,commute.data])
   const shown=useMemo(()=>ranked.slice(0,limit),[ranked,limit])
   const update=useCallback((values:Record<string,string|null>)=>{
@@ -157,21 +162,30 @@ export function Discovery() {
     setSort('')
   },[setOffice,update])
   useEffect(()=>{
-    const escape=(e:KeyboardEvent)=>{if(!e.defaultPrevented && e.key==='Escape'){setPlacing(false);setMobileMap(false)}}
+    const escape=(e:KeyboardEvent)=>{
+      if(e.defaultPrevented||e.key!=='Escape')return
+      if(mapExpanded){setMapExpanded(false);return}
+      setPlacing(false);setMobileMap(false)
+    }
     window.addEventListener('keydown',escape);return ()=>window.removeEventListener('keydown',escape)
-  },[])
+  },[mapExpanded])
   const [mobile,setMobile]=useState(()=>matchMedia('(max-width:760px)').matches)
   useEffect(()=>{const mq=matchMedia('(max-width:760px)');const change=()=>setMobile(mq.matches);mq.addEventListener('change',change);return()=>mq.removeEventListener('change',change)},[])
   const places=pins.filter(p=>p.kind==='place').length
   return <><div inert={!!open} className={'explore-page'+(mobile&&mobileMap?' mmap':'')+(hidden?' nomap':'')}>
-    <ExploreControls {...{category,filters,params,update,clear,hubs,office}} count={pins.length} onHub={setHub} onLocation={setLocation} onPlace={()=>{showMap();setPlacing(true)}}/>
+    {mapExpanded&&<div className="map-pop-scrim" aria-hidden="true" onClick={()=>setMapExpanded(false)}/>}
+    <ExploreControls inert={mapExpanded} {...{category,filters,params,update,clear,hubs,office}} count={pins.length} onHub={setHub} onLocation={setLocation} onPlace={()=>{showMap();setPlacing(true)}}/>
     <main className={'ws'+(hidden&&!mobile?' nomap':'')}>
-    <aside id="mapcol" className={'mapcol'+(placing?' dropping':'')} aria-label="Pune map">
-      {(mobile?mobileMap:!hidden)&&<Suspense fallback={<div className="map-status">Loading map…</div>}><DiscoveryMap cards={pins} hubs={hubs} office={point} officeName={office}
+    <aside id="mapcol" className={'mapcol'+(placing?' dropping':'')+(mapExpanded?' expanded':'')}
+      role={mapExpanded?'dialog':undefined} aria-modal={mapExpanded||undefined} aria-label="Pune map">
+      {(mapExpanded||(mobile?mobileMap:!hidden))&&<Suspense fallback={<div className="map-status">Loading map…</div>}><DiscoveryMap cards={pins} hubs={hubs} office={point} officeName={office}
         selected={active??undefined} hover={hover??cardHover} placing={placing} onHover={setHover} onSelect={setSelected}
         onHub={setHub} onPlace={place} onArea={setArea} resetKey={resetKey} focusKey={focusKey}/></Suspense>}
-      <div className="map-tools"><button className={'mtool'+(placing?' armed':'')} aria-pressed={placing} onClick={drop}><Icon name="pin"/>Drop office pin</button>
-        <button className="mtool" onClick={()=>{setArea(null);setSelected(null);setPlacing(false);setResetKey(n=>n+1)}}><Icon name="reset"/>Reset map</button></div>
+      {mapExpanded?<button type="button" className="map-ico-btn map-close-btn" aria-label="Close fullscreen map" onClick={()=>setMapExpanded(false)}>&#215;
+        <span className="map-tip" aria-hidden="true">Close fullscreen map</span>
+      </button>:!mobile&&!hidden&&<button type="button" id="mapToggle" className="map-ico-btn map-hide-btn" aria-label="Hide map" onClick={()=>{setHidden(true);setPlacing(false)}}>
+        <Icon name="map"/><span className="map-tip" aria-hidden="true">Hide map</span>
+      </button>}
       <div className="drop-hint" hidden={!placing}>Click the map to set your office · Esc to cancel</div>
       <div className="legend" hidden={!!active}>{[['','Exact society'],['ap','Approx. area'],['pg','Directory PG'],['hub','IT hub']].map(([c,t])=><span key={t}><i className={'lg '+c}/>{t}</span>)}</div>
       {selectedCard?<MiniCard onOpen={openDetail} card={selectedCard} close={()=>setSelected(null)}/>:active&&
@@ -181,13 +195,32 @@ export function Discovery() {
           <span role="status">{pinDetail.isError?'Could not load preview.':pinDetail.isPending?'Loading preview…':'Listing unavailable.'}</span>
           {pinDetail.isError&&<button className="act" onClick={()=>void pinDetail.refetch()}>Try again</button>}
         </div></div>}
-    </aside><section className="feed" id="feed" aria-label="Listings">
+      <div className="map-actions">
+        <button type="button" className={'map-ico-btn'+(placing?' armed':'')} aria-label="Drop office pin" aria-pressed={placing} onClick={drop}>
+          <Icon name="pin"/><span className="map-tip" aria-hidden="true">Drop office pin</span>
+        </button>
+        <button type="button" className="map-ico-btn" aria-label="Reset map" onClick={()=>{setLocation(null);setArea(null);setSelected(null);setPlacing(false);setResetKey(n=>n+1)}}>
+          <Icon name="reset"/><span className="map-tip" aria-hidden="true">Reset map</span>
+        </button>
+        <button type="button" className="map-ico-btn" aria-label={mapExpanded?'Exit fullscreen map':'Expand map fullscreen'}
+          aria-pressed={mapExpanded} onClick={()=>setMapExpanded(value=>!value)}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"
+            strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d={mapExpanded?'M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5':'M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5'}/>
+          </svg>
+          <span className="map-tip" aria-hidden="true">{mapExpanded?'Exit fullscreen map':'Fullscreen map'}</span>
+        </button>
+      </div>
+    </aside><section className="feed" id="feed" aria-label="Listings" inert={mapExpanded}>
       <div className="rbar"><div><p className="eyebrow">Pune · all-in cost ledger</p><h1>{result.isPending?'Homes in Pune':pins.length+' homes in Pune'}</h1>
       <p className="sum"><b>{pins.length-places}</b> vacancies · <b>{places}</b> directory PGs</p></div>
       <div className="rbar-ctl"><label className="sort">Sort<select aria-label="Sort listings" value={activeSort} onChange={e=>setSort(e.target.value)}>
         <option value="recommended">Recommended</option>
-        <option value="fresh">Freshest first</option><option value="monthly">Lowest monthly</option><option value="signing">Lowest move-in</option>{office&&<option value="near">Nearest office</option>}</select></label>
-        <button id="mapToggle" className="ctl" onClick={()=>setHidden(v=>!v)}><Icon name="map"/>{hidden?'Show map':'Hide map'}</button></div></div>
+        <option value="fresh">Freshest first</option>
+        <option value="monthly">Lowest monthly</option><option value="monthly_desc">Highest monthly</option>
+        <option value="signing">Lowest move-in</option><option value="signing_desc">Highest move-in</option>
+        {office&&<option value="near">Nearest office</option>}</select></label>
+        {hidden&&<button type="button" id="mapToggle" className="ctl" onClick={showMap}><Icon name="map"/>Show map</button>}</div></div>
       <p className="lede"><b>Compare monthly and move-in costs.</b> Each home shows the charges quoted so far and whether its pin marks the exact society or just the area.</p>
       {office&&<p className="note">Commute to {office} · Locality drive estimates where available, otherwise straight-line distance.</p>}
       {area&&<button className="btn text" onClick={()=>setArea(null)}>Show all of Pune</button>}
@@ -197,6 +230,6 @@ export function Discovery() {
         !matching.length&&!result.isFetching&&<div className="empty"><h3>No matching homes</h3><button className="btn line" onClick={clear}>Clear filters</button></div>}
       {(ranked.length>limit||result.hasNextPage)&&<button className="btn line load-more" disabled={result.isFetchingNextPage} onClick={()=>{setLimit(limit+24);if(result.hasNextPage&&loaded.length<limit+24)void next()}}>{result.isFetchingNextPage?'Loading…':'Load more'}</button>}
       {office&&<p className="fine">Commute baselines powered by <a href="https://www.geoapify.com/">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p>}
-    </section></main><div className="dock"><button className="pill-dark" onClick={()=>{setMobileMap(v=>!v);setPlacing(false)}}><Icon name="map"/>{mobileMap?'List':'Show map'}</button></div>
+    </section></main><div className="dock" inert={mapExpanded}><button className="pill-dark" onClick={()=>{setMobileMap(v=>!v);setPlacing(false)}}><Icon name="map"/>{mobileMap?'List':'Show map'}</button></div>
   </div>{openId && <ListingDetail key={openKind+':'+openId} kind={openKind} modalId={openId} initialCard={openCard} onClose={closeDetail}/>}</>
 }

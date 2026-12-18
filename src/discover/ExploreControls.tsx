@@ -50,8 +50,8 @@ export function readFilters(params:URLSearchParams): Filters {
 }
 type Change = (values:Record<string,string | null>)=>void
 type Props={category:Category|null;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
-  onHub:(hub:Hub)=>void;onLocation:(query:string|null)=>void;onPlace:()=>void;count:number}
-export function ExploreControls({category,filters,params,update,clear,hubs,office,onHub,onLocation,onPlace,count}:Props) {
+  onHub:(hub:Hub)=>void;onLocation:(query:string|null)=>void;onPlace:()=>void;count:number;inert?:boolean}
+export function ExploreControls({category,filters,params,update,clear,hubs,office,onHub,onLocation,onPlace,count,inert}:Props) {
   const cities=useQuery({queryKey:['city-summary'],queryFn:({signal})=>fetchCitySummary(signal)})
   const [locationInput,setLocationInput]=useState('')
   const [pop,setPop]=useState('')
@@ -113,17 +113,17 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
     const label = chipLabel(key, value)
     return label === undefined ? [] : [{ key, label }]
   })
-  return <><div className="top" ref={top}><Navbar surface="app" />
+  return <><div className="top" ref={top} inert={inert}><Navbar surface="app" />
     <div className="cmd"><div className="cmd-row">{city}<div className="seg" role="group" aria-label="Category">
     {([['','All'],['room','Rooms'],['flat','Full Flats'],['pg','PGs']] as const).map(([v,t])=><button key={t} aria-pressed={(category??'')===v} onClick={()=>update({category:v||null,...(v==='pg'?{bhk:null}:v?{pg_sharing:null}:{})})}>{t}</button>)}</div>
     <button className={'ctl'+(budget?' on':'')} id="budgetBtn" aria-expanded={pop==='budget'} onClick={e=>open(e,'budget')}><Icon name="budget"/>Budget<Icon name="chevron"/></button>
     <button className={'ctl'+(hasLocation?' on':'')} id="officeBtn" aria-expanded={pop==='office'} onClick={e=>open(e,'office')}><Icon name="pin"/><span className="location-label">{locationLabel||'Location'}</span><Icon name="chevron"/></button>
-    <button className="ctl" id="allBtn" aria-expanded={pop==='filters'} onClick={e=>open(e,'filters')}><Icon name="filters"/>All filters<b id="allBadge" className="badge" hidden={!strict}>{strict}</b></button>
     <button className={'ctl'+(social?' on':'')} aria-pressed={social} onClick={()=>update({source_type:social?null:'social'})}>Social &amp; direct</button>
+    <button className="ctl" id="allBtn" aria-expanded={pop==='filters'} onClick={e=>open(e,'filters')}><Icon name="filters"/>All filters<b id="allBadge" className="badge" hidden={!strict}>{strict}</b></button>
     <label className="switch push"><input type="checkbox" checked={!!filters.show_brokers} onChange={e=>update({show_brokers:e.target.checked?'true':null})}/><span className="track"/>Show brokers</label></div>
     <div className="chips" hidden={!chips.length&&!hasLocation}>{chips.map(({key,label})=><span className="chip" key={key}>{label}<button aria-label={'Remove '+(['source_type','has_contact'].includes(key)?label:key)} onClick={()=>update({[key]:null})}>×</button></span>)}
     {hasLocation&&<span className="chip"><span className="location-label">{locationLabel||'Map pin'}</span><button aria-label="Clear location" onClick={()=>onLocation(null)}>&#215;</button></span>}<button className="clear" onClick={clear}>Clear all</button></div></div></div>
-    {pop==='filters'?<><div className="scrim open" onClick={close}/><div ref={panel} className="drawer open" role="dialog" aria-modal="true" aria-label="All filters">
+    {pop==='filters'?<><div className="scrim open" onClick={close}/><div ref={panel} className="drawer open" inert={inert} role="dialog" aria-modal="true" aria-label="All filters">
       <div className="dr-head"><h2>All filters</h2><button className="xbtn" onClick={close} aria-label="Close filters">×</button></div><div className="dr-body">
       <section className="fgroup source-contact" aria-labelledby="source-contact-heading">
         <h3 id="source-contact-heading">Source &amp; contact</h3>
@@ -146,13 +146,13 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
       <div className="fgroup"><h3>House rules & comforts</h3>{Object.entries(toggles).map(([k,t])=><label className="tgl" key={k}>{t}<input type="checkbox" checked={params.get(k)==='true'} onChange={e=>update({[k]:e.target.checked?'true':null})}/><span className="track"/></label>)}</div>
       <div className="honest"><Icon name="info"/>Strict filters only show listings with confirmed details.</div></div>
       <div className="dr-foot"><button className="btn text" onClick={clear}>Clear all</button><span className="grow"/><button className="btn dark" onClick={close}>Show {count} homes</button></div></div></>:
-      pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} className={'pop'+(pop==='office'?' location-pop':'')} role="dialog"
+      pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} inert={inert} className={'pop'+(pop==='office'?' location-pop':'')} role="dialog"
       aria-label={pop==='office'?'Location':pop} style={pop==='office'?{...pos,'--location-top':pos.top+'px'} as CSSProperties:pos}>
       {pop==='city'&&<><h4>Cities</h4><p className="hint">GharJanaHai is live in Pune.</p>{cities.data?.map(c=><a key={c.slug} className="city-row" href="/#popular-cities"><b>{c.name}</b><span className={c.public_enabled?'tag-live':'soon'}>{c.public_enabled?c.live_count+' live':'Coming soon'}</span></a>)}</>}
       {pop==='office'&&<form onSubmit={e=>{e.preventDefault();if(locationTerm)selectLocation(locationTerm)}}>
         <h4>Location</h4><p className="hint">Search any Pune locality, IT hub, or drop a pin on the map.</p>
         <input className="location-search" type="search" aria-label="Search Pune locations"
-          placeholder="Search Viman Nagar, Baner, EON IT Park?" value={locationInput} onChange={e=>setLocationInput(e.target.value)}/>
+          placeholder="Search Viman Nagar, Baner, EON IT Park…" value={locationInput} onChange={e=>setLocationInput(e.target.value)}/>
         <div className="location-options">
           {locationTerm&&<button className="hub-row" type="submit">Search '{locationTerm}'</button>}
           {matchingLocalities.length>0&&<div className="hub-group"><span>Popular Pune localities</span>

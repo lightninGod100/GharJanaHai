@@ -18,7 +18,7 @@ function DetailMap({listing,hub}:{listing:Detail;hub?:Hub}){
     let instance:Map
     try {
       instance=new Map({container:slot.current!,style:'https://tiles.openfreemap.org/styles/liberty',
-        center:listing.point,zoom:13,cooperativeGestures:true,attributionControl:{compact:true}})
+        center:listing.point,zoom:13,attributionControl:{compact:true}})
     } catch {setFailed(true);return}
     instance.addControl(new NavigationControl({showCompass:false}),'top-right')
     const timer=setTimeout(()=>setFailed(true),20000)
