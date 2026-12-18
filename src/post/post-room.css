@@ -1,0 +1,349 @@
+/* Guided Architectural Chapter Desk */
+.post-room-desk {
+  background: #fffcf7;
+  color: #1b1814;
+  font-family: 'House', system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  padding-bottom: 96px;
+}
+
+.post-room-desk * { box-sizing: border-box; }
+.post-room-desk .c2-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+.post-room-desk .c2-wrap {
+  width: min(92%, 1180px);
+  margin: 0 auto;
+  padding-top: 34px;
+}
+
+.post-room-desk .c2-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 24px;
+  flex-wrap: wrap;
+  padding-bottom: 22px;
+  border-bottom: 1px solid #e5dcc9;
+}
+
+.post-room-desk .c2-eyebrow {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  color: #995116;
+}
+
+.post-room-desk .c2-head h1 {
+  margin: 0;
+  font-size: clamp(30px, 3.8vw, 42px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.06;
+}
+
+.post-room-desk .c2-sub { margin: 8px 0 0; color: #655e52; font-size: 14.5px; }
+
+.post-room-desk .c2-head-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.post-room-desk .c2-tabs {
+  display: inline-flex;
+  gap: 16px;
+}
+
+.post-room-desk .c2-tabs a {
+  padding-bottom: 6px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #655e52;
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.post-room-desk .c2-tabs a.active { color: #1b1814; border-bottom-color: #ffce51; }
+
+.post-room-desk .c2-badge {
+  min-width: 19px; height: 19px; padding: 0 5px; border-radius: 999px;
+  background: #1b1814; color: #ffce51; font-size: 11px; font-weight: 800;
+  display: inline-grid; place-items: center;
+}
+
+.post-room-desk .c2-progress {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: #655e52;
+}
+
+.post-room-desk .c2-bars { display: flex; gap: 4px; }
+.post-room-desk .c2-bars i { width: 24px; height: 4px; border-radius: 2px; background: #e5dcc9; display: block; }
+.post-room-desk .c2-bars i.ok { background: #1b6b4a; }
+
+/* Chapter Jump Ribbon */
+.post-room-desk .c2-ribbon {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 14px 0;
+  border-bottom: 1px solid #e5dcc9;
+}
+
+.post-room-desk .c2-ribbon button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #e5dcc9;
+  background: #ffffff;
+  color: #655e52;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.post-room-desk .c2-ribbon button span { font-size: 11px; font-weight: 800; color: #995116; }
+.post-room-desk .c2-ribbon button.open { background: #1b1814; border-color: #1b1814; color: #fffcf7; }
+.post-room-desk .c2-ribbon button.open span { color: #ffce51; }
+.post-room-desk .c2-ribbon button.done:not(.open) { border-color: #1b6b4a; color: #1b6b4a; }
+
+.post-room-desk .c2-af-pill { margin-left: auto; background: #f6f1e6 !important; color: #995116 !important; }
+.post-room-desk .c2-af-pill.open { background: #ffce51 !important; color: #1b1814 !important; border-color: #1b1814 !important; }
+
+.post-room-desk .c2-af-box {
+  padding: 16px 0;
+  border-bottom: 1px solid #e5dcc9;
+  display: grid;
+  gap: 10px;
+}
+
+.post-room-desk .c2-af-box textarea {
+  width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #d9d0c1;
+  background: #ffffff; font: inherit; font-size: 14px;
+}
+
+.post-room-desk .c2-af-acts { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: #655e52; }
+
+/* Main split */
+.post-room-desk .c2-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(300px, 0.9fr);
+  gap: 48px;
+  align-items: start;
+  margin-top: 22px;
+}
+
+.post-room-desk .c2-chapters {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  min-width: 0;
+}
+
+.post-room-desk .c2-ch {
+  border-bottom: 1px solid #e5dcc9;
+}
+
+.post-room-desk .c2-ch-head {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 18px 4px;
+  background: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.post-room-desk .c2-roman { font-size: 13px; font-weight: 800; color: #995116; }
+.post-room-desk .c2-ch-text strong { display: block; font-size: 17px; font-weight: 800; letter-spacing: -0.02em; }
+.post-room-desk .c2-ch-text small { display: block; margin-top: 2px; font-size: 13px; color: #655e52; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+.post-room-desk .c2-state {
+  font-size: 11.5px; font-weight: 750; padding: 3px 9px; border-radius: 999px;
+  background: #f4ede0; color: #655e52;
+}
+.post-room-desk .c2-state.ok { background: #e4f3ea; color: #1b6b4a; }
+
+.post-room-desk .c2-ch-body {
+  padding: 4px 4px 24px 44px;
+}
+
+.post-room-desk .c2-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.post-room-desk .c2-full { grid-column: 1 / -1; }
+.post-room-desk .c2-fld { display: grid; gap: 6px; }
+.post-room-desk .c2-fld span { font-size: 13px; font-weight: 700; color: #3a342c; }
+.post-room-desk .c2-fld input,
+.post-room-desk .c2-fld select {
+  width: 100%; height: 42px; padding: 0 12px; border-radius: 10px;
+  border: 1px solid #d9d0c1; background: #ffffff; color: #1b1814; font: inherit; font-size: 14px;
+}
+
+.post-room-desk .c2-ledger { display: grid; gap: 14px; }
+.post-room-desk .c2-lrow {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  padding-bottom: 12px; border-bottom: 1px dotted #d9d0c1;
+}
+.post-room-desk .c2-lrow label { display: block; font-size: 14px; font-weight: 700; }
+
+.post-room-desk .c2-underline-in {
+  display: inline-flex; align-items: center; gap: 6px; width: 132px;
+  border-bottom: 2px solid #1b1814; padding-bottom: 3px;
+}
+.post-room-desk .c2-underline-in input {
+  width: 100%; border: 0; background: transparent; font: inherit; font-size: 16px; font-weight: 800; outline: none;
+}
+
+.post-room-desk .c2-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+.post-room-desk .c2-pills button {
+  padding: 4px 10px; border-radius: 999px; border: 1px solid #d9d0c1;
+  background: #ffffff; color: #655e52; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer;
+}
+.post-room-desk .c2-pills button[aria-pressed='true'] { background: #1b1814; border-color: #1b1814; color: #fffcf7; }
+
+.post-room-desk .c2-lval { font-size: 14px; font-weight: 750; color: #655e52; }
+.post-room-desk .c2-green { color: #1b6b4a !important; }
+
+.post-room-desk .c2-stack { display: grid; gap: 14px; }
+.post-room-desk .c2-radio-list { display: grid; border-top: 1px solid #ede5d6; }
+.post-room-desk .c2-radio-list label {
+  display: flex; align-items: flex-start; gap: 10px; padding: 12px 0;
+  border-bottom: 1px solid #ede5d6; cursor: pointer;
+}
+.post-room-desk .c2-radio-list input { margin-top: 3px; accent-color: #1b1814; }
+.post-room-desk .c2-radio-list strong { display: block; font-size: 14px; }
+.post-room-desk .c2-radio-list small { display: block; font-size: 12.5px; color: #655e52; }
+
+.post-room-desk .c2-pin-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 13px; color: #3a342c; }
+.post-room-desk .c2-map { border-radius: 12px; overflow: hidden; border: 1px solid #d9d0c1; }
+.post-room-desk .c2-coords { font-size: 13px; color: #655e52; }
+.post-room-desk .c2-coords summary { cursor: pointer; font-weight: 650; margin-bottom: 8px; }
+
+.post-room-desk .c2-upload {
+  width: 100%; padding: 22px; border-radius: 12px; border: 1.5px dashed #d9d0c1;
+  background: #f6f1e6; font: inherit; cursor: pointer; text-align: center;
+}
+.post-room-desk .c2-upload strong { display: block; font-size: 14px; }
+.post-room-desk .c2-upload small { color: #655e52; font-size: 12.5px; }
+
+.post-room-desk .c2-photo-box { display: flex; gap: 14px; align-items: flex-start; }
+.post-room-desk .c2-photo-box img { width: 104px; height: 78px; object-fit: cover; border-radius: 10px; }
+.post-room-desk .c2-photo-btns { display: flex; gap: 8px; margin-bottom: 8px; }
+.post-room-desk .c2-consent { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
+.post-room-desk .c2-priv { margin: 0; font-size: 13px; color: #1b6b4a; font-weight: 600; }
+
+.post-room-desk .c2-next { margin-top: 18px; }
+.post-room-desk .c2-next button {
+  padding: 8px 14px; border-radius: 999px; border: 1px solid #d9d0c1;
+  background: #f6f1e6; color: #1b1814; font: inherit; font-size: 13px; font-weight: 750; cursor: pointer;
+}
+.post-room-desk .c2-next button:hover { border-color: #1b1814; }
+
+/* Right Proof Stage */
+.post-room-desk .c2-stage {
+  position: sticky;
+  top: 88px;
+  display: grid;
+  gap: 14px;
+}
+
+.post-room-desk .c2-frame {
+  padding: 18px;
+  border-radius: 20px;
+  background: #f6f1e6;
+  border: 1px solid #e5dcc9;
+  display: grid;
+  gap: 14px;
+}
+
+.post-room-desk .c2-matte {
+  padding: 10px;
+  background: #ffffff;
+  border-radius: 14px;
+  border: 1px solid #e5dcc9;
+  aspect-ratio: 16 / 10;
+  overflow: hidden;
+  display: grid;
+}
+
+.post-room-desk .c2-matte img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; }
+
+.post-room-desk .c2-elevation {
+  display: grid; place-content: center; justify-items: center; gap: 6px;
+  background: #fffcf7; border-radius: 8px; color: #8f8474;
+}
+.post-room-desk .c2-elevation svg { width: 148px; }
+.post-room-desk .c2-elevation span { font-size: 12px; font-weight: 650; color: #655e52; }
+
+.post-room-desk .c2-plaque small { font-size: 12px; font-weight: 700; color: #995116; }
+.post-room-desk .c2-plaque h3 { margin: 3px 0 0; font-size: 18px; font-weight: 800; letter-spacing: -0.025em; }
+
+.post-room-desk .c2-receipt {
+  padding-top: 12px;
+  border-top: 1px solid #d9d0c1;
+  display: grid;
+  gap: 8px;
+  font-size: 13.5px;
+}
+
+.post-room-desk .c2-receipt div { display: flex; justify-content: space-between; gap: 10px; }
+.post-room-desk .c2-receipt span { color: #655e52; }
+
+.post-room-desk .c2-publish {
+  width: 100%; height: 48px; border-radius: 999px; border: 0;
+  background: #1b1814; color: #fffcf7; font: inherit; font-size: 15px; font-weight: 800; cursor: pointer;
+}
+.post-room-desk .c2-publish:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.post-room-desk .c2-btn-honey {
+  height: 36px; padding: 0 15px; border-radius: 999px; border: 0;
+  background: #ffce51; color: #1b1814; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer;
+}
+.post-room-desk .c2-btn-line {
+  height: 36px; padding: 0 13px; border-radius: 999px; border: 1px solid #d9d0c1;
+  background: #ffffff; color: #1b1814; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
+}
+.post-room-desk .c2-btn-text { border: 0; background: none; color: #995116; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer; }
+.post-room-desk .c2-notice { margin: 0; font-size: 13px; font-weight: 650; color: #995116; }
+.post-room-desk .c2-manage { width: 100%; height: 42px; }
+
+@media (max-width: 960px) {
+  .post-room-desk .c2-grid { grid-template-columns: 1fr; gap: 28px; }
+  .post-room-desk .c2-stage { position: static; }
+  .post-room-desk .c2-head-right { align-items: flex-start; }
+}
+
+@media (max-width: 680px) {
+  .post-room-desk .c2-wrap { width: calc(100% - 32px); padding-top: 22px; }
+  .post-room-desk .c2-ch-body { padding-left: 4px; }
+  .post-room-desk .c2-fields { grid-template-columns: 1fr; }
+  .post-room-desk .c2-af-pill { margin-left: 0; }
+}
+
+
+.post-room-desk .c2-map .hunt-map { height: 220px; }
+.post-room-desk .c2-plaque h3 { overflow-wrap: anywhere; }
+.post-room-desk .c2-fld :is(input, select) { min-width: 0; }
+.post-room-desk .c2-underline-in:focus-within { outline: 2px solid #1b1814; outline-offset: 2px; }
+.post-room-desk .c2-coords > button { margin-bottom: 8px; }
+.post-room-desk .hunt-map-credit {
+  position: absolute; bottom: 0; right: 0; padding: 2px 6px;
+  background: #fffcf7; color: #655e52; font-size: 10px;
+}

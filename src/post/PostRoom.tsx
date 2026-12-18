@@ -1,11 +1,13 @@
-import { lazy, Suspense, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
-import { loadTenantLocalities, publishRoom, type ContactChannel } from '../connect/data'
+import { Link, NavLink, useNavigate, useSearchParams } from 'react-router-dom'
+import { loadTenantLocalities, myListings, publishRoom, type ContactChannel } from '../connect/data'
 import { extractDraft, loadDraft, saveDraft, type Draft } from '../import/data'
-import { calculateCosts, chargeAmount, type Charge, type ChargeType } from '../domain/costs'
+import { calculateCosts, type Charge, type ChargeType } from '../domain/costs'
 import { formatMoney } from '../discover/catalog'
-import { RoomPhoto, uploadRoomPhoto } from './RoomPhoto'
+import { uploadRoomPhoto } from './RoomPhoto'
+
+import './post-room.css'
 
 const HuntMap=lazy(()=>import('../hunt/HuntMap'))
 const charge=(type:ChargeType, amount:number|null, due:Charge['due']):Charge=>({
@@ -13,6 +15,9 @@ const charge=(type:ChargeType, amount:number|null, due:Charge['due']):Charge=>({
   multiplier_months:null,multiplier_basis:null,first_payment_at_signing:due==='monthly'?true:null,
 })
 const value=(amount:string)=>amount===''?null:Number(amount)
+
+const validInteger=(amount:number|null,min:number,max:number)=>
+  amount!==null && Number.isInteger(amount) && amount>=min && amount<=max
 
 export function PostRoom({owner}:{owner:string}) {
   const [key]=useState(()=>crypto.randomUUID())
@@ -26,7 +31,14 @@ export function PostRoom({owner}:{owner:string}) {
   const [extras,setExtras]=useState<Charge[]>(()=>[
     charge('maintenance',null,'monthly'),charge('deposit',null,'signing'),charge('setup',null,'signing'),
   ])
-  const [file,setFile]=useState<File|null>(null)
+  const [photo,setPhoto]=useState<{file:File;url:string}|null>(null)
+  const file=photo?.file
+  const photoPreviewUrl=photo?.url
+  useEffect(()=>()=>{if(photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl)},[photoPreviewUrl])
+  function choosePhoto(next:File|null) {
+    setPhoto(next?{file:next,url:URL.createObjectURL(next)}:null)
+    setConsent(false)
+  }
   const [consent,setConsent]=useState(false)
   const [published,setPublished]=useState('')
   const [bhk,setBhk]=useState('')
@@ -40,6 +52,8 @@ export function PostRoom({owner}:{owner:string}) {
   const [pick,setPick]=useState(false)
   const [notice,setNotice]=useState('')
   const localities=useQuery({queryKey:['hunt',owner,'post-localities'],queryFn:({signal})=>loadTenantLocalities(signal),retry:false})
+  const listings=useQuery({queryKey:['hunt',owner,'owned-listings'],queryFn:({signal})=>myListings(signal),retry:false})
+  const pendingRequests=listings.data?.reduce((n,room)=>n+room.requests.filter(r=>r.state==='pending').length,0) ?? 0
   const area=localities.data?.find(item=>item.id===locality)
   const navigate=useNavigate()
   const cache=useQueryClient()
@@ -56,7 +70,7 @@ export function PostRoom({owner}:{owner:string}) {
   }
   async function autofill() {
     if(working || !text.trim()) return
-    setWorking(true);setNotice('')
+    setWorking(true);setNotice('');setStepNotice('')
     try {
       const draft=await saveDraft(source?{id:source.id,text}:{create_key:sourceKey,input_kind:'paste',text})
       setSource(draft)
@@ -88,21 +102,13 @@ export function PostRoom({owner}:{owner:string}) {
 
   const charges=[charge('rent',value(rent),'monthly'),...extras,charge('brokerage',0,'signing')]
   const costs=calculateCosts(charges,'room')
-  function chargeDescription(item:Charge) {
-    const amount=chargeAmount(item,value(rent),'room')
-    if(item.state==='included') return item.type+' included'
-    return amount===null?item.type+' not quoted':formatMoney(amount)+' '+item.type
-  }
-  const monthlyDetail=[rent?formatMoney(Number(rent))+'/room':'Rent not quoted',...extras.filter(c=>c.due==='monthly').map(chargeDescription)].join(' + ')
-  const signingDetail=['First month',...extras.filter(c=>c.due==='signing' && c.state!=='zero').map(chargeDescription)].join(' + ')+' · ₹0 brokerage'
   const precisionLabel=precision==='approx_area'?'Approximate area':'Exact society'
-  const channels={telegram:'Telegram',whatsapp:'Messaging app',linkedin:'LinkedIn',instagram:'Instagram'}
-  const chargeLabels={maintenance:'Maintenance',deposit:'Deposit',setup:'One-time setup cost'} as const
+  const channelDisplay={telegram:'Telegram',whatsapp:'Messaging app',linkedin:'LinkedIn',instagram:'Instagram'}[channel]
+  const chargeLabels={maintenance:'Maintenance',deposit:'Security deposit',setup:'One-time setup'} as const
   function editCharge(index:number,change:Partial<Charge>) {
     setExtras(current=>current.map((item,i)=>i===index?{...item,...change,multiplier_months:null,multiplier_basis:null}:item))
   }
-  async function publish(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault()
+  async function publish() {
     if(working || published || (file && !consent)) return
     setNotice('')
     if(!pin) {setNotice('Choose or enter a valid Pune pin.');return}
@@ -132,67 +138,412 @@ export function PostRoom({owner}:{owner:string}) {
     } finally {setWorking(false)}
   }
 
-  return <>
-    <section className="autofill"><div className="af-head"><h2>Already wrote a post elsewhere? Autofill from listing text</h2></div>
-      <div className="af-row"><textarea aria-label="Listing text" value={text} maxLength={12000}
-        placeholder="Paste your existing social media listing text here and click Autofill…" onChange={e=>setText(e.target.value)}/>
-        <button className="btn gold" aria-label="Autofill from text" disabled={working||!!published||!text.trim()} onClick={()=>void autofill()}>Autofill</button></div></section>
-    <form className="post-grid" onSubmit={publish}>
-      <fieldset className="card" aria-label="Room listing" disabled={working||!!published}>
-        <div className="sec-h"><h2>Room &amp; flat details</h2>
-          {spareRoom && <span className="zero-tag">Looking for a flatmate · Occupied flat</span>}</div>
-        <div className="fgrid"><label className="fld full">Listing title<input aria-label="Title" required maxLength={180} value={title}
-          onChange={e=>setTitle(e.target.value)} placeholder={spareRoom?'e.g. Looking for a flatmate — spare room in 2BHK':'e.g. Private room with balcony in 2BHK'}/></label>
-          <label className="fld">Pune locality<select aria-label="Locality" required value={locality} onChange={e=>chooseLocality(e.target.value)}><option value="">Choose a Pune locality</option>{localities.data?.map(item=><option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-          <label className="fld">Bedrooms in flat (optional)<input type="number" min="1" max="10" value={bhk} onChange={e=>setBhk(e.target.value)}/></label></div>
-        {localities.isError && <p role="alert">Could not load Pune localities. <button type="button" onClick={()=>void localities.refetch()}>Retry</button></p>}
-        <div className="sec-h"><h2>Honest charges</h2><span className="zero-tag">Direct tenant · ₹0 brokerage</span></div>
-        <div className="charges"><div className="crow"><label htmlFor="room-rent">Monthly rent</label>
-          <select disabled aria-label="Rent basis"><option>per room (₹)</option></select>
-          <input id="room-rent" required type="number" min="1" max="999999999" step="1" value={rent} onChange={e=>setRent(e.target.value)}/></div>
-          {extras.map((item,i)=>{
-            const label=chargeLabels[item.type as keyof typeof chargeLabels]
-            return <div className="crow" key={item.type}><label htmlFor={'cost-'+item.type}>{label}</label>
-              <select aria-label={label+' state'} value={item.state} onChange={e=>editCharge(i,{state:e.target.value as Charge['state'],amount_inr:null})}>
-                <option value="amount">Amount (₹)</option>{(item.type==='maintenance'||item.state==='included') && <option value="included">Included in rent</option>}
-                <option value="zero">₹0</option><option value="unknown">Not quoted yet</option></select>
-              <input id={'cost-'+item.type} type="number" min="0" max="999999999" step="1" required={item.state==='amount' && item.multiplier_months===null}
-                disabled={item.state!=='amount'} placeholder={item.multiplier_months!==null?item.multiplier_months+'× rent':'—'}
-                value={item.amount_inr??''} onChange={e=>editCharge(i,{amount_inr:value(e.target.value)})}/></div>
-          })}
-          <div className="crow"><label htmlFor="brokerage">Brokerage</label><select aria-label="Brokerage basis" disabled><option>Direct tenant</option></select><input id="brokerage" disabled value="₹0"/></div>
-        </div>
-        <div className="sec-h"><h2>Location &amp; pin precision</h2></div>
-        <div className="prec-grid" role="radiogroup" aria-label="Location precision">{(['approx_area','exact_society'] as const).map(kind=><label key={kind} className={'prec-opt'+(precision===kind?' on':'')}>
-          <input type="radio" name="precision" checked={precision===kind} onChange={()=>setPrecision(kind)}/><span>
-            <strong>{kind==='approx_area'?<>Approx. area (~600 m) <span className="rec-pill">Recommended</span></>:'Exact society'}</strong>
-            <small>{kind==='approx_area'?'Shows a dashed neighbourhood circle so your exact gate stays private.':'Best for large gated townships where seekers check exact commute times.'}</small></span></label>)}</div>
-        <div className="pin-panel"><div className="pin-top"><span>Map pin (Pune)</span>
-          <button type="button" className="btn line sm" aria-expanded={pick} onClick={()=>setPick(!pick)}>{pick?'Hide map pin picker':'Open map pin picker'}</button></div>
-          {pick && <Suspense fallback={<p role="status">Loading map…</p>}><HuntMap pins={pin?[{id:'room',point:pin,title:'Room location',precision}]:[]} onPlace={setPin}/></Suspense>}
-          <details className="pin-foot"><summary>Pin coordinates{pin?' · '+pin[1].toFixed(4)+', '+pin[0].toFixed(4):''}</summary>{area?.point && <button className="btn line sm" type="button" onClick={()=>{setPin(area.point!);setPrecision('approx_area')}}>Use {area.name} approximate pin</button>}
-            <div className="fgrid"><label className="fld">Pin longitude<input required type="number" min="73.59" max="74.16" step="any" value={lng} onChange={e=>setLng(e.target.value)}/></label>
-              <label className="fld">Pin latitude<input required type="number" min="18.35" max="18.76" step="any" value={lat} onChange={e=>setLat(e.target.value)}/></label></div></details></div>
-        <div className="sec-h"><h2>Room photo (optional)</h2></div>
-        <RoomPhoto file={file} consent={consent} onFile={setFile} onConsent={setConsent}/>
-        <div className="sec-h"><h2>Private contact handle</h2></div>
-        <div className="fgrid"><label className="fld">Preferred channel<select aria-label="Contact channel" value={channel==='telegram'?'telegram':'messaging'} onChange={e=>setChannel(e.target.value==='telegram'?'telegram':'whatsapp')}>
-          <option value="telegram">Telegram</option><option value="messaging">Messaging app</option></select></label>
-          {channel!=='telegram' && <label className="fld">App or account<select value={channel} onChange={e=>setChannel(e.target.value as ContactChannel)}>
-            <option value="whatsapp">Mobile number</option><option value="linkedin">LinkedIn</option><option value="instagram">Instagram</option></select></label>}
-          <label className="fld">Contact handle<input required maxLength={180} value={handle} onChange={e=>setHandle(e.target.value)} placeholder="@username or number"/></label></div>
-        <div className="priv-note"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
-          Your contact stays hidden until you approve a seeker’s intro request.</div>
-      </fieldset>
-      <aside className="sticky-col"><div className="preview-card">
-        <div className="prev-top"><small>Live seeker preview · Pune</small><h3>{title.trim()||'Untitled Pune room'}</h3>
-          <p>{area?.name||'Pune'} · {precisionLabel}</p></div>
-        <div className="prev-ledger">{([['All-in monthly',costs.monthly],['Move-in cash',costs.signing]] as const).map(([label,total])=><div key={label}>
-          <small>{label}</small><b>{!total.complete && <span className="known">Known</span>}{rent?formatMoney(total.amount):'—'}</b>
-          <em>{label==='All-in monthly'?monthlyDetail:signingDetail}</em></div>)}</div>
-        <div className="prev-list"><div><span>Brokerage</span><b>₹0 (Direct room)</b></div><div><span>Location shown</span><b>{precisionLabel}</b></div>
-          <div><span>Contact visibility</span><b>Hidden until approved</b></div><div><span>Private channel</span><b>{channel==='telegram'?'Telegram':'Messaging app'}{(channel==='linkedin'||channel==='instagram') && ' · '+channels[channel]}{handle.trim() && ' · '+handle.trim()}</b></div></div></div>
-        <button className="btn dark" type="submit" disabled={working||!!published}>{working?'Working…':'Publish room'}</button>
-        {notice && <p role="status">{notice}</p>}{published && <Link className="btn line" to="/requests">Manage published room</Link>}</aside>
-    </form></>
+  const [openChapter, setOpenChapter] = useState(0)
+  const [afOpen, setAfOpen] = useState(false)
+  const [stepNotice, setStepNotice] = useState('')
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const disabled = working || !!published
+
+  const roomReady = Boolean(title.trim() && locality && (!bhk || validInteger(Number(bhk), 1, 10)))
+  const costReady = validInteger(Number(rent), 1, 999999999) && extras.every(item =>
+    item.state !== 'amount' || item.multiplier_months !== null || validInteger(item.amount_inr, 0, 999999999),
+  )
+  const pinReady = Boolean(pin && pin[0] >= 73.59 && pin[0] <= 74.16 && pin[1] >= 18.35 && pin[1] <= 18.76)
+  const photoReady = !file || consent
+  const contactReady = Boolean(handle.trim())
+
+  const readyCount = [roomReady, costReady, pinReady, contactReady].filter(Boolean).length
+
+  const chapters = [
+    {
+      num: 'I',
+      title: 'Room & flat',
+      summary: title.trim()
+        ? `${area?.name ?? 'Pune'}${bhk ? ` · ${bhk} BHK` : ''} · ${title.trim().slice(0, 34)}`
+        : 'Title, Pune locality & bedrooms',
+      done: roomReady,
+      optional: false,
+    },
+    {
+      num: 'II',
+      title: 'Honest charges',
+      summary: rent
+        ? `${formatMoney(Number(rent))} rent · ${formatMoney(costs.monthly.amount)} ${costs.monthly.complete ? 'all-in/mo' : 'known/mo'}`
+        : 'Monthly rent, maintenance, deposit & ₹0 brokerage',
+      done: costReady,
+      optional: false,
+    },
+    {
+      num: 'III',
+      title: 'Location & pin',
+      summary: pin ? `${area?.name ?? 'Pune'} · ${precisionLabel}` : 'Approximate area or exact society pin',
+      done: pinReady,
+      optional: false,
+    },
+    {
+      num: 'IV',
+      title: 'Room photo',
+      summary: file ? `${file.name}${consent ? ' · Ready' : ' · Confirm permission'}` : 'Optional · add a daylight room photo',
+      done: Boolean(file && consent),
+      optional: true,
+    },
+    {
+      num: 'V',
+      title: 'Private contact',
+      summary: handle.trim() ? `${channelDisplay} · Hidden until approved` : 'Telegram or messaging handle',
+      done: contactReady,
+      optional: false,
+    },
+  ]
+
+  function handleSubmit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault()
+    if (disabled) return
+    setStepNotice('')
+    if (!roomReady) {
+      setOpenChapter(0)
+      setStepNotice('Check the title, Pune locality, and optional bedroom count (1–10) in “Room & flat”.')
+      return
+    }
+    if (!costReady) {
+      setOpenChapter(1)
+      setStepNotice('Check the monthly rent and any selected charge amounts in “Honest charges”.')
+      return
+    }
+    if (!pinReady) {
+      setOpenChapter(2)
+      setStepNotice('Confirm a Pune map pin in “Location & pin” to publish.')
+      return
+    }
+    if (!photoReady) {
+      setOpenChapter(3)
+      setStepNotice('Tick the photo permission checkbox in “Room photo” to publish.')
+      return
+    }
+    if (!contactReady) {
+      setOpenChapter(4)
+      setStepNotice('Add your private contact handle in “Private contact” to publish.')
+      return
+    }
+    void publish()
+  }
+
+  return (
+    <div className="post-room-desk">
+      <div className="c2-wrap">
+        <header className="c2-head">
+          <div>
+            <p className="c2-eyebrow">{spareRoom ? 'OCCUPIED FLAT · PUNE' : 'TENANT WORKSPACE · PUNE'}</p>
+            <h1>{spareRoom ? 'Post a spare room' : 'Post a room'}</h1>
+            <p className="c2-sub">One calm chapter at a time. ₹0 brokerage, honest costs upfront, private intro approvals.</p>
+          </div>
+
+          <div className="c2-head-right">
+            <nav className="c2-tabs" aria-label="Tenant workspace">
+              <NavLink to={spareRoom ? '/post?intent=flatmate' : '/post'}>Post a Room</NavLink>
+              <NavLink to="/requests">
+                Intro Requests
+                {pendingRequests > 0 && <span className="c2-badge">{pendingRequests}</span>}
+              </NavLink>
+            </nav>
+            <div className="c2-progress" aria-label={`${readyCount} of 4 required chapters ready`}>
+              <span><strong>{readyCount}/4</strong> ready</span>
+              <div className="c2-bars">
+                {[roomReady, costReady, pinReady, contactReady].map((ok, i) => (
+                  <i key={i} className={ok ? 'ok' : ''} />
+                ))}
+              </div>
+            </div>
+          </div>
+        </header>
+
+        <nav className="c2-ribbon" aria-label="Listing chapters">
+          {chapters.map((ch, idx) => (
+            <button
+              key={ch.num}
+              type="button"
+              className={(openChapter === idx ? 'open' : '') + (ch.done ? ' done' : '')}
+              aria-pressed={openChapter === idx}
+              onClick={() => setOpenChapter(idx)}
+            >
+              <span>{ch.num}</span>
+              <b>{ch.title}</b>
+            </button>
+          ))}
+          <button type="button" className={'c2-af-pill' + (afOpen ? ' open' : '')} aria-expanded={afOpen} onClick={() => setAfOpen((v) => !v)}>
+            ✦ Autofill from text
+          </button>
+        </nav>
+
+        {afOpen && (
+          <div className="c2-af-box">
+            <textarea
+              aria-label="Listing text"
+              rows={3}
+              value={text}
+              maxLength={12000}
+              placeholder="Paste your existing social media post to prefill title, rent, deposit, and Pune locality…"
+              onChange={(e) => setText(e.target.value)}
+            />
+            <div className="c2-af-acts">
+              <span>AI prefills the chapters — review everything before publishing.</span>
+              <button type="button" className="c2-btn-honey" disabled={disabled || !text.trim()} onClick={() => void autofill()}>
+                {working ? 'Extracting…' : 'Autofill'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <form className="c2-grid" onSubmit={handleSubmit} noValidate>
+          <fieldset className="c2-chapters" disabled={disabled} aria-label="Room listing">
+            {chapters.map((ch, idx) => {
+              const isOpen = openChapter === idx
+              return (
+                <section key={ch.num} className={'c2-ch' + (isOpen ? ' is-open' : '')}>
+                  <button type="button" className="c2-ch-head" aria-expanded={isOpen} onClick={() => setOpenChapter(idx)}>
+                    <span className="c2-roman">{ch.num}</span>
+                    <span className="c2-ch-text">
+                      <strong>{ch.title}</strong>
+                      {!isOpen && <small>{ch.summary}</small>}
+                    </span>
+                    <span className={'c2-state' + (ch.done ? ' ok' : '')}>
+                      {ch.done ? 'Done' : ch.optional ? 'Optional' : isOpen ? 'Editing' : 'To do'}
+                    </span>
+                  </button>
+
+                  {isOpen && (
+                    <div className="c2-ch-body">
+                      {idx === 0 && (
+                        <div className="c2-fields">
+                          <label className="c2-fld c2-full">
+                            <span>Listing title</span>
+                            <input
+                              aria-label="Title"
+                              maxLength={180}
+                              value={title}
+                              onChange={(e) => setTitle(e.target.value)}
+                              placeholder={spareRoom ? 'e.g. Looking for a flatmate — spare room in 3BHK' : 'e.g. Private room with balcony in 2BHK'}
+                            />
+                          </label>
+                          <label className="c2-fld">
+                            <span>Pune locality</span>
+                            <select aria-label="Locality" value={locality} onChange={(e) => chooseLocality(e.target.value)}>
+                              <option value="">Choose a Pune locality</option>
+                              {localities.data?.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+                            </select>
+                          </label>
+                          <label className="c2-fld">
+                            <span>Bedrooms in flat (optional)</span>
+                            <input type="number" min="1" max="10" placeholder="e.g. 2" value={bhk} onChange={(e) => setBhk(e.target.value)} />
+                          </label>
+                          {localities.isError && <p className="c2-full" role="alert">Could not load Pune localities. <button type="button" onClick={() => void localities.refetch()}>Retry</button></p>}
+                        </div>
+                      )}
+
+                      {idx === 1 && (
+                        <div className="c2-ledger">
+                          <div className="c2-lrow">
+                            <label htmlFor="c2-rent">Monthly rent (per room)</label>
+                            <div className="c2-underline-in">
+                              <span>₹</span>
+                              <input id="c2-rent" type="number" min="1" max="999999999" step="1" placeholder="14500" value={rent} onChange={(e) => setRent(e.target.value)} />
+                            </div>
+                          </div>
+                          {extras.map((item, i) => {
+                            const label = chargeLabels[item.type as keyof typeof chargeLabels] ?? item.type
+                            const states: Charge['state'][] = item.type === 'maintenance' || item.state === 'included' ? ['amount', 'included', 'zero', 'unknown'] : ['amount', 'zero', 'unknown']
+                            return (
+                              <div className="c2-lrow" key={item.type}>
+                                <div>
+                                  <label htmlFor={`c2-c-${item.type}`}>{label}</label>
+                                  <div className="c2-pills">
+                                    {states.map((st) => (
+                                      <button
+                                        key={st}
+                                        type="button"
+                                        aria-pressed={item.state === st}
+                                        onClick={() => editCharge(i, { state: st, amount_inr: st === 'amount' ? item.amount_inr : null })}
+                                      >
+                                        {st === 'amount' ? 'Amount' : st === 'included' ? 'Included' : st === 'zero' ? '₹0' : 'Not quoted'}
+                                      </button>
+                                    ))}
+                                  </div>
+                                </div>
+                                {item.state === 'amount' ? (
+                                  <div className="c2-underline-in">
+                                    <span>₹</span>
+                                    <input
+                                      id={`c2-c-${item.type}`}
+                                      type="number"
+                                      min="0"
+                                      max="999999999"
+                                      step="1"
+                                      placeholder={item.multiplier_months !== null ? `${item.multiplier_months}× rent` : "0"}
+                                      value={item.amount_inr ?? ''}
+                                      onChange={(e) => editCharge(i, { amount_inr: e.target.value === '' ? null : Number(e.target.value) })}
+                                    />
+                                  </div>
+                                ) : (
+                                  <span className="c2-lval">{item.state === 'included' ? 'Included' : item.state === 'zero' ? '₹0' : 'Not quoted'}</span>
+                                )}
+                              </div>
+                            )
+                          })}
+                          <div className="c2-lrow">
+                            <span>Brokerage (direct tenant)</span>
+                            <span className="c2-lval c2-green">₹0</span>
+                          </div>
+                        </div>
+                      )}
+
+                      {idx === 2 && (
+                        <div className="c2-stack">
+                          <div className="c2-radio-list" role="radiogroup" aria-label="Location precision">
+                            {(['approx_area', 'exact_society'] as const).map((kind) => (
+                              <label key={kind} className={precision === kind ? 'on' : ''}>
+                                <input type="radio" name="c2-prec" checked={precision === kind} onChange={() => setPrecision(kind)} />
+                                <span>
+                                  <strong>{kind === 'approx_area' ? 'Approx. area (~600 m) · Recommended' : 'Exact society'}</strong>
+                                  <small>{kind === 'approx_area' ? 'Keeps your exact gate private with a dashed area circle.' : 'Best for large townships where seekers check commute.'}</small>
+                                </span>
+                              </label>
+                            ))}
+                          </div>
+                          <div className="c2-pin-row">
+                            <span>{pin ? `Pinned · ${pin[1].toFixed(4)}, ${pin[0].toFixed(4)}` : 'No pin set yet'}</span>
+                            <button type="button" className="c2-btn-line" aria-expanded={pick} onClick={() => setPick(!pick)}>
+                              {pick ? 'Hide map' : 'Open map pin picker'}
+                            </button>
+                          </div>
+                          {pick && (
+                            <div className="c2-map">
+                              <Suspense fallback={<p role="status">Loading map…</p>}>
+                                <HuntMap plainAttribution pins={pin ? [{ id: 'room', point: pin, title: 'Room location', precision: precision }] : []} onPlace={setPin} />
+                              </Suspense>
+                            </div>
+                          )}
+                          <details className="c2-coords">
+                            <summary>Adjust coordinates manually</summary>
+                            {area?.point && <button className="c2-btn-line" type="button" onClick={() => chooseLocality(area.id)}>Use {area.name} approximate pin</button>}
+                            <div className="c2-fields">
+                              <label className="c2-fld"><span>Longitude</span><input type="number" min="73.59" max="74.16" step="any" value={lng} onChange={(e) => setLng(e.target.value)} /></label>
+                              <label className="c2-fld"><span>Latitude</span><input type="number" min="18.35" max="18.76" step="any" value={lat} onChange={(e) => setLat(e.target.value)} /></label>
+                            </div>
+                          </details>
+                        </div>
+                      )}
+
+                      {idx === 3 && (
+                        <div className="c2-stack">
+                          <input
+                            ref={fileRef}
+                            className="c2-sr"
+                            aria-label="Room photo"
+                            type="file"
+                            accept="image/*"
+                            onChange={(e) => {
+                              choosePhoto(e.target.files?.[0] ?? null)
+                              e.target.value = ''
+                            }}
+                          />
+                          {photoPreviewUrl ? (
+                            <div className="c2-photo-box">
+                              <img src={photoPreviewUrl} alt="Room preview" />
+                              <div>
+                                <div className="c2-photo-btns">
+                                  <button type="button" className="c2-btn-line" onClick={() => fileRef.current?.click()}>Replace photo</button>
+                                  <button type="button" className="c2-btn-text" onClick={() => choosePhoto(null)}>Remove</button>
+                                </div>
+                                <label className="c2-consent">
+                                  <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+                                  <span>I have permission to publish this photo</span>
+                                </label>
+                              </div>
+                            </div>
+                          ) : (
+                            <button type="button" className="c2-upload" onClick={() => fileRef.current?.click()}>
+                              <strong>Upload a daylight room photo</strong>
+                              <small>Optional · compressed automatically before upload</small>
+                            </button>
+                          )}
+                        </div>
+                      )}
+
+                      {idx === 4 && (
+                        <div className="c2-stack">
+                          <div className="c2-pills">
+                            <button type="button" aria-pressed={channel === 'telegram'} onClick={() => setChannel('telegram')}>Telegram</button>
+                            <button type="button" aria-pressed={channel !== 'telegram'} onClick={() => setChannel('whatsapp')}>Messaging app</button>
+                          </div>
+                          {channel !== 'telegram' && (
+                            <div className="c2-pills">
+                              {([['whatsapp', 'Mobile number'], ['linkedin', 'LinkedIn'], ['instagram', 'Instagram']] as [ContactChannel, string][]).map(([val, lbl]) => (
+                                <button key={val} type="button" aria-pressed={channel === val} onClick={() => setChannel(val)}>{lbl}</button>
+                              ))}
+                            </div>
+                          )}
+                          <label className="c2-fld">
+                            <span>Private contact handle</span>
+                            <input maxLength={180} value={handle} onChange={(e) => setHandle(e.target.value)} placeholder="@username or number" />
+                          </label>
+                          <p className="c2-priv">Hidden until you read and approve a seeker’s intro request.</p>
+                        </div>
+                      )}
+
+                      {idx < chapters.length - 1 && (
+                        <div className="c2-next">
+                          <button type="button" onClick={() => setOpenChapter(idx + 1)}>
+                            Continue to {chapters[idx + 1]!.title} →
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )
+            })}
+          </fieldset>
+
+          {/* Gallery-Framed Proof Stage */}
+          <aside className="c2-stage">
+            <div className="c2-frame">
+              <div className="c2-matte">
+                {photoPreviewUrl ? (
+                  <img src={photoPreviewUrl} alt="Framed room preview" />
+                ) : (
+                  <div className="c2-elevation" aria-hidden="true">
+                    <svg viewBox="0 0 180 104" fill="none" stroke="currentColor" strokeWidth="1.3">
+                      <path d="M22 88h136M38 88V44l52-26 52 26v44M78 88V58h24v30" />
+                      <circle cx="144" cy="24" r="8" fill="#ffce51" stroke="none" />
+                    </svg>
+                    <span>{area?.name || 'Pune'} · Direct room</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="c2-plaque">
+                <small>{area?.name || 'Pune'} · {precisionLabel}</small>
+                <h3>{title.trim() || 'Untitled Pune room'}</h3>
+              </div>
+
+              <div className="c2-receipt">
+                <div><span>All-in monthly</span><strong>{rent ? `${costs.monthly.complete ? '' : 'Known '}${formatMoney(costs.monthly.amount)}` : '—'}</strong></div>
+                <div><span>Move-in cash</span><strong>{rent ? `${costs.signing.complete ? '' : 'Known '}${formatMoney(costs.signing.amount)}` : '—'}</strong></div>
+                <div><span>Brokerage</span><strong className="c2-green">₹0</strong></div>
+                <div><span>Contact</span><strong>Hidden until approved</strong></div>
+              </div>
+            </div>
+
+            <button className="c2-publish" type="submit" disabled={disabled}>
+              {working ? 'Publishing…' : 'Publish room →'}
+            </button>
+
+            {(stepNotice || notice) && <p className="c2-notice" role="status">{stepNotice || notice}</p>}
+            {published && <Link className="c2-btn-line c2-manage" to="/requests">Manage published room →</Link>}
+          </aside>
+        </form>
+      </div>
+    </div>
+  )
 }

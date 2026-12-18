@@ -8,9 +8,10 @@ setWorkerUrl(workerUrl)
 type Point = [number, number]
 export type HuntPin = { id: string; point: Point; title: string; label?: string; precision?: string }
 
-export default function HuntMap({ pins, onPlace }: {
+export default function HuntMap({ pins, onPlace, plainAttribution = false }: {
   pins: HuntPin[]
   onPlace?: (point: Point) => void
+  plainAttribution?: boolean
 }) {
   const container = useRef<HTMLDivElement>(null)
   const activeMap = useRef<Map | null>(null)
@@ -32,7 +33,7 @@ export default function HuntMap({ pins, onPlace }: {
         style: 'https://tiles.openfreemap.org/styles/liberty',
         center: initialPins.current[0]?.point ?? [78.9, 20.6],
         zoom: initialPins.current.length ? 11 : 4,
-        attributionControl: { compact: true },
+        attributionControl: plainAttribution ? false : { compact: true },
         renderWorldCopies: false,
       })
     } catch {
@@ -62,7 +63,7 @@ export default function HuntMap({ pins, onPlace }: {
       activeMap.current = null
       map.remove()
     }
-  }, [])
+  }, [plainAttribution])
 
   useEffect(() => {
     const map = activeMap.current
@@ -107,6 +108,7 @@ export default function HuntMap({ pins, onPlace }: {
 
   return <div className="hunt-map" role="region" aria-label={onPlace ? 'Pin placement map' : 'Private lead map'}>
     <div className="hunt-map-canvas" ref={container} />
+    {ready && plainAttribution && <small className="hunt-map-credit">OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors</small>}
     {!ready && <p className="hunt-map-message" role="status">{failed
       ? onPlace ? 'Map unavailable. Enter coordinates below.' : 'Map unavailable. Open a lead to see its coordinates.'
       : 'Loading map…'}</p>}
