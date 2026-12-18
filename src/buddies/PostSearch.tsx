@@ -6,14 +6,9 @@ import { useAuth } from '../auth/session'
 import { BuddyAvatar } from '../home/People'
 import { HuntAccess } from '../hunt/Hunt'
 import { formatBuddyBudget, listSearchBuddies, mySearchBuddies, postSearchBuddy, type BuddyInput } from './data'
+import { puneLocalities as allAreas, puneLocalityGroups as corridors } from '../puneLocalities'
 import './post-search.css'
 
-const corridors = [
-  ['West IT (Baner–Hinjewadi)', ['Baner', 'Balewadi', 'Wakad', 'Hinjewadi', 'Pashan', 'Aundh', 'Bavdhan']],
-  ['East IT (Kharadi–KP)', ['Kharadi', 'Viman Nagar', 'Magarpatta', 'Kalyani Nagar', 'Koregaon Park', 'Hadapsar']],
-  ['Central & Kothrud', ['Kothrud', 'Erandwane', 'Model Colony', 'Deccan Gymkhana', 'Karve Nagar', 'Shivajinagar', 'Sadashiv Peth']],
-] as const
-const allAreas = corridors.flatMap(([, areas]) => [...areas])
 const tagGroups = [
   ['Flat type', ['2BHK', '3BHK', '1BHK', 'Gated society', 'Near metro']],
   ['Lifestyle & routine', ['Non-smoker', 'Vegetarian', 'Eggitarian / Non-veg ok', 'No alcohol', 'Pet-friendly', 'Quiet / WFH', 'Hybrid work', 'Cook & maid shared', 'Early riser', 'Night owl']],
@@ -342,7 +337,7 @@ function PostSearch({ owner }: { owner: string }) {
                     onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addPick('preferred_areas') } }} />
                 </div><button type="button" className="btn line" disabled={!areaQuery.trim() || data.preferred_areas.length === 6} onClick={() => addPick('preferred_areas')}>+ Add area</button></div>
                 <div className="corridor-tabs" role="group" aria-label="Filter Pune localities by corridor">
-                  {['All (20)', ...corridors.map(([label]) => label)].map((label, index) =>
+                  {['All (' + allAreas.length + ')', ...corridors.map(([label]) => label)].map((label, index) =>
                     <button type="button" key={label} className="corridor-btn" aria-pressed={corridor === index - 1} onClick={() => setCorridor(index - 1)}>{label}</button>)}
                 </div>
                 {pickPool((corridors[corridor]?.[1] ?? allAreas).filter(area => normalize(area).includes(normalize(areaQuery))),

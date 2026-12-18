@@ -6,10 +6,15 @@ import { fetchCitySummary } from '../discover/catalog'
 import { useAuth } from '../auth/session'
 import { Featured, Flatmates } from './Listings'
 import { Buddies, HomeDialog, WaitlistForm, type DialogState } from './People'
+import { puneLocalities } from '../puneLocalities'
 import './home.css'
 
 const cityNames = ['Pune','Bengaluru','Mumbai','Hyderabad','Delhi NCR','Chennai']
-const hubs = ['EON IT Park','Hinjewadi Ph 1','Hinjewadi Ph 2','Baner IT Park','Weikfield IT Park','Cybercity Magarpatta','Kharadi','Balewadi High Street','Baner','Viman Nagar','Wakad','Magarpatta','Kothrud']
+const hubs = [...new Set([
+  'EON IT Park', 'Hinjewadi Ph 1', 'Hinjewadi Ph 2', 'Baner IT Park', 'Weikfield IT Park',
+  'Cybercity Magarpatta', 'Kharadi', 'Balewadi High Street', 'Baner', 'Viman Nagar',
+  'Wakad', 'Magarpatta', 'Kothrud', ...puneLocalities,
+])]
 
 export function Home() {
   const navigate = useNavigate()

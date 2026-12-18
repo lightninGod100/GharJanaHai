@@ -76,7 +76,8 @@ test('Pune pagination, filter drawer, pin preview and custom office', async ({pa
   await expect(page.locator('.mini .mt')).toHaveText(await cards.first().locator('h3').innerText())
   await expect(page.locator('.pin.sel')).toHaveCount(1)
   await page.getByRole('button',{name:'Close preview'}).click()
-  await page.getByRole('button',{name:'Drop office pin'}).click()
+  await page.locator('#officeBtn').click()
+  await page.getByRole('button',{name:'Drop custom pin on map'}).click()
   await page.locator('#map canvas').click({position:{x:35,y:150}})
   await expect(page.locator('#officeBtn')).toContainText('Your office pin')
   await expect(cards.first().locator('.commute')).toContainText('km straight-line')
@@ -168,5 +169,46 @@ for (const width of [1440, 390]) {
         ['', '::before', '::after'].some(pseudo => getComputedStyle(element, pseudo).backgroundImage.includes('gradient(')),
       ).length,
     )).toBe(0)
+  })
+}
+
+for (const width of [1440, 390]) {
+  test('Explore Location searches Pune localities at ' + width, async ({ page }) => {
+    devEnv()
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    await page.goto('/explore')
+    const location = page.locator('#officeBtn')
+    await expect(location).toHaveText('Location')
+    await location.click()
+    const picker = page.getByRole('dialog', { name: 'Location' })
+    await picker.getByRole('searchbox').fill('Viman')
+    const overflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    expect(await overflow()).toBe(0)
+    await picker.getByRole('button', { name: 'Viman Nagar', exact: true }).click()
+    await expect(page).toHaveURL(/\/explore\?q=Viman\+Nagar$/)
+    await expect(picker).toBeHidden()
+    await expect(location).toHaveText('Viman Nagar')
+    await expect(location).toHaveClass(/\bon\b/)
+    await expect(page.locator('.chip').filter({ hasText: 'Viman Nagar' })).toBeVisible()
+    expect(await overflow()).toBe(0)
+
+    await location.click()
+    const search = picker.getByRole('searchbox')
+    await search.fill('EON')
+    await picker.getByRole('button', { name: /^EON IT Park/ }).click()
+    await expect(page).toHaveURL(/explore\?hub=eon-it-park$/)
+    await expect(page.getByLabel('Sort listings')).toHaveValue('near')
+
+    await location.click()
+    await search.fill('  Vadgaon Sheri  ')
+    await expect(picker.getByRole('button', { name: 'Wadgaon Sheri', exact: true })).toBeVisible()
+    await search.press('Enter')
+    await expect(page).toHaveURL(/explore\?q=Vadgaon\+Sheri$/)
+    await expect(page.getByLabel('Sort listings')).toHaveValue('recommended')
+
+    await location.click()
+    await picker.getByRole('button', { name: 'Clear location' }).click()
+    await expect(page).toHaveURL(/\/explore$/)
+    await expect(location).toHaveText('Location')
   })
 }

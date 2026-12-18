@@ -4,7 +4,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useOffice } from '../commute/Office'
 import { useHubs, useCommute, isPoint, type Hub, type Point } from '../commute/data'
 import { catalogKey, fetchCatalog, listingDetailOptions, type Card, type Category, type Extent, type Pin } from './catalog'
-import { ExploreControls, readFilters } from './ExploreControls'
+import { ExploreControls, normalizeLocation as normalize, readFilters } from './ExploreControls'
 import { ExploreCard, MiniCard, ledger } from './ExploreCard'
 import { Icon } from './ExploreIcon'
 import { ListingDetail } from './ListingDetail'
@@ -13,7 +13,6 @@ import './discovery.css'
 import './explore.css'
 const DiscoveryMap = lazy(() => import('./DiscoveryMap'))
 const pune: Extent = [73.45,18.15,74.44,19.14]
-const normalize = (s:string) => s.toLowerCase().replace(/\bph\b/g,'phase').replace(/[^a-z0-9]+/g,' ').trim()
 function freshness(card: Card) {
   const timestamp = Date.parse(card.posted_at ?? card.sort_at ?? '')
   return Number.isFinite(timestamp) ? timestamp : -Infinity
@@ -136,17 +135,24 @@ export function Discovery() {
     for(const [key,value] of Object.entries(values)) if(value===null)nextParams.delete(key);else nextParams.set(key,value)
     setParams(nextParams);setLimit(24);setSelected(null)
   },[params,setParams])
-  const setHub=useCallback((h:Hub|null)=>{
-    setOffice(h?{kind:'hub',slug:h.slug}:null)
-    update({hub:h?.slug??null,pin:null,...(hub&&queryText&&!hubText?{q:null}:{})})
+  function setLocation(q:string|null) {
+    setOffice(null)
+    update({q,hub:null,pin:null})
     setSort('')
-  },[setOffice,update,hub,queryText,hubText])
+    setPlacing(false)
+  }
+  const setHub=useCallback((h:Hub)=>{
+    setOffice({kind:'hub',slug:h.slug})
+    update({q:null,hub:h.slug,pin:null})
+    setSort('')
+    setPlacing(false)
+  },[setOffice,update])
   function clear(){setParams(params.has('city')?{city:'pune'}:{});setOffice(null);setArea(null);setSort('');setSelected(null);setLimit(24)}
   function showMap(){setHidden(false);if(matchMedia('(max-width:760px)').matches)setMobileMap(true)}
   function drop(){showMap();setPlacing(v=>!v)}
   const place=useCallback((point:Point)=>{
     setOffice({kind:'custom',point})
-    update({hub:null,pin:point.join(',')})
+    update({q:null,hub:null,pin:point.join(',')})
     setPlacing(false)
     setSort('')
   },[setOffice,update])
@@ -158,7 +164,7 @@ export function Discovery() {
   useEffect(()=>{const mq=matchMedia('(max-width:760px)');const change=()=>setMobile(mq.matches);mq.addEventListener('change',change);return()=>mq.removeEventListener('change',change)},[])
   const places=pins.filter(p=>p.kind==='place').length
   return <><div inert={!!open} className={'explore-page'+(mobile&&mobileMap?' mmap':'')+(hidden?' nomap':'')}>
-    <ExploreControls {...{category,filters,params,update,clear,hubs,office}} count={pins.length} onHub={setHub} onPlace={drop}/>
+    <ExploreControls {...{category,filters,params,update,clear,hubs,office}} count={pins.length} onHub={setHub} onLocation={setLocation} onPlace={()=>{showMap();setPlacing(true)}}/>
     <main className={'ws'+(hidden&&!mobile?' nomap':'')}>
     <aside id="mapcol" className={'mapcol'+(placing?' dropping':'')} aria-label="Pune map">
       {(mobile?mobileMap:!hidden)&&<Suspense fallback={<div className="map-status">Loading map…</div>}><DiscoveryMap cards={pins} hubs={hubs} office={point} officeName={office}

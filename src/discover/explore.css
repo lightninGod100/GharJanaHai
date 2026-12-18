@@ -110,10 +110,14 @@ svg{flex:none}
 .err{color:#a23a12;font-size:12px;margin:8px 0 0;min-height:1em}
 .hub-group{margin:6px 0 10px}
 .hub-group>span{display:block;font-size:11px;font-weight:700;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);margin:6px 0}
-.hub-row{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;border-radius:11px;font-weight:600;font-size:14px;text-align:left}
-.hub-row:hover{background:var(--linen)}
-.hub-row[aria-pressed="true"]{background:#fff4d2;box-shadow:inset 0 0 0 1px #e8c35a}
+.hub-row,.locality-row{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:9px 10px;border-radius:11px;font-weight:600;font-size:14px;text-align:left}
+.hub-row:hover,.locality-row:hover{background:var(--linen)}
+.hub-row[aria-pressed="true"],.locality-row[aria-pressed="true"]{background:#fff4d2;box-shadow:inset 0 0 0 1px #e8c35a}
 .hub-row small{color:var(--muted);font-weight:500;font-size:12px}
+.location-pop{max-height:calc(100dvh - var(--location-top) - 12px);overflow-y:auto}
+.location-search{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font:inherit;font-size:14px}
+.location-options{max-height:240px;overflow-y:auto;overflow-wrap:anywhere;margin:6px 0}
+.location-label{max-width:min(240px,60vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pin-row{display:flex;width:100%;align-items:center;gap:9px;padding:11px 12px;margin-top:4px;border-radius:12px;border:1px dashed var(--sienna);color:var(--sienna);font-weight:700;font-size:14px}
 .pin-row:hover{background:#fbf1e6}
 .city-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line);font-size:14.5px}
@@ -432,6 +436,7 @@ svg{flex:none}
   .tray{padding:0 6px 0 13px;font-size:13px;gap:8px}
   .tray .tlabel{display:none}
   .pop{left:0!important;right:0;top:auto!important;bottom:0;width:100%;max-width:none;border-radius:22px 22px 0 0;padding:20px 18px 26px;max-height:80vh;overflow-y:auto}
+  .location-pop{max-height:80dvh}
   .pop-scrim.show{display:block}
   .menu-pop{width:100%}
   .drawer{width:100%}

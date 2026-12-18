@@ -81,6 +81,9 @@ export function safetyFlags(text: string, phoneClusters = 0) {
 
 const puneAliases: Readonly<Record<string, string[]>> = {
   hinjewadi: ['Hinjawadi', 'Hinjwadi'],
+  'wadgaon sheri': ['Vadgaon Sheri', 'Wadgaonsheri', 'Vadgaonsheri'],
+  camp: ['Pune Camp'],
+  nibm: ['NIBM Road'],
   'koregaon park': ['KP'],
   'viman nagar': ['VN', 'Vimannagar'],
   magarpatta: ['Magarpatta City'],
@@ -109,8 +112,8 @@ export function matchLocality(text: string, localities: readonly Locality[]) {
     for (const alias of [locality.name, ...locality.aliases, ...preferred]) {
       const name = normText(alias)
       if (!name || !normalized.includes(' ' + name + ' ')) continue
-      // An explicit compound alias wins over ambiguous matches of the same length.
-      const score = 2 * name.length + Number(preferred.includes(alias))
+      // Prefer longer matches, then canonical names, then curated aliases.
+      const score = 3 * name.length + (name === canonical ? 2 : Number(preferred.includes(alias)))
       if (!best || score > best.score) best = { locality, score }
     }
   }

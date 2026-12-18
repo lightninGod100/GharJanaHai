@@ -1,9 +1,18 @@
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
 import { Navbar } from '../components/Navbar'
 import { useQuery } from '@tanstack/react-query'
 import type { Hub } from '../commute/data'
 import { fetchCitySummary, type Filters, type Category } from './catalog'
 import { Icon } from './ExploreIcon'
+import { puneLocalities } from '../puneLocalities'
+
+export function normalizeLocation(value: string) {
+  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
+    .replace(/\bph\b/g, 'phase')
+    .replace(/\bvadgaon\b/g, 'wadgaon')
+    .replace(/\bhinjawadi\b/g, 'hinjewadi')
+    .replace(/\bnibm road\b/g, 'nibm')
+}
 
 const groups = {
   bhk:['BHK','0|Studio','1|1 BHK','2|2 BHK','3|3 BHK','4|4 BHK'],
@@ -21,7 +30,7 @@ const sourceOptions = [
 function chipLabel(key: string, value: string) {
   if (key === 'source_type') return sourceOptions.find(option => option.value === value)?.chip
   if (key === 'has_contact') return value === 'true' ? 'Has contact no.' : undefined
-  return key === 'category' || key === 'q' ? value : key.replaceAll('_', ' ') + (value === 'true' ? '' : ' ' + value)
+  return key === 'category' ? value : key.replaceAll('_', ' ') + (value === 'true' ? '' : ' ' + value)
 }
 
 export function readFilters(params:URLSearchParams): Filters {
@@ -41,9 +50,10 @@ export function readFilters(params:URLSearchParams): Filters {
 }
 type Change = (values:Record<string,string | null>)=>void
 type Props={category:Category|null;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
-  onHub:(hub:Hub|null)=>void;onPlace:()=>void;count:number}
-export function ExploreControls({category,filters,params,update,clear,hubs,office,onHub,onPlace,count}:Props) {
+  onHub:(hub:Hub)=>void;onLocation:(query:string|null)=>void;onPlace:()=>void;count:number}
+export function ExploreControls({category,filters,params,update,clear,hubs,office,onHub,onLocation,onPlace,count}:Props) {
   const cities=useQuery({queryKey:['city-summary'],queryFn:({signal})=>fetchCitySummary(signal)})
+  const [locationInput,setLocationInput]=useState('')
   const [pop,setPop]=useState('')
   const [pos,setPos]=useState({left:12,top:60})
   const [min,setMin]=useState('')
@@ -75,6 +85,7 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
   },[pop])
   function open(e:MouseEvent<HTMLButtonElement>,name:string){
     if(pop===name){close();return}
+    if(name==='office')setLocationInput('')
     trigger.current=e.currentTarget
     const rect=e.currentTarget.getBoundingClientRect()
     setPos({left:Math.max(12,Math.min(rect.left,innerWidth-330-12)),top:rect.bottom+8})
@@ -85,8 +96,20 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
     <i className="dot"/>Pune<span className="sep">·</span><span className="live">{cities.data?.find(c=>c.slug==='pune')?.live_count??'…'} live</span><Icon name="chevron"/></button>
   const budget=filters.min_rent!==undefined||filters.max_rent!==undefined
   const social = filters.source_type === 'social'
+  const query = params.get('q')?.trim()
+  const hub = params.get('hub')?.trim()
+  const locationLabel = office || query || hub
+  const hasLocation = !!(locationLabel || params.get('pin'))
+  const locationTerm = locationInput.trim()
+  const searchTerm = normalizeLocation(locationTerm)
+  const matchingLocalities = puneLocalities.filter(locality=>normalizeLocation(locality).includes(searchTerm))
+  const matchingHubs = hubs.filter(h=>normalizeLocation(h.name).includes(searchTerm)||normalizeLocation(h.slug).includes(searchTerm))
+  function selectLocation(value: string|null) {
+    onLocation(value)
+    close()
+  }
   const chips = Array.from(params).flatMap(([key, value]) => {
-    if (['open', 'city', 'pin', 'hub'].includes(key)) return []
+    if (['open', 'city', 'pin', 'hub', 'q'].includes(key)) return []
     const label = chipLabel(key, value)
     return label === undefined ? [] : [{ key, label }]
   })
@@ -94,12 +117,12 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
     <div className="cmd"><div className="cmd-row">{city}<div className="seg" role="group" aria-label="Category">
     {([['','All'],['room','Rooms'],['flat','Full Flats'],['pg','PGs']] as const).map(([v,t])=><button key={t} aria-pressed={(category??'')===v} onClick={()=>update({category:v||null,...(v==='pg'?{bhk:null}:v?{pg_sharing:null}:{})})}>{t}</button>)}</div>
     <button className={'ctl'+(budget?' on':'')} id="budgetBtn" aria-expanded={pop==='budget'} onClick={e=>open(e,'budget')}><Icon name="budget"/>Budget<Icon name="chevron"/></button>
-    <button className={'ctl'+(office?' on':'')} id="officeBtn" aria-expanded={pop==='office'} onClick={e=>open(e,'office')}><Icon name="briefcase"/>{office||'Near office'}<Icon name="chevron"/></button>
+    <button className={'ctl'+(hasLocation?' on':'')} id="officeBtn" aria-expanded={pop==='office'} onClick={e=>open(e,'office')}><Icon name="pin"/><span className="location-label">{locationLabel||'Location'}</span><Icon name="chevron"/></button>
     <button className="ctl" id="allBtn" aria-expanded={pop==='filters'} onClick={e=>open(e,'filters')}><Icon name="filters"/>All filters<b id="allBadge" className="badge" hidden={!strict}>{strict}</b></button>
     <button className={'ctl'+(social?' on':'')} aria-pressed={social} onClick={()=>update({source_type:social?null:'social'})}>Social &amp; direct</button>
     <label className="switch push"><input type="checkbox" checked={!!filters.show_brokers} onChange={e=>update({show_brokers:e.target.checked?'true':null})}/><span className="track"/>Show brokers</label></div>
-    <div className="chips" hidden={!chips.length&&!office&&!params.has('hub')}>{chips.map(({key,label})=><span className="chip" key={key}>{label}<button aria-label={'Remove '+(['source_type','has_contact'].includes(key)?label:key)} onClick={()=>update({[key]:null})}>×</button></span>)}
-    {(office||params.get('hub'))&&<span className="chip">{office||params.get('hub')}<button aria-label="Clear office" onClick={()=>onHub(null)}>×</button></span>}<button className="clear" onClick={clear}>Clear all</button></div></div></div>
+    <div className="chips" hidden={!chips.length&&!hasLocation}>{chips.map(({key,label})=><span className="chip" key={key}>{label}<button aria-label={'Remove '+(['source_type','has_contact'].includes(key)?label:key)} onClick={()=>update({[key]:null})}>×</button></span>)}
+    {hasLocation&&<span className="chip"><span className="location-label">{locationLabel||'Map pin'}</span><button aria-label="Clear location" onClick={()=>onLocation(null)}>&#215;</button></span>}<button className="clear" onClick={clear}>Clear all</button></div></div></div>
     {pop==='filters'?<><div className="scrim open" onClick={close}/><div ref={panel} className="drawer open" role="dialog" aria-modal="true" aria-label="All filters">
       <div className="dr-head"><h2>All filters</h2><button className="xbtn" onClick={close} aria-label="Close filters">×</button></div><div className="dr-body">
       <section className="fgroup source-contact" aria-labelledby="source-contact-heading">
@@ -123,11 +146,30 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
       <div className="fgroup"><h3>House rules & comforts</h3>{Object.entries(toggles).map(([k,t])=><label className="tgl" key={k}>{t}<input type="checkbox" checked={params.get(k)==='true'} onChange={e=>update({[k]:e.target.checked?'true':null})}/><span className="track"/></label>)}</div>
       <div className="honest"><Icon name="info"/>Strict filters only show listings with confirmed details.</div></div>
       <div className="dr-foot"><button className="btn text" onClick={clear}>Clear all</button><span className="grow"/><button className="btn dark" onClick={close}>Show {count} homes</button></div></div></>:
-      pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} className="pop" role="dialog" aria-label={pop} style={pos}>
+      pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} className={'pop'+(pop==='office'?' location-pop':'')} role="dialog"
+      aria-label={pop==='office'?'Location':pop} style={pop==='office'?{...pos,'--location-top':pos.top+'px'} as CSSProperties:pos}>
       {pop==='city'&&<><h4>Cities</h4><p className="hint">GharJanaHai is live in Pune.</p>{cities.data?.map(c=><a key={c.slug} className="city-row" href="/#popular-cities"><b>{c.name}</b><span className={c.public_enabled?'tag-live':'soon'}>{c.public_enabled?c.live_count+' live':'Coming soon'}</span></a>)}</>}
-      {pop==='office'&&<><h4>Near office</h4><p className="hint">Pick your IT hub to see commute estimates and sort nearest first.</p>{['West Pune','East / Central Pune'].map((g,i)=><div className="hub-group" key={g}><span>{g}</span>
-      {hubs.filter(h=>/hinjewadi|baner/.test(h.slug)===!i).map(h=><button className="hub-row" key={h.slug} aria-pressed={office===h.name} onClick={()=>{onHub(h);close()}}>{h.name}</button>)}</div>)}
-      <button className="pin-row" onClick={()=>{onPlace();close()}}><Icon name="pin"/>Drop custom pin on map</button>{office&&<button className="btn text" onClick={()=>{onHub(null);close()}}>Clear office</button>}</>}
+      {pop==='office'&&<form onSubmit={e=>{e.preventDefault();if(locationTerm)selectLocation(locationTerm)}}>
+        <h4>Location</h4><p className="hint">Search any Pune locality, IT hub, or drop a pin on the map.</p>
+        <input className="location-search" type="search" aria-label="Search Pune locations"
+          placeholder="Search Viman Nagar, Baner, EON IT Park?" value={locationInput} onChange={e=>setLocationInput(e.target.value)}/>
+        <div className="location-options">
+          {locationTerm&&<button className="hub-row" type="submit">Search '{locationTerm}'</button>}
+          {matchingLocalities.length>0&&<div className="hub-group"><span>Popular Pune localities</span>
+            {matchingLocalities.map(locality=><button className="locality-row" type="button" key={locality}
+              aria-pressed={query===locality} onClick={()=>selectLocation(locality)}>{locality}</button>)}
+          </div>}
+          {['West Pune','East / Central Pune'].map((group,index)=>{
+            const regionalHubs=matchingHubs.filter(h=>/hinjewadi|baner/.test(h.slug)===!index)
+            return regionalHubs.length>0&&<div className="hub-group" key={group}><span>{group}</span>
+              {regionalHubs.map(h=><button className="hub-row" type="button" key={h.slug} aria-pressed={office===h.name}
+                onClick={()=>{onHub(h);close()}}>{h.name}<small>Commute estimates</small></button>)}
+            </div>
+          })}
+        </div>
+        <button className="pin-row" type="button" onClick={()=>{onPlace();close()}}><Icon name="pin"/>Drop custom pin on map</button>
+        {hasLocation&&<button className="btn text" type="button" onClick={()=>selectLocation(null)}>Clear location</button>}
+      </form>}
       {pop==='budget'&&<form onSubmit={e=>{e.preventDefault();if(min&&max&&+min>+max){setError('Max should be higher than min.');return}update({min_rent:min||null,max_rent:max||null});close()}}>
       <h4>Monthly budget</h4><p className="hint">Matches known monthly costs, including quoted maintenance. Homes with unquoted rent are hidden.</p><div className="fields">
       <label className="field">Min ₹<input type="number" min="0" max="999999999" placeholder="No min" value={min} onChange={e=>setMin(e.target.value)}/></label>

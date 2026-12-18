@@ -23,7 +23,25 @@ const noBroker = '<script type="application/ld+json">' + JSON.stringify({
   }],
 }) + '</script>'
 
+const magicBricksUrl = 'https://www.magicbricks.com/propertyDetails/3-BHK-1500-Sq-ft-Multistorey-Apartment-FOR-Rent-Viman-Nagar-in-Pune&id=4d423834393032333837'
+const magicBricks = '<script type="application/ld+json">' + JSON.stringify({
+  '@type': 'ItemList',
+  itemListElement: [{ item: { url: magicBricksUrl, name: 'Flat for rent', offers: { price: 50000 } } }],
+}) + '</script>'
+
 describe('pull connectors', () => {
+  it('extracts BHK from a MagicBricks URL when the listing snippet omits it', async () => {
+    const result = await fetchPortalSearch('magicbricks_pune', {}, async () => new Response(magicBricks))
+    expect(result).toMatchObject({
+      status: 'ok',
+      items: [{
+        canonical_url: magicBricksUrl,
+        raw_text: 'Flat for rent\nViman Nagar\nRent: \u20b950000',
+        structured: { bhk: 3 },
+      }],
+    })
+  })
+
   it('decodes Telegram text, reads dates, drops old posts and stops at the cursor', async () => {
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(
       '<div data-post="test/13"><time datetime="' + date + '"></time>' +
@@ -221,6 +239,19 @@ describe('ingest normalization', () => {
     expect(matchLocality('Available near ' + source, localities)?.name).toBe(expected)
   })
 
+  it('matches the new Pune localities and prefers their canonical names over broader aliases', () => {
+    const localities = ['Shivajinagar', 'Pimpri-Chinchwad', 'Wadgaon Sheri', 'Dhayari', 'Bhosari',
+      'Pimpri', 'Chinchwad', 'Akurdi', 'Model Colony', 'Camp', 'NIBM']
+      .map(name => ({ ...locality, name, id: name, aliases: [] }))
+    for (const [source, expected] of Object.entries({
+      'Wadgaon Sheri': 'Wadgaon Sheri', 'Vadgaon Sheri': 'Wadgaon Sheri',
+      Wadgaonsheri: 'Wadgaon Sheri', Vadgaonsheri: 'Wadgaon Sheri',
+      Dhayari: 'Dhayari', Bhosari: 'Bhosari', Pimpri: 'Pimpri', Chinchwad: 'Chinchwad',
+      Akurdi: 'Akurdi', 'Model Colony': 'Model Colony', Camp: 'Camp', 'Pune Camp': 'Camp',
+      'NIBM Road': 'NIBM', 'Pimpri Chinchwad': 'Pimpri-Chinchwad',
+    })) expect(matchLocality('Available near ' + source, localities)?.name).toBe(expected)
+  })
+
   it('pre-filters chatter and sale posts and flags scams, exclusions, brokers and multiple rents', () => {
     expect(isRentalRelevant('Good morning everyone')).toBe(false)
     expect(isRentalRelevant('2 BHK flat for sale in Pune')).toBe(false)
@@ -256,23 +287,37 @@ describe('Geoapify locality bounds', () => {
 
 
 describe('ingest poll handler', () => {
-  it('enforces the invocation secret and queues structured posts without spending LLM budget', async () => {
+  it.each([
+    {
+      portalHandle: 'flatmate_pune', html: flatMate, area: locality,
+      url: 'https://www.flatmate.in/flats-for-rent-in-pune',
+      title: 'Flat for rent in Kharadi', bhk: null, gender: 'female',
+    },
+    {
+      portalHandle: 'magicbricks_pune', html: magicBricks,
+      area: { ...locality, id: 'pune-viman-nagar', name: 'Viman Nagar' },
+      url: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune',
+      title: '3 BHK flat for rent in Viman Nagar', bhk: 3, gender: null,
+    },
+  ])('authenticates and queues $portalHandle listings without spending LLM budget', async ({
+    portalHandle, html, area, url, title, bhk, gender,
+  }) => {
     const secret = 'test-secret-for-ingest-poll-only'
     const source = {
-      source_id: 'source-id', run_id: 'run-id', handle: 'flatmate_pune',
+      source_id: 'source-id', run_id: 'run-id', handle: portalHandle,
       kind: 'portal_search', config: {}, cursor: null,
     }
     const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
       const rpc = String(input).split('/').at(-1)
-      if (rpc === 'ingest_localities') return Response.json([locality])
+      if (rpc === 'ingest_localities') return Response.json([area])
       if (rpc === 'ingest_claim_sources') return Response.json([source])
       if (rpc === 'ingest_check_item') return Response.json({ duplicate: false, phone_clusters_30d: 0 })
       if (rpc === 'ingest_save_item') {
         const body = JSON.parse(String(init?.body)) as { p_item: unknown }
         expect(body.p_item).toMatchObject({
-          stage: 'queued', would_auto_publish: false,
+          stage: 'queued', would_auto_publish: false, bhk,
           preview: {
-            title: 'Flat for rent in Kharadi', precision: 'approx_area', gender: 'female', furnishing: null,
+            title, bhk, precision: 'approx_area', gender, furnishing: null,
             diet: null, no_smoking: null, no_alcohol: null, attached_washroom: null, vibe: null, available_on: null,
           },
         })
@@ -282,7 +327,7 @@ describe('ingest poll handler', () => {
       if (rpc === 'ingest_purge_expired') return Response.json(0)
       throw new Error('Unexpected RPC: ' + rpc)
     })
-    const providerFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(flatMate))
+    const providerFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(html))
     const handle = createIngestPollHandler({
       url: 'https://abcdefghijklmnopqrst.supabase.co', serviceKey: 'test-key', invocationSecret: secret,
       phonePepper: 'unit-test-pepper', openAIKey: 'unused', backendFetch, providerFetch,
@@ -293,7 +338,7 @@ describe('ingest poll handler', () => {
     expect((await handle(request(secret + '!'))).status).toBe(401)
     expect(backendFetch).not.toHaveBeenCalled()
     expect(await (await handle(request(secret))).json()).toMatchObject({ new_items: 1, llm_calls: 0, errors: [] })
-    expect(providerFetch).toHaveBeenCalledExactlyOnceWith('https://www.flatmate.in/flats-for-rent-in-pune', expect.any(Object))
+    expect(providerFetch).toHaveBeenCalledExactlyOnceWith(url, expect.any(Object))
   })
 
   it('routes clean wanted seekers to buddies and skips promotional posts', async () => {

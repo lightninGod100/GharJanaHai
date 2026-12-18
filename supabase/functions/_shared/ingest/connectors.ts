@@ -298,7 +298,7 @@ function parseNoBroker(html: string, access: string, today: string, defaultCateg
         post_intent: 'rent_offer', category: defaultCategory, rent_basis: rentBasis,
         locality, society: scope?.[1] ?? null,
         charges: [rentCharge(rent), brokerage],
-        household: household(null), bhk: bhkFromText(title) ?? bhkFromText(slug.replace(/(\d)bhk\b/i, '$1 bhk')),
+        household: household(null), bhk: bhkFromText(title),
         pg_sharing: null, available_on: null,
       },
     })
@@ -408,10 +408,13 @@ export async function fetchPortalSearch(
     const html = await response.text()
     if (boundary.test(html)) return blocked('Portal returned an access challenge', response.status)
     if (!response.ok) return failed('Portal returned HTTP ' + response.status, response.status)
-    return {
-      status: 'ok', httpStatus: response.status,
-      items: await source.parse(html, accessFrom(config, source.access), new Date().toISOString()),
+    const items = await source.parse(html, accessFrom(config, source.access), new Date().toISOString())
+    for (const item of items) {
+      if (!item.structured || item.structured.bhk !== null) continue
+      const slugText = new URL(item.canonical_url).pathname.replace(/%20|[-_/]/g, ' ')
+      item.structured.bhk = bhkFromText(item.raw_text) ?? bhkFromText(slugText)
     }
+    return { status: 'ok', httpStatus: response.status, items }
   } catch {
     return failed('Portal request failed')
   }

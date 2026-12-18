@@ -32,6 +32,7 @@ for (const width of [1440, 390]) {
         case 'user': return route.fulfill({ json: user })
         case 'list_hunt':
         case 'my_listings': return route.fulfill({ json: [] })
+        case 'track_event': return route.fulfill({ json: null })
         case 'curation_role': return route.fulfill({ json: false })
         case 'list_search_buddies':
           expect(route.request().postDataJSON()).toEqual({ p_city: 'pune' })
@@ -66,7 +67,9 @@ for (const width of [1440, 390]) {
     await expect(localities.getByRole('button', { name: 'Baner' })).toHaveCount(0)
     const areas = ['Kharadi', 'Viman Nagar', 'Magarpatta', 'Kalyani Nagar', 'Koregaon Park', 'Hadapsar']
     for (const area of areas) await localities.getByRole('button', { name: area, exact: true }).click()
-    await page.getByRole('button', { name: 'All (20)' }).click()
+    await page.getByRole('button', { name: 'All (39)' }).click()
+    await expect(localities.getByRole('button')).toHaveCount(39)
+    await expect(localities.getByRole('button', { name: 'Wadgaon Sheri', exact: true })).toBeVisible()
     await expect(localities.getByRole('button', { name: 'Baner' })).toBeDisabled()
     for (const area of areas.slice(2)) await page.getByRole('button', { name: 'Remove ' + area }).click()
     const timelineTop = () => page.getByRole('heading', { name: 'Move-in timeline' }).evaluate(el => el.getBoundingClientRect().top + scrollY)
