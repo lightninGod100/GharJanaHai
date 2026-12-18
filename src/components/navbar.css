@@ -106,6 +106,10 @@
   transition: height 0.34s var(--o1-ease);
 }
 
+.explore-page .ghj-nav-root .o1-inner {
+  width: min(1544px, calc(100% - 56px));
+}
+
 /* editorial hairline that spans the content column only (glass state) */
 .ghj-nav-root .o1-inner::after {
   content: '';
