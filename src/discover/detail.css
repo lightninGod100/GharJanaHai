@@ -342,7 +342,7 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
 .crumbs b{color:var(--body);font-weight:650}
 .crumbbar .sp{flex:1}
 .fp{max-width:1240px;margin:0 auto;padding:0 40px}
-.sim-sec{margin-top:clamp(36px,6vw,72px);padding-top:24px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.sim-sec{margin-top:clamp(27px,4.5vw,54px);padding-top:24px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .sim-head{margin-bottom:18px}
 .sim-head .eyebrow{color:var(--sienna)}
 .sim-head h2{font-size:clamp(23px,3vw,34px);line-height:1.17;margin-top:6px}
@@ -378,7 +378,7 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
 .mosaic .chip{z-index:2}
 .mosaic .chip.exp{top:auto;bottom:14px;right:14px}
 .mosaic .empty{min-height:260px;height:300px;grid-column:1/-1}
-.fp-grid{display:grid;grid-template-columns:minmax(0,1fr) 384px;gap:44px;align-items:start;padding-bottom:40px}
+.fp-grid{display:grid;grid-template-columns:minmax(0,1fr) 384px;gap:44px;align-items:start;padding-bottom:30px}
 .rail{position:sticky;top:84px;display:grid;gap:16px;padding-top:22px}
 .rail .tcard{padding-bottom:14px}
 .fp-main .mosaic{height:430px}
