@@ -122,7 +122,9 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 function scrollToCities(offset: number) {
   const el = document.getElementById('popular-cities')
   if (!el) return
-  const top = el.getBoundingClientRect().top + window.scrollY - offset
+  const scrolledBarHeight = window.matchMedia('(max-width: 768px)').matches ? 60 : 62
+  const effectiveOffset = offset > 0 ? Math.min(offset, scrolledBarHeight) : offset
+  const top = el.getBoundingClientRect().top + window.scrollY - effectiveOffset
   window.scrollTo({ top: Math.max(0, top), behavior: reducedMotion() ? 'auto' : 'smooth' })
 }
 
@@ -342,7 +344,7 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
   const tone = onHero && !scrolled ? 'glass' : 'ivory'
   const sheet = useMobileSheet(pathname)
   const sheetId = useId()
-  const onCities = useCitiesLanding(pathname, onHero ? 76 : 16)
+  const onCities = useCitiesLanding(pathname, onHero ? 62 : 16)
 
   const exploreOn = isExplore(pathname)
   const huntOn = pathname.startsWith('/hunt')

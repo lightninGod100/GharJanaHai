@@ -13,8 +13,22 @@ const groups = {
   vibe:['Vibe','peaceful|Peaceful','balanced|Balanced','social|Social'],
 }
 const toggles = {veg_only:'Vegetarian only',no_smoking:'No smoking',no_alcohol:'No alcohol',attached_washroom:'Attached washroom',show_brokers:'Show brokers'}
+const sourceOptions = [
+  { value: 'social', label: 'Social & direct (free)', chip: 'Social & direct' },
+  { value: 'portal', label: 'Portals (NoBroker, etc.)', chip: 'Portals' },
+] as const
+
+function chipLabel(key: string, value: string) {
+  if (key === 'source_type') return sourceOptions.find(option => option.value === value)?.chip
+  if (key === 'has_contact') return value === 'true' ? 'Has contact no.' : undefined
+  return key === 'category' || key === 'q' ? value : key.replaceAll('_', ' ') + (value === 'true' ? '' : ' ' + value)
+}
+
 export function readFilters(params:URLSearchParams): Filters {
   const f: Filters = {}
+  const source = params.get('source_type')
+  if (source === 'social' || source === 'portal') f.source_type = source
+  if (params.get('has_contact') === 'true') f.has_contact = true
   for (const [key,choices] of Object.entries(groups)) {
     const v=params.get(key)
     if (choices.slice(1).some(o=>o.split('|')[0]===v)) Object.assign(f,{[key]:key==='bhk'||key==='pg_sharing'?Number(v):v})
@@ -70,18 +84,39 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
   const city=<button className="city-pill" aria-expanded={pop==='city'} onClick={e=>open(e,'city')}>
     <i className="dot"/>Pune<span className="sep">·</span><span className="live">{cities.data?.find(c=>c.slug==='pune')?.live_count??'…'} live</span><Icon name="chevron"/></button>
   const budget=filters.min_rent!==undefined||filters.max_rent!==undefined
-  const chips=Array.from(params).filter(([key])=>key!=='open'&&key!=='city'&&key!=='pin'&&key!=='hub')
+  const social = filters.source_type === 'social'
+  const chips = Array.from(params).flatMap(([key, value]) => {
+    if (['open', 'city', 'pin', 'hub'].includes(key)) return []
+    const label = chipLabel(key, value)
+    return label === undefined ? [] : [{ key, label }]
+  })
   return <><div className="top" ref={top}><Navbar surface="app" />
     <div className="cmd"><div className="cmd-row">{city}<div className="seg" role="group" aria-label="Category">
     {([['','All'],['room','Rooms'],['flat','Full Flats'],['pg','PGs']] as const).map(([v,t])=><button key={t} aria-pressed={(category??'')===v} onClick={()=>update({category:v||null,...(v==='pg'?{bhk:null}:v?{pg_sharing:null}:{})})}>{t}</button>)}</div>
     <button className={'ctl'+(budget?' on':'')} id="budgetBtn" aria-expanded={pop==='budget'} onClick={e=>open(e,'budget')}><Icon name="budget"/>Budget<Icon name="chevron"/></button>
     <button className={'ctl'+(office?' on':'')} id="officeBtn" aria-expanded={pop==='office'} onClick={e=>open(e,'office')}><Icon name="briefcase"/>{office||'Near office'}<Icon name="chevron"/></button>
     <button className="ctl" id="allBtn" aria-expanded={pop==='filters'} onClick={e=>open(e,'filters')}><Icon name="filters"/>All filters<b id="allBadge" className="badge" hidden={!strict}>{strict}</b></button>
+    <button className={'ctl'+(social?' on':'')} aria-pressed={social} onClick={()=>update({source_type:social?null:'social'})}>Social &amp; direct</button>
     <label className="switch push"><input type="checkbox" checked={!!filters.show_brokers} onChange={e=>update({show_brokers:e.target.checked?'true':null})}/><span className="track"/>Show brokers</label></div>
-    <div className="chips" hidden={!chips.length&&!office&&!params.has('hub')}>{chips.map(([k,v])=><span className="chip" key={k}>{k==='category'||k==='q'?v:k.replaceAll('_',' ')+(v==='true'?'':' '+v)}<button aria-label={'Remove '+k} onClick={()=>update({[k]:null})}>×</button></span>)}
+    <div className="chips" hidden={!chips.length&&!office&&!params.has('hub')}>{chips.map(({key,label})=><span className="chip" key={key}>{label}<button aria-label={'Remove '+(['source_type','has_contact'].includes(key)?label:key)} onClick={()=>update({[key]:null})}>×</button></span>)}
     {(office||params.get('hub'))&&<span className="chip">{office||params.get('hub')}<button aria-label="Clear office" onClick={()=>onHub(null)}>×</button></span>}<button className="clear" onClick={clear}>Clear all</button></div></div></div>
     {pop==='filters'?<><div className="scrim open" onClick={close}/><div ref={panel} className="drawer open" role="dialog" aria-modal="true" aria-label="All filters">
       <div className="dr-head"><h2>All filters</h2><button className="xbtn" onClick={close} aria-label="Close filters">×</button></div><div className="dr-body">
+      <section className="fgroup source-contact" aria-labelledby="source-contact-heading">
+        <h3 id="source-contact-heading">Source &amp; contact</h3>
+        <h4 id="listing-source-label">Listing source</h4>
+        <div className="opts" role="group" aria-labelledby="listing-source-label" aria-describedby="listing-source-hint">
+          {sourceOptions.map(({value,label})=><button key={value} className="opt" aria-pressed={filters.source_type===value}
+            onClick={()=>update({source_type:filters.source_type===value?null:value})}>{label}</button>)}
+        </div>
+        <p id="listing-source-hint">Social &amp; direct posts let you reach owners or flatmates without portal paywalls.</p>
+        <label className="tgl">Has contact number
+          <input type="checkbox" checked={filters.has_contact===true} aria-describedby="has-contact-hint"
+            onChange={e=>update({has_contact:e.target.checked?'true':null})}/>
+          <span className="track"/>
+        </label>
+        <p id="has-contact-hint">Only show listings with a contact number or direct intro.</p>
+      </section>
       {Object.entries(groups).filter(([k])=>!(k==='bhk'&&category==='pg'||k==='pg_sharing'&&category&&category!=='pg')).map(([k,[label,...opts]])=><div className="fgroup" key={k}><h3>{label}</h3><div className="opts">
       {opts.map(o=>{const [v,t]=o.split('|');return <button key={v} className="opt" aria-pressed={params.get(k)===v} onClick={()=>update({[k]:params.get(k)===v?null:v!})}>{t}</button>})}</div></div>)}
       <div className="fgroup"><h3>Move in by</h3><input className="date-in" aria-label="Move in by" type="date" value={filters.move_in_by??''} onChange={e=>update({move_in_by:e.target.value||null})}/></div>

@@ -84,8 +84,11 @@
 
 /* glass layer: a soft photographic wash, not a box */
 .ghj-nav-root .o1-bar::after {
-  background: linear-gradient(180deg, rgba(20, 15, 11, 0.52) 0%, rgba(20, 15, 11, 0.2) 62%, rgba(20, 15, 11, 0) 100%);
   opacity: 0;
+}
+
+.ghj-nav-root[data-nav-surface='hero'] .o1-bar::after {
+  background: linear-gradient(180deg, rgba(20, 15, 11, 0.52) 0%, rgba(20, 15, 11, 0.2) 62%, rgba(20, 15, 11, 0) 100%);
 }
 
 .ghj-nav-root[data-tone='glass'] .o1-bar { color: #fff; }
@@ -111,9 +114,12 @@
   right: 0;
   bottom: 0;
   height: 1px;
-  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.26) 12%, rgba(255, 255, 255, 0.26) 88%, rgba(255, 255, 255, 0));
   opacity: 0;
   transition: opacity 0.3s var(--o1-ease);
+}
+
+.ghj-nav-root[data-nav-surface='hero'] .o1-inner::after {
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.26) 12%, rgba(255, 255, 255, 0.26) 88%, rgba(255, 255, 255, 0));
 }
 
 .ghj-nav-root[data-tone='glass'] .o1-inner::after { opacity: 1; }

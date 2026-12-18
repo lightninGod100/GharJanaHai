@@ -74,7 +74,10 @@
     gap: clamp(28px, 5vw, 76px);
   }
 
-  .ed-page-faq { grid-template-columns: minmax(0, .76fr) minmax(0, 1.24fr); }
+  .ed-page-faq {
+    grid-template-columns: minmax(0, .76fr) minmax(0, 1.24fr);
+    padding-bottom: clamp(24px, 3vw, 40px);
+  }
   .ed-page-faq-intro { position: sticky; top: 96px; }
   .ed-page-faq-intro .ed-page-actions { margin-top: 1.5rem; gap: 8px; }
   .ed-page-count { margin-top: .8rem; color: var(--ed-muted); font-size: .85rem; }
@@ -122,9 +125,9 @@
     grid-template-columns: 2.6ch minmax(0, 1fr) 1rem;
     align-items: baseline;
     gap: clamp(12px, 2vw, 24px);
-    padding: 1.1rem 0;
+    padding: 1.05rem 0;
     cursor: pointer;
-    font-size: clamp(1rem, 1.55vw, 1.2rem);
+    font-size: clamp(.9rem, 1.35vw, 1.06rem);
     font-weight: 720;
     list-style: none;
   }

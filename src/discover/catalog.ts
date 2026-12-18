@@ -49,6 +49,8 @@ type Cursor = { sort_at: string; key: string; scope: object }
 type CatalogPage = { cards: Card[]; pins: Pin[]; pins_truncated: boolean; next_cursor: Cursor | null }
 
 export type Filters = Partial<{
+  source_type: 'social' | 'portal'
+  has_contact: boolean
   min_rent: number
   max_rent: number
   bhk: number

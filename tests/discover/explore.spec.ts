@@ -119,3 +119,54 @@ test('a pin outside the first page opens Details using one listing lookup', asyn
   expect(catalogRequests).toBe(1)
   expect(detailRequests).toBe(1)
 })
+
+for (const width of [1440, 390]) {
+  test('Explore source and contact filters at ' + width, async ({ page }) => {
+    const { url } = devEnv()
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    const discover = (filters: Record<string, string | boolean>) => page.waitForRequest(request => {
+      if (request.url() !== url + '/rest/v1/rpc/discover') return false
+      const { filters: actual, cursor } = request.postDataJSON().p_query
+      return cursor === null && Object.keys(actual).length === Object.keys(filters).length &&
+        Object.entries(filters).every(([key, value]) => actual[key] === value)
+    })
+    const initialRequest = discover({})
+    await page.goto('/explore')
+    await initialRequest
+
+    const quick = page.getByRole('button', { name: 'Social & direct', exact: true })
+    const socialRequest = discover({ source_type: 'social' })
+    await quick.click({ timeout: 5000 })
+    await expect(quick).toHaveClass(/\bon\b/)
+    await expect(quick).toHaveAttribute('aria-pressed', 'true')
+    await expect(page).toHaveURL(/source_type=social/)
+    await socialRequest
+
+    await page.getByRole('button', { name: /All filters/ }).click()
+    const drawer = page.getByRole('dialog', { name: 'All filters' })
+    const portalRequest = discover({ source_type: 'portal' })
+    await drawer.getByRole('button', { name: 'Portals (NoBroker, etc.)' }).click()
+    await expect(page).toHaveURL(/source_type=portal/)
+    await portalRequest
+
+    const contactRequest = discover({ source_type: 'portal', has_contact: true })
+    await drawer.getByText('Has contact number', { exact: true }).click()
+    await expect(drawer.getByRole('checkbox', { name: 'Has contact number' })).toBeChecked()
+    await expect(page).toHaveURL(/has_contact=true/)
+    await contactRequest
+    const horizontalOverflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    expect(await horizontalOverflow()).toBe(0)
+
+    await drawer.getByRole('button', { name: 'Close filters' }).click()
+    await expect(page.getByRole('button', { name: 'Remove Portals' })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Remove Has contact no.' })).toBeVisible()
+    await expect(quick).toHaveAttribute('aria-pressed', 'false')
+    expect(await horizontalOverflow()).toBe(0)
+    await expect(page.locator('body')).not.toContainText(/whatsapp/i)
+    expect(await page.locator('.explore-page').evaluate(root =>
+      Array.from(root.querySelectorAll('*')).filter(element =>
+        ['', '::before', '::after'].some(pseudo => getComputedStyle(element, pseudo).backgroundImage.includes('gradient(')),
+      ).length,
+    )).toBe(0)
+  })
+}
