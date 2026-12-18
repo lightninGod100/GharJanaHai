@@ -1,27 +1,179 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
 import { clearIntent } from '../auth/intent'
+import { Icon } from '../discover/ExploreIcon'
 import { supabase } from '../supabase'
 import './account.css'
 
-type Profile = {
+type GenderOption = '' | 'woman' | 'man' | 'non_binary' | 'prefer_not_to_say'
+
+const GENDER_OPTIONS: { value: GenderOption; label: string }[] = [
+  { value: '', label: 'Not specified' },
+  { value: 'woman', label: 'Woman' },
+  { value: 'man', label: 'Man' },
+  { value: 'non_binary', label: 'Non-binary' },
+  { value: 'prefer_not_to_say', label: 'Prefer not to say' },
+]
+
+const ACCOUNT_CITIES = ['Pune', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Delhi NCR', 'Chennai'] as const
+
+type AccountProfile = {
   full_name: string | null
   email: string | null
   avatar_url: string | null
   provider: string
   default_city: string
+  phone?: string | null
+  gender?: GenderOption | null
   created_at: string
   last_sign_in_at: string | null
 }
 
-type Account = {
-  profile: Profile
-  counts: { saved_leads: number; posted_rooms: number; flat_searches: number; import_drafts: number }
+type AccountCounts = {
+  saved_leads: number
+  posted_rooms: number
+  flat_searches: number
+  import_drafts: number
 }
 
-const cities = ['Pune', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Delhi NCR', 'Chennai']
-const memberDate = new Intl.DateTimeFormat('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' })
+type AccountDraft = {
+  full_name: string
+  default_city: string
+  phone: string
+  gender: GenderOption
+}
+
+type AccountViewProps = {
+  profile: AccountProfile
+  counts: AccountCounts
+  draft: AccountDraft
+  onChange: (patch: Partial<AccountDraft>) => void
+  dirty: boolean
+  saving: boolean
+  saved: boolean
+  saveError: string
+  onSave: () => void
+  onReset: () => void
+  deleting: boolean
+  deleteError: string
+  onDelete: () => void
+  onCancelDelete: () => void
+}
+
+function AccountSettings({
+  profile, counts, draft, onChange, dirty, saving, saved, saveError, onSave, onReset,
+  deleting, deleteError, onDelete, onCancelDelete,
+}: AccountViewProps) {
+  const [confirming, setConfirming] = useState(false)
+  const [confirmation, setConfirmation] = useState('')
+  const [failedAvatar, setFailedAvatar] = useState('')
+  const deleteButton = useRef<HTMLButtonElement>(null)
+  const name = profile.full_name?.trim() || profile.email?.split('@')[0] || 'Member'
+  const initials = name.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join('').toUpperCase()
+  const joined = new Date(profile.created_at)
+  const google = profile.provider.toLowerCase() === 'google'
+  const activity = [
+    { title: 'Saved listings', to: '/hunt', count: counts.saved_leads, icon: 'heart' },
+    { title: 'Intro requests & rooms', to: '/requests', count: counts.posted_rooms, icon: 'hub', unit: 'posted rooms' },
+    { title: 'AI Import', to: '/import', count: counts.import_drafts, icon: 'case', unit: 'import drafts' },
+    { title: 'Flat searches', to: '/post-search', count: counts.flat_searches, icon: 'pin' },
+  ] as const
+
+  return <div className="account-page">
+    <div className="astra-workspace">
+      <h1>Account &amp; settings</h1>
+      <div className="astra-columns">
+        <aside className="astra-rail">
+          <div className="astra-identity">
+            <div className="astra-avatar" aria-hidden="true">
+              {profile.avatar_url && failedAvatar !== profile.avatar_url
+                ? <img src={profile.avatar_url} alt="" referrerPolicy="no-referrer" onError={() => setFailedAvatar(profile.avatar_url!)} />
+                : initials}
+            </div>
+            <h2>{name}</h2>
+            <p>{profile.email}</p>
+            {google && <span className="astra-provider"><b aria-hidden="true">G</b> Google sign-in</span>}
+            {Number.isFinite(joined.getTime()) && <small>Member since {joined.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</small>}
+          </div>
+          <nav aria-label="My Hunt">
+            <h3>My Hunt</h3>
+            {activity.map(item => <Link key={item.to} to={item.to}>
+              <span className="astra-icon" aria-hidden="true"><Icon name={item.icon} /></span>
+              <span>{item.title}</span>
+              <span className="astra-count" title={'unit' in item ? item.unit : item.title}>{item.count.toLocaleString('en-IN')}{'unit' in item && <span className="astra-sr"> {item.unit}</span>}</span>
+              <span className="astra-arrow" aria-hidden="true">›</span>
+            </Link>)}
+          </nav>
+        </aside>
+
+        <div className="astra-settings">
+          <form className="astra-card" onSubmit={e => { e.preventDefault(); if (dirty && !saving) onSave() }}>
+            <div className="astra-body">
+              <h2>Personal details</h2>
+              <fieldset disabled={saving || deleting} className="astra-fields">
+                <label>Display name
+                  <input autoComplete="name" value={draft.full_name} onChange={e => onChange({ full_name: e.target.value })} />
+                </label>
+                <label>Email
+                  <input type="email" readOnly value={profile.email ?? ''} aria-describedby="astra-email-note" />
+                  <small id="astra-email-note">{google ? 'Managed by your Google account.' : 'Linked to your sign-in account.'}</small>
+                </label>
+                <label><span>Phone number <em>(optional)</em></span>
+                  <input type="tel" autoComplete="tel" placeholder="+91 98765 43210" value={draft.phone} onChange={e => onChange({ phone: e.target.value })} aria-describedby="astra-phone-note" />
+                  <small id="astra-phone-note">Never shown publicly unless you approve an intro.</small>
+                </label>
+                <label><span>Gender <em>(optional)</em></span>
+                  <select value={draft.gender} onChange={e => onChange({ gender: e.target.value as typeof draft.gender })}>
+                    {GENDER_OPTIONS.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                </label>
+                <label>Preferred city
+                  <select value={draft.default_city} onChange={e => onChange({ default_city: e.target.value })} aria-describedby="astra-city-note">
+                    {draft.default_city && !ACCOUNT_CITIES.some(city => city === draft.default_city) && <option>{draft.default_city}</option>}
+                    {ACCOUNT_CITIES.map(city => <option key={city}>{city}</option>)}
+                  </select>
+                  <small id="astra-city-note">Pune is live today.</small>
+                </label>
+              </fieldset>
+            </div>
+            <div className="astra-footer">
+              {saveError ? <small role="alert">{saveError}</small> : <small role="status">{saved ? 'Changes saved' : dirty ? 'Unsaved changes' : ''}</small>}
+              <div className="astra-actions">
+                <button type="button" disabled={!dirty || saving || deleting} onClick={onReset}>Discard</button>
+                <button className="astra-save" disabled={!dirty || saving || deleting}>{saving ? 'Saving…' : 'Save changes'}</button>
+              </div>
+            </div>
+          </form>
+
+          <section className="astra-card astra-delete">
+            <h2>Delete account</h2>
+            <p>Permanently deletes your profile, saved listings, imports, rooms, and flat searches. This can't be undone.</p>
+            <button ref={deleteButton} hidden={confirming} className="astra-danger" disabled={saving} type="button" onClick={() => setConfirming(true)}>Delete account</button>
+            {confirming && <form onSubmit={e => { e.preventDefault(); if (confirmation === 'DELETE' && !deleting && !saving) onDelete() }}>
+              <label>Type DELETE to confirm
+                <input autoFocus disabled={deleting} autoComplete="off" spellCheck={false} value={confirmation} onChange={e => setConfirmation(e.target.value)} />
+              </label>
+              {deleteError && <small role="alert">{deleteError}</small>}
+              <div className="astra-actions">
+                <button type="button" disabled={deleting} onClick={() => {
+                  setConfirming(false)
+                  setConfirmation('')
+                  onCancelDelete()
+                  requestAnimationFrame(() => deleteButton.current?.focus())
+                }}>Cancel</button>
+                <button className="astra-confirm" disabled={deleting || saving || confirmation !== 'DELETE'}>{deleting ? 'Deleting…' : 'Permanently delete account'}</button>
+              </div>
+            </form>}
+          </section>
+        </div>
+      </div>
+    </div>
+  </div>
+}
+
+type Account = { profile: AccountProfile; counts: AccountCounts }
+
 const accountKey = (owner: string) => ['account', owner] as const
 
 function client() {
@@ -29,85 +181,38 @@ function client() {
   return supabase
 }
 
-function ProfileSettings({ owner, profile }: { owner: string; profile: Profile }) {
-  const cache = useQueryClient()
-  const [name, setName] = useState(profile.full_name ?? '')
-  const [city, setCity] = useState(profile.default_city)
-  const [failedPhoto, setFailedPhoto] = useState<string | null>(null)
-  const save = useMutation({
-    mutationFn: async () => {
-      const { data, error } = await client().rpc('update_my_profile', { p_full_name: name.trim(), p_default_city: city.trim() })
-      if (error) throw error
-      return data as Profile
-    },
-    onSuccess: updated => {
-      setName(updated.full_name ?? '')
-      setCity(updated.default_city)
-      cache.setQueryData<Account>(accountKey(owner), current => current && { ...current, profile: updated })
-    },
-  })
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (!save.isPending) save.mutate()
-  }
-
-  const label = profile.full_name || profile.email || 'Account'
-  const cityOptions = cities.includes(profile.default_city) ? cities : [profile.default_city, ...cities]
-
-  return <>
-    <div className="account-identity">
-      <span className="account-avatar" aria-hidden="true">
-        {profile.avatar_url && failedPhoto !== profile.avatar_url
-          ? <img src={profile.avatar_url} alt="" referrerPolicy="no-referrer" onError={() => setFailedPhoto(profile.avatar_url)} />
-          : label.charAt(0).toUpperCase()}
-      </span>
-      <div className="account-identity-copy">
-        <strong>{label}</strong>
-        {profile.email && profile.email !== label && <p>{profile.email}</p>}
-        <p>Member since <time dateTime={profile.created_at}>{memberDate.format(new Date(profile.created_at))}</time></p>
-      </div>
-      {profile.provider === 'google' && <span className="account-provider">Signed in with Google</span>}
-    </div>
-    <form onSubmit={submit}>
-      <fieldset disabled={save.isPending} className="account-fields">
-        <label>Display name<input autoComplete="name" maxLength={100} value={name}
-          onChange={event => { setName(event.target.value); save.reset() }} /></label>
-        <label>Default city<select value={city} required
-          onChange={event => { setCity(event.target.value); save.reset() }}>
-          {cityOptions.map(option => <option key={option}>{option}</option>)}
-        </select></label>
-      </fieldset>
-      <div className="account-actions">
-        <button className="account-button account-primary" disabled={save.isPending}>{save.isPending ? 'Saving…' : 'Save changes'}</button>
-        {save.isSuccess && <p role="status">Changes saved.</p>}
-        {save.isError && <p className="account-error" role="alert">Couldn’t save your changes. Try again.</p>}
-      </div>
-    </form>
-  </>
-}
-
-export function AccountPage({ owner }: { owner: string }) {
+function EditableAccount({ owner, account }: { owner: string; account: Account }) {
   const navigate = useNavigate()
   const cache = useQueryClient()
-  const [confirming, setConfirming] = useState(false)
-  const [confirmation, setConfirmation] = useState('')
-  const account = useQuery({
-    queryKey: accountKey(owner),
-    queryFn: async () => {
-      const { data, error } = await client().rpc('get_my_account')
+  const [edits, setEdits] = useState<Partial<AccountDraft>>({})
+  const { profile, counts } = account
+  const initial: AccountDraft = {
+    full_name: profile.full_name ?? '',
+    default_city: profile.default_city || 'Pune',
+    phone: profile.phone ?? '',
+    gender: profile.gender ?? '',
+  }
+  const draft = { ...initial, ...edits }
+  const dirty = draft.full_name !== initial.full_name || draft.default_city !== initial.default_city ||
+    draft.phone !== initial.phone || draft.gender !== initial.gender
+
+  const save = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await client().rpc('update_my_profile', {
+        p_full_name: draft.full_name.trim(),
+        p_default_city: draft.default_city.trim(),
+        p_phone: draft.phone.trim() || null,
+        p_gender: draft.gender || null,
+      })
       if (error) throw error
-      return data as Account
+      return data as AccountProfile
+    },
+    onSuccess: updated => {
+      cache.setQueryData<Account>(accountKey(owner), current => current && { ...current, profile: updated })
+      setEdits({})
     },
   })
-  const leaveAccount = () => {
-    cache.removeQueries({ predicate: query => query.queryKey.includes(owner) })
-    try {
-      clearIntent()
-    } finally {
-      navigate('/', { replace: true })
-    }
-  }
+
   const erase = useMutation({
     mutationFn: async () => {
       const backend = client()
@@ -116,69 +221,64 @@ export function AccountPage({ owner }: { owner: string }) {
       await backend.auth.signOut({ scope: 'local' })
     },
     onSuccess: () => {
+      cache.removeQueries({ predicate: query => query.queryKey.includes(owner) })
       try {
         localStorage.removeItem('gharjanahai:disclaimer-v1')
       } finally {
-        leaveAccount()
+        try {
+          clearIntent()
+        } finally {
+          navigate('/', { replace: true })
+        }
       }
     },
   })
-  const counts = account.data?.counts
-  const activity = [
-    { to: '/hunt', title: 'My Hunt', detail: 'Saved leads', count: counts?.saved_leads },
-    { to: '/requests', title: 'Intro requests & rooms', detail: 'Posted rooms', count: counts?.posted_rooms },
-    { to: '/import', title: 'AI Import', detail: 'Import drafts', count: counts?.import_drafts },
-    { to: '/post-search', title: 'Flat searches', detail: 'Flat searches', count: counts?.flat_searches },
-  ]
+
+  return <AccountSettings
+    profile={profile}
+    counts={counts}
+    draft={draft}
+    dirty={dirty}
+    saving={save.isPending}
+    saved={save.isSuccess && !dirty}
+    saveError={save.isError ? 'Couldn?t save your changes. Try again.' : ''}
+    onChange={patch => {
+      setEdits(current => ({ ...current, ...patch }))
+      save.reset()
+    }}
+    onSave={() => save.mutate()}
+    onReset={() => {
+      setEdits({})
+      save.reset()
+    }}
+    deleting={erase.isPending}
+    deleteError={erase.isError ? 'Couldn?t complete account deletion. Try again.' : ''}
+    onDelete={() => erase.mutate()}
+    onCancelDelete={erase.reset}
+  />
+}
+
+export function AccountPage({ owner }: { owner: string }) {
+  const account = useQuery({
+    queryKey: accountKey(owner),
+    queryFn: async () => {
+      const { data, error } = await client().rpc('get_my_account')
+      if (error) throw error
+      return data as Account
+    },
+  })
+
+  if (account.data) return <EditableAccount key={owner} owner={owner} account={account.data} />
 
   return <div className="account-page">
-    <h1>Account &amp; settings</h1>
-
-    <section className="account-section" aria-labelledby="account-profile-title">
-      <h2 id="account-profile-title">Profile &amp; settings</h2>
-      {account.isPending && <p role="status">Loading your account…</p>}
-      {account.isError && <div className="account-actions">
-        <p className="account-error" role="alert">Couldn’t load your profile.</p>
-        <button className="account-button" onClick={() => { void account.refetch() }}>Try again</button>
-      </div>}
-      {account.data && <ProfileSettings owner={owner} profile={account.data.profile} />}
-    </section>
-
-    <section className="account-section" aria-labelledby="account-activity-title">
-      <h2 id="account-activity-title">Your activity</h2>
-      <ul className="account-activity">
-        {activity.map(({ to, title, detail, count }) => <li key={to}>
-          <Link to={to}>
-            <span>{title}</span><small>{title === detail ? '' : detail}</small>
-            {count !== undefined && <strong>{count}</strong>}
-          </Link>
-        </li>)}
-      </ul>
-    </section>
-
-    <section className="account-section account-delete" aria-labelledby="account-delete-title">
-      <h2 id="account-delete-title">Delete account</h2>
-      <p>Permanently deletes your profile, saved leads, imports, rooms, and flat searches. This can’t be undone.</p>
-      {confirming ? <form onSubmit={event => {
-        event.preventDefault()
-        if (confirmation === 'DELETE' && !erase.isPending) erase.mutate()
-      }}>
-        <label>Type DELETE to confirm
-          <input autoComplete="off" spellCheck={false} value={confirmation} disabled={erase.isPending}
-            onChange={event => setConfirmation(event.target.value)} />
-        </label>
-        <div className="account-actions">
-          <button className="account-button account-danger" disabled={confirmation !== 'DELETE' || erase.isPending}>
-            {erase.isPending ? 'Deleting account…' : 'Permanently delete account'}
-          </button>
-          <button className="account-button" type="button" disabled={erase.isPending} onClick={() => {
-            setConfirming(false)
-            setConfirmation('')
-            erase.reset()
-          }}>Cancel</button>
-        </div>
-        {erase.isError && <p className="account-error" role="alert">Couldn’t complete account deletion. Try again.</p>}
-      </form> : <button className="account-button account-delete-trigger" onClick={() => setConfirming(true)}>Delete account</button>}
-    </section>
+    <div className="astra-workspace">
+      <h1>Account &amp; settings</h1>
+      <div className="astra-card astra-body astra-settings">
+        {account.isPending ? <p role="status">Loading your account?</p> : <>
+          <p role="alert">Couldn?t load your profile.</p>
+          <button type="button" disabled={account.isFetching} onClick={() => void account.refetch()}>Try again</button>
+        </>}
+      </div>
+    </div>
   </div>
 }
