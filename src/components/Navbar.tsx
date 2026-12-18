@@ -100,24 +100,40 @@ function useRouteClosedState(pathname: string) {
   return [open, setOpen] as const
 }
 
-function useScrolled(enabled: boolean, threshold: number) {
-  const [scrolled, setScrolled] = useState(false)
+function useHeroScroll(enabled: boolean, threshold: number) {
+  const [state, setState] = useState({ scrolled: false, atBottom: false })
   useEffect(() => {
     if (!enabled) return
     let frame = 0
-    const read = () => { frame = 0; setScrolled(window.scrollY > threshold) }
+    const read = () => {
+      frame = 0
+      const maxScroll = document.documentElement.scrollHeight - window.innerHeight
+      const nextScrolled = window.scrollY > threshold
+      const nextAtBottom = maxScroll > threshold && window.scrollY >= maxScroll - 24
+      setState((prev) =>
+        prev.scrolled === nextScrolled && prev.atBottom === nextAtBottom
+          ? prev
+          : { scrolled: nextScrolled, atBottom: nextAtBottom }
+      )
+    }
     const onScroll = () => { if (!frame) frame = window.requestAnimationFrame(read) }
     frame = window.requestAnimationFrame(read)
     window.addEventListener('scroll', onScroll, { passive: true })
+    window.addEventListener('resize', onScroll, { passive: true })
     return () => {
       window.removeEventListener('scroll', onScroll)
+      window.removeEventListener('resize', onScroll)
       if (frame) window.cancelAnimationFrame(frame)
     }
   }, [enabled, threshold])
-  return enabled && scrolled
+  return { scrolled: enabled && state.scrolled, atBottom: enabled && state.atBottom }
 }
 
 const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+function scrollToTop(smooth: boolean) {
+  window.scrollTo({ top: 0, left: 0, behavior: smooth && !reducedMotion() ? 'smooth' : 'auto' })
+}
 
 function scrollToCities(offset: number) {
   const el = document.getElementById('popular-cities')
@@ -137,11 +153,14 @@ function scrollToCities(offset: number) {
 function useCitiesLanding(pathname: string, offset: number) {
   const landing = useRef({ pathname, offset })
   useEffect(() => {
-    // mount-only: land the section after a cross-page navigation to /#popular-cities
+    // mount-only: land at top on plain '/' or land the Cities section on '/#popular-cities'
     const { pathname: p, offset: o } = landing.current
-    if (p !== '/' || window.location.hash !== '#popular-cities') return
-    const t = window.setTimeout(() => scrollToCities(o), 90)
-    return () => window.clearTimeout(t)
+    if (p !== '/') return
+    if (window.location.hash === '#popular-cities') {
+      const t = window.setTimeout(() => scrollToCities(o), 90)
+      return () => window.clearTimeout(t)
+    }
+    if (!window.location.hash) scrollToTop(false)
   }, [])
   return useCallback(() => {
     if (pathname === '/') window.setTimeout(() => scrollToCities(offset), 60)
@@ -345,11 +364,20 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
   }
 
   const onHero = surface === 'hero'
-  const scrolled = useScrolled(onHero, 28)
+  const { scrolled, atBottom } = useHeroScroll(onHero, 28)
   const tone = onHero && !scrolled ? 'glass' : 'ivory'
   const sheet = useMobileSheet(pathname)
   const sheetId = useId()
   const onCities = useCitiesLanding(pathname, onHero ? 62 : 16)
+  const onBrandClick = useCallback(() => {
+    leaveAuth()
+    if (pathname === '/') {
+      scrollToTop(true)
+    } else {
+      scrollToTop(false)
+      window.setTimeout(() => scrollToTop(false), 0)
+    }
+  }, [leaveAuth, pathname])
 
   const exploreOn = isExplore(pathname)
   const huntOn = pathname.startsWith('/hunt')
@@ -418,11 +446,11 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
   )
 
   return (
-    <div className="ghj-nav-root" data-nav-surface={surface} data-tone={tone}>
+    <div className="ghj-nav-root" data-nav-surface={surface} data-tone={tone} data-nav-hidden={atBottom && !sheet.open ? 'true' : undefined}>
       {onHero && <div className="o1-spacer" aria-hidden="true" />}
       <header className="o1-bar" inert={sheet.open}>
         <div className="o1-inner">
-          <Link to="/" className="o1-brand" aria-label="GharJanaHai — home" onClick={leaveAuth}>
+          <Link to="/" className="o1-brand" aria-label="GharJanaHai — home" onClick={onBrandClick}>
             <span className="o1-mark"><HouseMark /></span>
             <span className="o1-word">GharJanaHai</span>
           </Link>
@@ -508,7 +536,7 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
           <div className="o1-scrim" onClick={sheet.dismiss} aria-hidden="true" />
           <div ref={sheet.sheetRef} id={sheetId} className="o1-sheet" role="dialog" aria-modal="true" aria-label="Site menu" onKeyDown={sheet.trap}>
             <div className="o1-sheet-head">
-              <Link to="/" className="o1-brand" onClick={() => { sheet.setOpen(false); leaveAuth() }}>
+              <Link to="/" className="o1-brand" onClick={() => { sheet.setOpen(false); onBrandClick() }}>
                 <span className="o1-mark"><HouseMark /></span>
                 <span className="o1-word">GharJanaHai</span>
               </Link>

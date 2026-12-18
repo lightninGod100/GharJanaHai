@@ -53,6 +53,13 @@
   top: 0;
   left: 0;
   right: 0;
+  transition: transform 0.28s var(--o1-ease), opacity 0.24s var(--o1-ease), color 0.3s var(--o1-ease);
+}
+
+.ghj-nav-root[data-nav-hidden='true'] .o1-bar {
+  transform: translateY(-100%);
+  opacity: 0;
+  pointer-events: none;
 }
 
 /* ivory layer (frosted on the homepage, solid on inner pages) */
@@ -72,10 +79,8 @@
 }
 
 .ghj-nav-root[data-nav-surface='hero'] .o1-bar::before {
-  background: rgba(255, 252, 247, 0.86);
-  -webkit-backdrop-filter: saturate(1.5) blur(18px);
-  backdrop-filter: saturate(1.5) blur(18px);
-  box-shadow: 0 1px 0 var(--o1-line), 0 14px 32px -22px rgba(27, 24, 20, 0.42);
+  background: #ffffff;
+  box-shadow: 0 1px 0 #000000;
 }
 
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -104,6 +109,10 @@
   height: var(--o1-h);
   margin: 0 auto;
   transition: height 0.34s var(--o1-ease);
+}
+
+.ghj-nav-root[data-nav-surface='hero'] .o1-inner {
+  width: min(88%, 1280px);
 }
 
 .explore-page .ghj-nav-root .o1-inner {
