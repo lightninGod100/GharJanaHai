@@ -1,4 +1,4 @@
-import { Link, Route, Routes } from 'react-router-dom'
+import { Route, Routes } from 'react-router-dom'
 import { DisclaimerModal } from './components/DisclaimerModal'
 import { Home } from './home/Home'
 import { Discovery } from './discover/Discovery'
@@ -12,6 +12,9 @@ import { PostRoom } from './post/PostRoom'
 import { Requests } from './connect/Requests'
 import { CuratorOnly,CuratorQueue } from './curation/Queue'
 import { Waitlist } from './waitlist/Waitlist'
+import { Faq } from './pages/Faq'
+import { Support } from './pages/Support'
+import { NotFound } from './pages/NotFound'
 
 export default function App() {
   return (
@@ -36,15 +39,9 @@ export default function App() {
         <Route path="/curator/intake/:id?" element={<HuntAccess>{owner=><CuratorOnly owner={owner}>
           <ImportPage owner={owner} curation/>
         </CuratorOnly>}</HuntAccess>}/>
-        <Route
-          path="*"
-          element={
-            <main>
-              <h1>Page not found</h1>
-              <Link to="/">Back to GharJanaHai</Link>
-            </main>
-          }
-        />
+        <Route path="/faq" element={<Faq />} />
+        <Route path="/support" element={<Support />} />
+        <Route path="*" element={<NotFound />} />
       </Routes>
     </>
   )

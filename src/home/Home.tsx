@@ -199,6 +199,7 @@ export function Home() {
         <a href="/import">AI Import</a>
         <a href="/hunt">My Hunt</a>
         <a href="/post">Post a Room</a>
+        <a href="/waitlist">For Landlords / PG Owners</a>
         <a href="#brokers">Connect with brokers</a>
       </div>
       <div className="ed-foot-col">
@@ -206,10 +207,12 @@ export function Home() {
         <span>Honest cost · Direct first</span>
         <span>Phone stays private</span>
         <span>Brokers kept separate</span>
+        <a href="/faq">FAQ</a>
+        <a href="/support">Support &amp; removal</a>
       </div>
     </div>
     <div className="ed-foot-bottom">
-      <p className="ed-foot-removal">We aggregate public links and never book on your behalf — owners or portals can request instant removal.</p>
+      <p className="ed-foot-removal">We aggregate public links and never book on your behalf — owners or portals can <a href="/support">request instant removal</a>.</p>
       <span>© 2026 GharJanaHai</span>
       <a href="#top">Back to top <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21V3m-7 7 7-7 7 7"/></svg></a>
     </div>

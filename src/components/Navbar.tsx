@@ -1,4 +1,4 @@
-﻿import {
+import {
   useCallback,
   useEffect,
   useId,
@@ -365,14 +365,14 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
 
   const helpRows = (close: () => void) => (
     <>
-        <button type="button" className="o1-row" data-nav-item="" onClick={close}>
-          <Icon name="help" className="o1-row-icon" />
-          <span className="o1-row-copy"><b>FAQ</b></span>
-        </button>
-        <button type="button" className="o1-row" data-nav-item="" onClick={close}>
-          <Icon name="support" className="o1-row-icon" />
-          <span className="o1-row-copy"><b>Support</b></span>
-        </button>
+      <Link to="/faq" className="o1-row" data-nav-item="" aria-current={current(pathname === '/faq')} onClick={close}>
+        <Icon name="help" className="o1-row-icon" />
+        <span className="o1-row-copy"><b>FAQ</b></span>
+      </Link>
+      <Link to="/support" className="o1-row" data-nav-item="" aria-current={current(pathname === '/support')} onClick={close}>
+        <Icon name="support" className="o1-row-icon" />
+        <span className="o1-row-copy"><b>Support</b></span>
+      </Link>
     </>
   )
 
@@ -454,6 +454,9 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
               </>
             ) : (
               <>
+                <Link to="/choose" className="o1-cta" onClick={() => onSignIn?.()}>
+                  Sign in<Icon name="arrow" />
+                </Link>
                 <Menu
                   pathname={pathname}
                   triggerClass="o1-more-circle"
@@ -470,9 +473,6 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
                     </>
                   )}
                 </Menu>
-                <Link to="/choose" className="o1-cta" onClick={() => onSignIn?.()}>
-                  Sign in<Icon name="arrow" />
-                </Link>
               </>
             )}
 
@@ -541,7 +541,7 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
                 <div className="o1-sheet-group">
                   <p className="o1-eyebrow">Post &amp; tools</p>
                   {accountRows(() => sheet.setOpen(false), true)}
-                  {helpRows(sheet.dismiss)}
+                  {helpRows(() => sheet.setOpen(false))}
                 </div>
               )}
             </nav>
