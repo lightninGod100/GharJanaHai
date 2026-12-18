@@ -9,6 +9,7 @@ import { photoURL, usePhotos } from '../connect/data'
 import { categories, catalogPath, listingDetailOptions, formatCatalogDate, type Card, type CatalogRef, type Detail } from './catalog'
 import { DetailIcon as I } from './DetailIcon'
 import { HomeReceipt, receiptFor, Total, TotalCard } from './DetailReceipt'
+import { useListingEngagement } from '../analytics/useListingEngagement'
 import './detail.css'
 
 const DetailLocation=lazy(()=>import('./DetailLocation'))
@@ -18,7 +19,8 @@ function relative(date:string){
   const m=Math.max(0,Math.round((Date.now()-Date.parse(date))/60000))
   return m<60?m+' min ago':m<1440?Math.floor(m/60)+'h ago':Math.floor(m/1440)+'d ago'
 }
-function Head({l}:{l:Detail}){
+function Head({l,confirmed}:{l:Detail;confirmed:boolean}){
+  const { liveViewers, totalViews } = useListingEngagement(l.kind, confirmed ? l.id : undefined)
   const parts=l.title.split(' · ')
   const at=l.title.lastIndexOf(' at ')
   const suffix=', '+l.locality
@@ -30,6 +32,8 @@ function Head({l}:{l:Detail}){
     <span className={'pill '+(approx?'approx':'')}><i/>{approx?'Approx. area (~600 m)':place?'Exact location':'Exact society'}</span>
     {place?<span className="pill dir">OpenStreetMap directory · Call to verify</span>:<span className="pill fresh"><i/>{l.last_confirmed_at?'Confirmed '+relative(l.last_confirmed_at):'Freshness unconfirmed'}</span>}
     {l.is_broker&&<span className="pill broker">Broker listing</span>}{l.source_url&&<span className="pill src">Social media source</span>}
+    {liveViewers>=2&&<span className="pill live-viewers"><i aria-hidden="true"/>{liveViewers} viewing now</span>}
+    {totalViews>=1&&<span className="pill view-count">{totalViews} {totalViews===1?"view":"views"}</span>}
     {l.is_demo&&<span className="pill">Demo listing</span>}</div><h1 className="ttl"><span>{first}</span> <span className="t2">{second}</span></h1>
     <div className="sub"><span><I name="pin"/><span><b>{l.locality}</b>, Pune</span></span><span>{place?'OpenStreetMap directory entry':l.poster_name?'Posted by '+l.poster_name:l.source_url?'From a social media post':l.contact_kind==='tenant_request'?'Posted by a tenant':'Poster listing'}</span></div></div>
 }
@@ -62,7 +66,7 @@ function Gallery({l,modal}:{l:Detail;modal:boolean}){
     <><div className="mosaic one">{photo?<><button className="ph" ref={trigger} onClick={()=>setExpanded(true)}>{img}</button><button className="chip exp" onClick={()=>setExpanded(true)}><I name="expand"/>View photo</button></>:empty}</div>{strip}</>}
     {expanded&&<div id="lb" className="on" role="dialog" aria-modal="true" aria-label="Photo viewer"><div className="lb-top"><span>{l.title} · 1 / 1</span><button ref={closeBtn} className="lb-x" aria-label="Close photos" onClick={close}>×</button></div><div className="lb-stage">{img}</div><div className="lb-strip">{img}</div></div>}</>
 }
-function DetailBody({l,close}:{l:Detail;close?:()=>void}){
+function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:boolean}){
   const modal=!!close
   const place=l.kind==='place'
   const href=place?'https://www.openstreetmap.org/?mlat='+l.point[1]+'&mlon='+l.point[0]+'#map=18/'+l.point[1]+'/'+l.point[0]:l.source_url
@@ -86,12 +90,12 @@ function DetailBody({l,close}:{l:Detail;close?:()=>void}){
     <p className="guard"><I name="lock"/><span>GharJanaHai never collects tokens or deposits. Pay only after you've seen the home.</span></p></div>
   const sections=<><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><Suspense fallback={<p>Loading location…</p>}><DetailLocation listing={l}/></Suspense></>
   return <>{modal&&<header className="bar"><Brand/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}{source}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
-    <div id="scroller">{modal?<div className="wrap"><Head l={l}/><div className="hero"><Gallery l={l} modal/>{totals}</div>{sections}
+    <div id="scroller">{modal?<div className="wrap"><Head l={l} confirmed={confirmed}/><div className="hero"><Gallery l={l} modal/>{totals}</div>{sections}
     <section className="sec"><div className="sh"><span className="num">04</span><h2>Get in touch</h2></div>{contact}{report}</section>
     <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for Pune</p></div>:
     <><Navbar surface="app" /><div className="crumbbar"><Link className="backbtn" to="/explore"><I name="back"/>Back to Explore</Link>
     <span className="crumbs">Explore Pune / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':l.title}</b></span><span className="sp"/>{source}{share}{save}</div>
-    <main className="fp"><Head l={l}/><div className="fp-grid"><div className="fp-main"><Gallery l={l} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
+    <main className="fp"><Head l={l} confirmed={confirmed}/><div className="fp-grid"><div className="fp-main"><Gallery l={l} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
     <aside className="rail" aria-label="Receipt and contact">{totals}{contact}</aside></div><p className="endnote">{path} · Honest rentals for Pune</p></main></>}</div>
     <footer className="dock"><div className={'dk-tot'+(place?' onq':'')}>{r.summary.map((row,i)=><Fragment key={row.label}>{i===1&&<span className="sepv"/>}<div><small>{row.partial&&<span className="kn">Known · </span>}<span className="ll">{row.label}</span><span className="ls">{i?'Move-in':'Monthly'}</span></small><b className={row.quoted?'':'onq'}><Total row={row}/></b></div></Fragment>)}</div>
     <span className="sp"/><SaveListing source={{kind:l.kind,id:l.id}} variant="savebtn"/>
@@ -126,7 +130,7 @@ export function ListingDetail({kind,modalId,initialCard,onClose}:{kind:CatalogRe
   },[modalId])
   return <div className={modalId?'detail-modal-root':'detail-page-root'}>{onClose&&<div id="scrim" onClick={onClose}/>}
     <div ref={shell} id="shell" tabIndex={-1} role={modalId?'dialog':undefined} aria-modal={modalId?true:undefined} aria-label={detail.data?.title??'Property details'}>
-    {detail.data?<DetailBody key={detail.data.id} l={detail.data} close={onClose}/>:<div className="wrap"><p role="status">
+    {detail.data?<DetailBody key={detail.data.kind+":"+detail.data.id} l={detail.data} confirmed={!detail.isPlaceholderData} close={onClose}/>:<div className="wrap"><p role="status">
     {valid&&detail.isPending?'Loading listing…':detail.isError?'Couldn’t load this listing.':'Listing isn’t available'}</p>
     {detail.isError&&<button onClick={()=>void detail.refetch()}>Try again</button>}{onClose?<button onClick={onClose}>Close property details</button>:<Link to="/explore">Back to Explore</Link>}</div>}</div></div>
 }

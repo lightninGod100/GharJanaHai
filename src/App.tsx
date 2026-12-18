@@ -1,3 +1,4 @@
+import { usePageView } from './analytics/track'
 import { Route, Routes } from 'react-router-dom'
 import { DisclaimerModal } from './components/DisclaimerModal'
 import { Home } from './home/Home'
@@ -17,6 +18,7 @@ import { Support } from './pages/Support'
 import { NotFound } from './pages/NotFound'
 
 export default function App() {
+  usePageView()
   return (
     <>
       <DisclaimerModal />
