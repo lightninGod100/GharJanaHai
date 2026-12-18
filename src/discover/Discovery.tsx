@@ -1,4 +1,6 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { ErrorBoundary } from '../components/ErrorBoundary'
+import { lazyMap } from '../components/lazyMap'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useOffice } from '../commute/Office'
@@ -11,7 +13,7 @@ import { ListingDetail } from './ListingDetail'
 import { photoOptions } from '../connect/data'
 import './discovery.css'
 import './explore.css'
-const DiscoveryMap = lazy(() => import('./DiscoveryMap'))
+const DiscoveryMap = lazyMap(() => import('./DiscoveryMap'), <div className="map-status">Loading map…</div>)
 const pune: Extent = [73.45,18.15,74.44,19.14]
 function freshness(card: Card) {
   const timestamp = Date.parse(card.posted_at ?? card.sort_at ?? '')
@@ -178,9 +180,9 @@ export function Discovery() {
     <main className={'ws'+(hidden&&!mobile?' nomap':'')}>
     <aside id="mapcol" className={'mapcol'+(placing?' dropping':'')+(mapExpanded?' expanded':'')}
       role={mapExpanded?'dialog':undefined} aria-modal={mapExpanded||undefined} aria-label="Pune map">
-      {(mapExpanded||(mobile?mobileMap:!hidden))&&<Suspense fallback={<div className="map-status">Loading map…</div>}><DiscoveryMap cards={pins} hubs={hubs} office={point} officeName={office}
+      {(mapExpanded||(mobile?mobileMap:!hidden))&&<ErrorBoundary variant="inline" message="Map couldn't load right now."><DiscoveryMap cards={pins} hubs={hubs} office={point} officeName={office}
         selected={active??undefined} hover={hover??cardHover} placing={placing} onHover={setHover} onSelect={setSelected}
-        onHub={setHub} onPlace={place} onArea={setArea} resetKey={resetKey} focusKey={focusKey}/></Suspense>}
+        onHub={setHub} onPlace={place} onArea={setArea} resetKey={resetKey} focusKey={focusKey}/></ErrorBoundary>}
       {mapExpanded?<button type="button" className="map-ico-btn map-close-btn" aria-label="Close fullscreen map" onClick={()=>setMapExpanded(false)}>&#215;
         <span className="map-tip" aria-hidden="true">Close fullscreen map</span>
       </button>:!mobile&&!hidden&&<button type="button" id="mapToggle" className="map-ico-btn map-hide-btn" aria-label="Hide map" onClick={()=>{setHidden(true);setPlacing(false)}}>

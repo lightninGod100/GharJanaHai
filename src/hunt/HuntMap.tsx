@@ -105,11 +105,11 @@ export default function HuntMap({ pins, onPlace, plainAttribution = false }: {
     })
   }, [pins, ready])
 
-  return <div className="hunt-map" role="region" aria-label={onPlace ? 'Pin placement map' : 'Private lead map'}>
+  return <div className="hunt-map" role="region" aria-label={onPlace ? 'Pin placement map' : 'Private listing map'}>
     <div className="hunt-map-canvas" ref={container} />
     {ready && plainAttribution && <small className="hunt-map-credit">OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors</small>}
     {!ready && <p className="hunt-map-message" role="status">{failed
-      ? onPlace ? 'Map unavailable. Enter coordinates below.' : 'Map unavailable. Open a lead to see its coordinates.'
+      ? onPlace ? 'Map unavailable. Enter coordinates below.' : 'Map unavailable. Open a listing to see its coordinates.'
       : 'Loading map…'}</p>}
   </div>
 }

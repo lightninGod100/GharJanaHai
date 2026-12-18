@@ -111,3 +111,27 @@ test('S3-04 shows amenity groups in vacancy and PG-place details without adding 
     await page.getByRole('link', { name: /Back to listings/ }).click()
   }
 })
+
+test('shows the nearest metro below the office and aligns the desktop cards', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/listing/'+room.id)
+  const metro = page.getByRole('region', { name: 'Nearest metro', exact: true })
+  const layout = await metro.evaluate((card) => {
+    const hubs = card.closest('.cgrid')!.querySelector('.hubs')!.getBoundingClientRect()
+    const office = card.previousElementSibling!.getBoundingClientRect()
+    const station = card.getBoundingClientRect()
+    return { tops: Math.abs(hubs.top - office.top), bottoms: Math.abs(hubs.bottom - station.bottom),
+      gap: station.top - office.bottom }
+  })
+  expect(layout.tops).toBeLessThanOrEqual(1)
+  expect(layout.bottoms).toBeLessThanOrEqual(1)
+  expect(layout.gap).toBeGreaterThan(0)
+  await page.setViewportSize({ width: 360, height: 800 })
+  await expect.poll(() => metro.evaluate((card) => {
+    const grid = card.closest('.cgrid')!
+    return grid.scrollWidth - grid.clientWidth
+  })).toBe(0)
+  await expect(metro).toContainText('Ramwadi')
+  await expect(metro).toContainText('Aqua Line')
+  await expect(metro).toContainText(/straight-line from society pin/i)
+})

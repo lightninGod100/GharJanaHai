@@ -1,4 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
+import { ErrorBoundary } from '../components/ErrorBoundary'
+import { lazyMap } from '../components/lazyMap'
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation as useRouteLocation, useNavigate, useParams } from 'react-router-dom'
 import { ImportCharges } from './ImportCharges'
@@ -12,12 +14,15 @@ import { deleteSource, downloadSource, extractDraft, finishDraft, listDrafts, lo
   saveDraft, sourceNames, uploadSource, type Draft, type DraftListItem, type InputKind, type Review } from './data'
 import './import.css'
 
-const HuntMap=lazy(()=>import('../hunt/HuntMap'))
+const HuntMap=lazyMap(()=>import('../hunt/HuntMap'), <p className="n2-map-loading">Loading map…</p>)
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const margins=['left','top','right','bottom'] as const
 const zeroCrop={left:0,top:0,right:0,bottom:0}
 const listKey=(owner:string)=>['hunt',owner,'imports'] as const
 const draftKey=(owner:string,id:string)=>[...listKey(owner),id] as const
+type ActionMode='ai'|'draft'|'hunt'
+const extractionSuccess='Details extracted — review and edit below.'
+const extractedInPage=new Set<string>()
 
 const STANDARD_CHARGE_TYPES: ChargeType[] = [
   'rent',
@@ -71,6 +76,18 @@ function statusMessage(status:string|undefined) {
   return ''
 }
 
+function extractionPending(status:string) {
+  return status==='busy' || status==='dispatching' || status==='reserved'
+}
+
+function extractionErrorMessage(status:string) {
+  if (extractionPending(status)) return 'Extraction is still running. Wait a moment before retrying.'
+  if (status==='capped') return 'The daily AI limit was reached.'
+  if (status==='ambiguous') return 'The AI response timed out.'
+  if (status==='disabled') return 'AI extraction is currently unavailable.'
+  return 'AI couldn’t extract details from this source.'
+}
+
 function readAttempt(draft:string) {
   const key=`gharjanahai:import:${draft}`
   let value=sessionStorage.getItem(key)
@@ -102,6 +119,10 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
   const [drawerOpen,setDrawerOpen]=useState(true)
   const [showMap,setShowMap]=useState(false)
   const [notice,setNotice]=useState('')
+  const inFlightRef=useRef(false)
+  const [activeMode,setActiveMode]=useState<ActionMode|null>(null)
+  const [extracted,setExtracted]=useState(()=>Boolean(draft && extractedInPage.has(draft.id)))
+  const [extractError,setExtractError]=useState<string>(draft?.status==='completed' ? '' : state?.extractError ?? '')
   const routeNotice=state?.notice==='Draft saved' ? 'Draft saved' : ''
   const [failure,setFailure]=useState('')
   const [privateKey,setPrivateKey]=useState(draft?.attachment_key ?? null)
@@ -118,7 +139,8 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
     ? [Number(longitude),Number(latitude)] : null
   const fields={...review,point}
   const editable=!draft?.saved_lead_id
-  const persistedNotice=draft?.status==='reviewed' ? 'Draft saved' : statusMessage(draft?.status)
+  const persistedNotice=draft?.status==='reviewed' ? 'Draft saved' :
+    draft?.status==='completed' ? extractionSuccess : statusMessage(draft?.status)
 
   function setPoint([lng,lat]:[number,number]) { setLongitude(String(lng));setLatitude(String(lat)) }
 
@@ -154,7 +176,7 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
 
   const action=useMutation({
     mutationKey:attemptsKey,
-    mutationFn:async(mode:'ai'|'draft'|'hunt')=>{
+    mutationFn:async(mode:ActionMode)=>{
       const title=review.title?.trim() ?? ''
       const city=review.city?.trim() ?? ''
       if (mode==='hunt' && (!title || !city)) throw Error('Enter a title and city before saving to My Hunt.')
@@ -164,8 +186,10 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
       if (file && compressed && kind!=='paste') {
         await uploadSource(item.id,compressed)
         latest=await loadDraft(item.id) ?? item
+        setPrivateKey(latest.attachment_key)
+        setFile(null)
       }
-      queryClient.setQueryData(draftKey(owner,item.id),latest)
+      if (mode!=='ai') queryClient.setQueryData(draftKey(owner,item.id),latest)
       void queryClient.invalidateQueries({queryKey:listKey(owner),exact:true})
       if (mode==='hunt') {
         const id=await finishDraft(item.id,{
@@ -178,21 +202,62 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
       }
       const draftPath=`${curation?'/curator/intake':'/import'}/${item.id}`
       if (mode==='ai') {
-        if (!draft) navigate(draftPath,{replace:true})
-        const attempt=readAttempt(item.id)
-        const result=await extractDraft(item.id,attempt.value)
-        if (result!=='busy' && result!=='dispatching' && result!=='reserved') sessionStorage.removeItem(attempt.key)
-        latest=await loadDraft(item.id) ?? item
-        queryClient.setQueryData(draftKey(owner,item.id),latest)
-        if (statusMessage(result)) setNotice(statusMessage(result))
+        let aiError=''
+        let failed=false
+        try {
+          const attempt=readAttempt(item.id)
+          let keepAttempt=false
+          try {
+            const result=await extractDraft(item.id,attempt.value)
+            keepAttempt=extractionPending(result)
+            if (result==='completed') latest=await loadDraft(item.id) ?? latest
+            else aiError=extractionErrorMessage(result)
+          } finally {
+            if (!keepAttempt) sessionStorage.removeItem(attempt.key)
+          }
+        } catch {
+          aiError='Could not finish AI extraction. Check your connection and try again.'
+          failed=true
+        }
+
+        if (!draft || !aiError) queryClient.setQueryData(draftKey(owner,item.id),latest)
+        if (aiError) {
+          setExtractError(aiError)
+          if (failed) setFailure(aiError)
+        } else {
+          extractedInPage.add(item.id)
+          setExtracted(true)
+          setNotice(extractionSuccess)
+        }
+        if (!draft || (!aiError && state?.extractError)) {
+          navigate(draftPath,{replace:true,state:aiError ? {extractError:aiError} : null})
+        }
       } else {
         navigate(draftPath,{replace:true,state:{notice:'Draft saved'}})
         setNotice('Draft saved')
       }
       void queryClient.invalidateQueries({queryKey:listKey(owner),exact:true})
     },
-    onError:(error)=>setFailure(error.message),
+    onError:(error,mode)=>{
+      setFailure(error.message)
+      if (mode==='ai') setExtractError(error.message)
+    },
+    onSettled:()=>{
+      inFlightRef.current=false
+      setActiveMode(null)
+    },
   })
+
+  function triggerAction(mode:ActionMode) {
+    if (inFlightRef.current || working || preparing || !editable) return
+    if (mode==='ai' && extracted) return
+    inFlightRef.current=true
+    setActiveMode(mode)
+    setFailure('')
+    setNotice('')
+    setExtractError('')
+    action.mutate(mode)
+  }
 
   async function getSource() {
     if (!privateKey) return
@@ -214,13 +279,15 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
 
   function submit(event:FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!working && editable) action.mutate('draft')
+    triggerAction('draft')
   }
 
   const charges=reviewCharges(review.charges)
   const costs=costDetails({charges,rent_basis:review.rent_basis ?? null})
   const tabs: [InputKind,string][]=[['paste','Paste text'],['screenshot','Screenshot'],['board','To-Let photo']]
-  const feedback=failure || (working ? 'Updating private draft…' : notice || persistedNotice || routeNotice)
+  const extracting=activeMode==='ai' && (working || action.isPending)
+  const feedback=extracting ? 'Extracting listing details with AI…' : working ? 'Updating private draft…' :
+    extractError ? '' : failure || notice || persistedNotice || routeNotice
   const sourceDisabled=working || preparing || !editable
 
   function selectSource(value:InputKind) {
@@ -321,14 +388,9 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
             <div className="n2-composer-input">
               {kind === 'paste' ? (
                 <div className="n2-paste-box">
-                  <label htmlFor="n2-source-text" className="n2-field-label-row">
-                    <span>Raw listing text</span>
-                    <span className="n2-num-meta" aria-hidden="true">
-                      {text.length.toLocaleString('en-IN')} / 12,000
-                    </span>
-                  </label>
                   <textarea
                     id="n2-source-text"
+                    aria-label="Raw listing text"
                     className="n2-textarea"
                     rows={5}
                     maxLength={12000}
@@ -337,6 +399,9 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
                     onChange={(e) => setText(e.target.value)}
                     placeholder="Paste any group message, portal text, or flatmate post — rent, deposit, maintenance, locality, society…"
                   />
+                  <span className="n2-num-meta n2-textarea-count" aria-hidden="true">
+                    {text.length.toLocaleString('en-IN')} / 12,000
+                  </span>
                 </div>
               ) : (
                 <div className="n2-upload-box">
@@ -355,22 +420,44 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
                   <div className="n2-upload-row">
                     <button
                       type="button"
-                      className="n2-upload-trigger"
+                      className={preview || privateKey ? 'n2-upload-trigger is-compact' : 'n2-upload-trigger'}
                       disabled={sourceDisabled}
                       onClick={() => fileInput.current?.click()}
                     >
-                      <strong>
-                        {preview
-                          ? 'Replace image'
-                          : kind === 'board'
-                            ? 'Upload or snap To-Let board photo'
-                            : 'Upload listing screenshot'}
-                      </strong>
-                      <span>Compressed locally · stays private</span>
+                      <span className="n2-upload-icon" aria-hidden="true">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="#995116" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+                          {kind === 'board' ? (
+                            <>
+                              <path d="M3 6h4l2-3h6l2 3h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1Z" />
+                              <circle cx="12" cy="13" r="3.5" />
+                            </>
+                          ) : (
+                            <path d="M12 16V3m-5 5 5-5 5 5M4 16v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4" />
+                          )}
+                        </svg>
+                      </span>
+                      <span className="n2-upload-copy">
+                        <strong>
+                          {preview || privateKey
+                            ? 'Replace image'
+                            : kind === 'board'
+                              ? 'Upload or snap To-Let board'
+                              : 'Upload listing screenshot'}
+                        </strong>
+                        <span>Compressed locally · stays private</span>
+                      </span>
                     </button>
 
                     {kind === 'board' && (
                       <div className="n2-gps-strip">
+                        <div className="n2-gps-copy">
+                          <strong>Add board location (optional)</strong>
+                          {locationNotice && (
+                            <span className="n2-gps-msg" role="status">
+                              {locationNotice}
+                            </span>
+                          )}
+                        </div>
                         <button
                           type="button"
                           className="n2-btn-secondary"
@@ -379,11 +466,6 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
                         >
                           {locating ? 'Locating…' : 'Use current location'}
                         </button>
-                        {locationNotice && (
-                          <span className="n2-gps-msg" role="status">
-                            {locationNotice}
-                          </span>
-                        )}
                       </div>
                     )}
                   </div>
@@ -399,7 +481,7 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
                       <img
                         src={preview}
                         alt="Compressed source preview"
-                        className="n2-preview-thumb"
+                        className="n2-preview-img"
                       />
                       <div className="n2-preview-info">
                         <span className="n2-preview-filename">
@@ -497,19 +579,31 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
             </div>
 
             <div className="n2-composer-action">
-              {editable && <button
-                type="button"
-                className="n2-btn-honey"
-                disabled={!canExtract}
-                onClick={() => action.mutate('ai')}
-              >
-                Extract with AI
-              </button>}
               <p className="n2-privacy-note">
                 Source images stay private and expire automatically. AI extraction sends the
                 selected source to OpenAI, where separate retention applies. You can also enter
                 the details manually.
               </p>
+              {editable && <button
+                type="button"
+                className={`n2-btn-honey${extracted ? ' is-extracted' : ''}`}
+                disabled={!canExtract || extracting || extracted || working || preparing}
+                aria-busy={extracting}
+                onClick={() => triggerAction('ai')}
+              >
+                {extracting && <span className="n2-extract-spinner" aria-hidden="true" />}
+                {extracting ? 'Extracting with AI…' : extracted ? 'Extracted' : extractError ? 'Try again with AI' : 'Extract with AI'}
+              </button>}
+              {extracting && <>
+                <div className="n2-extract-progress" role="progressbar" aria-label="Extracting listing details with AI"
+                  aria-valuetext="Reading source and extracting rent details…">
+                  <span className="n2-extract-bar" />
+                </div>
+                <p className="n2-extract-caption">Reading your listing and extracting rent, deposit &amp; details…</p>
+              </>}
+              {extractError && !extracting && <p className="n2-extract-error" role="alert">
+                {extractError} Edit your source, click Try again with AI, or continue manually below.
+              </p>}
             </div>
           </div>
         )}
@@ -517,7 +611,7 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
 
       {feedback && (
         <div
-          className={`n2-banner ${failure || statusMessage(draft?.status) ? 'is-warn' : 'is-ok'}`}
+          className={`n2-banner ${!working && (failure || statusMessage(draft?.status)) ? 'is-warn' : 'is-ok'}`}
           role={failure ? 'alert' : 'status'}
         >
           {feedback}
@@ -728,12 +822,12 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
 
             {showMap && (
               <div className="n2-map-box">
-                <Suspense fallback={<p className="n2-map-loading">Loading map…</p>}>
+                <ErrorBoundary variant="inline" message="Map couldn't load right now.">
                   <HuntMap
                     pins={mapPins}
                     onPlace={editable && !working ? setPoint : undefined}
                   />
-                </Suspense>
+                </ErrorBoundary>
                 <div className="n2-row-2">
                   <div className="n2-field">
                     <label htmlFor="n2-lat">Pin latitude</label>
@@ -885,7 +979,7 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
                       type="button"
                       className="n2-btn-honey n2-btn-full"
                       disabled={working || preparing}
-                      onClick={() => action.mutate('hunt')}
+                      onClick={() => triggerAction('hunt')}
                     >
                       Save to My Hunt
                     </button>

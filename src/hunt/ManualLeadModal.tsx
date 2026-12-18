@@ -1,4 +1,6 @@
-import { lazy, Suspense, useLayoutEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { ErrorBoundary } from '../components/ErrorBoundary'
+import { lazyMap } from '../components/lazyMap'
+import { useLayoutEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { categories, formatMoney } from '../discover/catalog'
 import { ImportCharges } from '../import/ImportCharges'
@@ -7,7 +9,7 @@ import { saveHunt, statuses, type HuntFields, type HuntItem } from './data'
 import { chargeLabels, costDetails, CostValue } from './LeadCosts'
 import './manual-lead-modal.css'
 
-const HuntMap = lazy(() => import('./HuntMap'))
+const HuntMap = lazyMap(() => import('./HuntMap'), <p role="status">Loading map…</p>)
 const QUICK_CITIES = ['Pune', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Delhi NCR', 'Chennai']
 
 type ModalProps = {
@@ -113,13 +115,13 @@ function ManualLeadSession({ owner, item, onClose, onSaved }: ModalProps) {
     <div className="sheet">
       <header className="modal-bar">
         <span>Private tracker</span><i aria-hidden="true">·</i>
-        <h2 id={heading}>{item ? 'Edit manual lead' : 'Add manual lead'}</h2>
+        <h2 id={heading}>{item ? 'Edit manual listing' : 'Add manual listing'}</h2>
         <button className="close" type="button" aria-label="Close dialog" onClick={onClose}>×</button>
       </header>
       <form className="split" onSubmit={save}>
         <div className="fields">
           <section>
-            <h3>Lead details</h3>
+            <h3>Listing details</h3>
             <label>Listing title<input ref={titleInput} required maxLength={180} placeholder="e.g. Private room in Baner"
               value={title} onChange={e => setTitle(e.target.value)} /></label>
             <label>City<input required maxLength={120} value={city} onChange={e => setCity(e.target.value)} /></label>
@@ -147,9 +149,9 @@ function ManualLeadSession({ owner, item, onClose, onSaved }: ModalProps) {
               </button>
               <button type="button" disabled={!latitude && !longitude} onClick={clearPin}>Clear pin</button>
             </div>
-            {placing && <Suspense fallback={<p role="status">Loading map…</p>}>
-              <HuntMap pins={point ? [{ id: 'lead', point, title: title || 'Lead location' }] : []} onPlace={setPoint} />
-            </Suspense>}
+            {placing && <ErrorBoundary variant="inline" message="Map couldn't load right now.">
+              <HuntMap pins={point ? [{ id: 'lead', point, title: title || 'Listing location' }] : []} onPlace={setPoint} />
+            </ErrorBoundary>}
             <div className="pair">
               <label>Latitude<input type="number" min="-90" max="90" step="any" value={latitude} onChange={e => setLatitude(e.target.value)} /></label>
               <label>Longitude<input type="number" min="-180" max="180" step="any" value={longitude} onChange={e => setLongitude(e.target.value)} /></label>
@@ -174,7 +176,7 @@ function ManualLeadSession({ owner, item, onClose, onSaved }: ModalProps) {
           </div>
           <footer>
             {(failure || mutation.error) && <p role="alert">{failure || mutation.error?.message}</p>}
-            <button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save lead'}</button>
+            <button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save listing'}</button>
             <button type="button" onClick={onClose}>Cancel</button>
           </footer>
         </aside>
@@ -190,6 +192,6 @@ function Fallback() {
 async function verifyOwner(owner: string) {
   const session = await supabase?.auth.getSession()
   if (session?.error || session?.data.session?.user.id !== owner) {
-    throw new Error('Your session changed. Sign in again to save your lead.')
+    throw new Error('Your session changed. Sign in again to save your listing.')
   }
 }

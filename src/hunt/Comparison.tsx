@@ -27,7 +27,7 @@ export function Comparison({items, photoFor, onClose, onClear}: {
 
   return <dialog className="overlay" ref={dialog} aria-labelledby="cmp-title" onCancel={e => {e.preventDefault();onClose()}}
     onClick={e => {if (e.target === e.currentTarget) onClose()}}>
-    <div className="modal-box"><div className="m-head"><h2 id="cmp-title">Compare {items.length} leads</h2>
+    <div className="modal-box"><div className="m-head"><h2 id="cmp-title">Compare {items.length} listings</h2>
       <button className="xbtn" aria-label="Close" onClick={onClose}>×</button></div>
       <div className="m-body"><p className="cmp-note">Only complete quoted totals can earn the <b>Lowest</b> badge. Partial totals are marked <b>Known</b>.</p>
         <div className="cmp-scroll"><table className="cmp-tbl cmp-table"><thead><tr><th>Field</th>{items.map(item =>

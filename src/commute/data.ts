@@ -10,6 +10,7 @@ export const amenityLabels = {
   fitness: 'Gyms', transit: 'Metro and transit',
 } as const
 type Amenities = { category: keyof typeof amenityLabels; name: string; distance_m: number; distance_kind: 'straight_line' }
+export type NearestMetro = { name: string; line: string; distance_m: number; distance_kind: 'straight_line' }
 
 export type Commute = {
   baseline: { car_seconds: number | null; motorbike_seconds: number | null; precision: 'locality'; direction: 'home_to_office' } | null
@@ -18,6 +19,7 @@ export type Commute = {
   peak_available: false
   is_demo: boolean
   pois: Amenities[]
+  nearest_metro?: NearestMetro | null
 }
 
 type Context = { hubs: Hub[]; entries: Record<string, Commute> }
@@ -37,12 +39,16 @@ function distance(value: unknown): value is number {
 function isCommute(value: unknown): value is Commute {
   if (!record(value)) return false
   const baseline = value.baseline
+  const metro = value.nearest_metro
   return (baseline === null || (record(baseline) && baseline.precision === 'locality' &&
     baseline.direction === 'home_to_office' && (baseline.car_seconds === null || distance(baseline.car_seconds)) &&
     (baseline.motorbike_seconds === null || distance(baseline.motorbike_seconds)))) &&
     (value.straight_line_m === null || distance(value.straight_line_m)) &&
     (value.distance_kind === null || value.distance_kind === 'straight_line') &&
     value.peak_available === false && typeof value.is_demo === 'boolean' &&
+    (metro === undefined || metro === null || (record(metro) &&
+      typeof metro.name === 'string' && typeof metro.line === 'string' &&
+      distance(metro.distance_m) && metro.distance_kind === 'straight_line')) &&
     Array.isArray(value.pois) && value.pois.every((poi: unknown) => record(poi) &&
       typeof poi.category === 'string' && Object.hasOwn(amenityLabels, poi.category) &&
       typeof poi.name === 'string' && distance(poi.distance_m) && poi.distance_kind === 'straight_line')

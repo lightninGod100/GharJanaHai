@@ -1,4 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState, type FormEvent } from 'react'
+import { ErrorBoundary } from '../components/ErrorBoundary'
+import { lazyMap } from '../components/lazyMap'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, NavLink, useNavigate, useSearchParams } from 'react-router-dom'
 import { loadTenantLocalities, myListings, publishRoom, type ContactChannel } from '../connect/data'
@@ -10,7 +12,7 @@ import { uploadRoomPhoto } from './RoomPhoto'
 import './post-room.css'
 
 const MAX_PHOTOS=4
-const HuntMap=lazy(()=>import('../hunt/HuntMap'))
+const HuntMap=lazyMap(()=>import('../hunt/HuntMap'), <p role="status">Loading map…</p>)
 const charge=(type:ChargeType, amount:number|null, due:Charge['due']):Charge=>({
   type,state:amount===null?'unknown':amount===0?'zero':'amount',amount_inr:amount===0?null:amount,due,
   multiplier_months:null,multiplier_basis:null,first_payment_at_signing:due==='monthly'?true:null,
@@ -446,9 +448,9 @@ export function PostRoom({owner}:{owner:string}) {
                           </div>
                           {pick && (
                             <div className="c2-map">
-                              <Suspense fallback={<p role="status">Loading map…</p>}>
+                              <ErrorBoundary variant="inline" message="Map couldn't load right now.">
                                 <HuntMap plainAttribution pins={pin ? [{ id: 'room', point: pin, title: 'Room location', precision: precision }] : []} onPlace={setPin} />
-                              </Suspense>
+                              </ErrorBoundary>
                             </div>
                           )}
                           <details className="c2-coords">

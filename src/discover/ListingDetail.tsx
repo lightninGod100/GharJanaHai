@@ -1,4 +1,6 @@
-import { Fragment, lazy, Suspense, useEffect, useRef, useState } from 'react'
+import { ErrorBoundary } from '../components/ErrorBoundary'
+import { lazyMap } from '../components/lazyMap'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Navbar } from '../components/Navbar'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
@@ -12,15 +14,14 @@ import { HomeReceipt, receiptFor, Total, TotalCard } from './DetailReceipt'
 import { useListingEngagement } from '../analytics/useListingEngagement'
 import './detail.css'
 
-const DetailLocation=lazy(()=>import('./DetailLocation'))
+const DetailLocation=lazyMap(()=>import('./DetailLocation'), <p>Loading location…</p>)
 const Brand=()=><Link className="brand" to="/"><I name="home"/>GharJanaHai</Link>
 const external={target:'_blank',rel:'noopener noreferrer'}
 function relative(date:string){
   const m=Math.max(0,Math.round((Date.now()-Date.parse(date))/60000))
   return m<60?m+' min ago':m<1440?Math.floor(m/60)+'h ago':Math.floor(m/1440)+'d ago'
 }
-function Head({l,confirmed}:{l:Detail;confirmed:boolean}){
-  const { liveViewers, totalViews } = useListingEngagement(l.kind, confirmed ? l.id : undefined)
+function Head({l}:{l:Detail}){
   const parts=l.title.split(' · ')
   const at=l.title.lastIndexOf(' at ')
   const suffix=', '+l.locality
@@ -32,10 +33,16 @@ function Head({l,confirmed}:{l:Detail;confirmed:boolean}){
     <span className={'pill '+(approx?'approx':'')}><i/>{approx?'Approx. area (~600 m)':place?'Exact location':'Exact society'}</span>
     {place?<span className="pill dir">OpenStreetMap directory · Call to verify</span>:<span className="pill fresh"><i/>{l.last_confirmed_at?'Confirmed '+relative(l.last_confirmed_at):'Freshness unconfirmed'}</span>}
     {l.is_broker&&<span className="pill broker">Broker listing</span>}{l.source_url&&<span className="pill src">Social media source</span>}
-    {liveViewers>=2&&<span className="pill live-viewers"><i aria-hidden="true"/>{liveViewers} viewing now</span>}
-    {totalViews>=1&&<span className="pill view-count">{totalViews} {totalViews===1?"view":"views"}</span>}
     {l.is_demo&&<span className="pill">Demo listing</span>}</div><h1 className="ttl"><span>{first}</span> <span className="t2">{second}</span></h1>
     <div className="sub"><span><I name="pin"/><span><b>{l.locality}</b>, Pune</span></span><span>{place?'OpenStreetMap directory entry':l.poster_name?'Posted by '+l.poster_name:l.source_url?'From a social media post':l.contact_kind==='tenant_request'?'Posted by a tenant':'Poster listing'}</span></div></div>
+}
+function EngagementStrip({l,confirmed}:{l:Detail;confirmed:boolean}){
+  const { liveViewers, totalViews } = useListingEngagement(l.kind, confirmed ? l.id : undefined)
+  if(liveViewers<2 && totalViews<1) return null
+  return <div className="eng-strip" aria-label="Listing activity">
+    <span className="eng-left">{liveViewers>=2&&<span className="pill live-viewers"><i aria-hidden="true"/>{liveViewers} viewing now</span>}</span>
+    <span className="eng-right">{totalViews>=1&&<span className="pill view-count">{totalViews} {totalViews===1?'view':'views'}</span>}</span>
+  </div>
 }
 function Freshness({l}:{l:Detail}){
   return <div className="fresh3">{[['Posted',l.posted_at],['Bumped',l.bumped_at],['Last confirmed',l.last_confirmed_at]].map(([label,date])=>
@@ -116,14 +123,14 @@ function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:bool
     <p className="lt">{place?'Visit or call to confirm rent per bed, vacancy and house rules.':l.source_url?'Open the original social media post for contact details and current availability.':l.contact_kind==='tenant_request'?'The tenant reviews your request before sharing contact details.':'Contact details are shared with the poster’s permission.'}</p>
     {href?<a className="btn gold" href={href} {...external}><I name={place?'pin':'ext'}/>{sourceLabel} ↗</a>:l.contact_kind==='tenant_request'?<Contact id={l.id}/>:l.contact_kind==='poster_permission'&&!l.is_demo?<PublicActions id={l.id} thirdParty view="contact"/>:<p>Contact unavailable</p>}
     <p className="guard"><I name="lock"/><span>GharJanaHai never collects tokens or deposits. Pay only after you've seen the home.</span></p></div>
-  const sections=<><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><Suspense fallback={<p>Loading location…</p>}><DetailLocation listing={l}/></Suspense></>
+  const sections=<><EngagementStrip l={l} confirmed={confirmed}/><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><ErrorBoundary variant="inline" message="Map couldn't load right now."><DetailLocation listing={l}/></ErrorBoundary></>
   return <>{modal&&<header className="bar"><Brand/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
-    <div id="scroller">{modal?<div className="wrap"><Head l={l} confirmed={confirmed}/><div className="hero"><Gallery key={l.id} l={l} modal/>{totals}</div>{sections}
+    <div id="scroller">{modal?<div className="wrap"><Head l={l}/><div className="hero"><Gallery key={l.id} l={l} modal/>{totals}</div>{sections}
     <section className="sec"><div className="sh"><span className="num">04</span><h2>Get in touch</h2></div>{contact}{report}</section>
     <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for Pune</p></div>:
     <><Navbar surface="app" /><div className="crumbbar"><Link className="backbtn" to="/explore"><I name="back"/>Back to Explore</Link>
     <span className="crumbs">Explore Pune / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':l.title}</b></span><span className="sp"/>{source}{share}{save}</div>
-    <main className="fp"><Head l={l} confirmed={confirmed}/><div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
+    <main className="fp"><Head l={l}/><div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
     <aside className="rail" aria-label="Receipt and contact">{totals}{contact}</aside></div><p className="endnote">{path} · Honest rentals for Pune</p></main></>}</div>
     <footer className="dock"><div className={'dk-tot'+(place?' onq':'')}>{r.summary.map((row,i)=><Fragment key={row.label}>{i===1&&<span className="sepv"/>}<div><small>{row.partial&&<span className="kn">Known · </span>}<span className="ll">{row.label}</span><span className="ls">{i?'Move-in':'Monthly'}</span></small><b className={row.quoted?'':'onq'}><Total row={row}/></b></div></Fragment>)}</div>
     <span className="sp"/><SaveListing source={{kind:l.kind,id:l.id}} variant="savebtn"/>

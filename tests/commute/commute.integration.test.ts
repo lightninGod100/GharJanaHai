@@ -72,3 +72,13 @@ it('S3-04 lists nearby display-only categories for vacancy and place using strai
     expect(pois.some((poi: { name: string }) => /out of range/.test(poi.name))).toBe(false)
   }
 })
+
+it('returns the closest metro beyond 2 km independently of the office destination', async () => {
+  const withoutOffice = await context([room], null)
+  const withOffice = await context([room], eon)
+  const metro = withoutOffice.entries[keyOf(room)].nearest_metro
+  expect(metro).toMatchObject({ name: 'Ramwadi', line: 'Aqua Line', distance_kind: 'straight_line' })
+  expect(Number.isInteger(metro.distance_m)).toBe(true)
+  expect(metro.distance_m).toBeGreaterThan(2000)
+  expect(withOffice.entries[keyOf(room)].nearest_metro).toEqual(metro)
+})

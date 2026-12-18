@@ -1,0 +1,63 @@
+.error-recovery {
+  color: #1b1814;
+}
+
+.error-recovery-page {
+  display: grid;
+  min-height: 100vh;
+  place-items: center;
+  padding: 1rem;
+  background: #faf7f1;
+}
+
+.error-recovery-card {
+  padding: 1rem;
+  border: 1px solid #ded6c8;
+  border-radius: 0.75rem;
+  background: #faf7f1;
+}
+
+.error-recovery-page .error-recovery-card {
+  width: min(100%, 28rem);
+  padding: 1.5rem;
+  background: #ffffff;
+}
+
+.error-recovery-card h1 {
+  margin: 0 0 0.5rem;
+  font-size: 1.5rem;
+}
+
+.error-recovery-card p {
+  margin: 0 0 0.75rem;
+}
+
+.error-recovery-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.error-recovery-actions button,
+.error-recovery-actions a {
+  padding: 0.5rem 0.75rem;
+  border: 1px solid #ded6c8;
+  border-radius: 0.5rem;
+  background: #ffffff;
+  color: #1b1814;
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.error-recovery-actions button:first-child {
+  border-color: #ffce51;
+  background: #ffce51;
+  font-weight: 600;
+}
+
+.error-recovery:not(.error-recovery-page) .error-recovery-reload {
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+}

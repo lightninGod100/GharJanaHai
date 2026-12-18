@@ -65,6 +65,7 @@ h1{margin:0;font-size:32px;line-height:1.08;letter-spacing:-.04em}
 
 /* ---------- Tab 2: My Listings & Intro Requests ---------- */
 .req-layout{display:grid;gap:24px}
+.req-layout .state-card{max-width:none;width:100%;margin:0}
 .sec-title{display:flex;align-items:baseline;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
 .sec-title h2{margin:0;font-size:20px;letter-spacing:-.03em}
 .sec-title span{font-size:13px;color:var(--muted)}

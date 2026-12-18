@@ -35,12 +35,9 @@ function DetailMap({listing,hub}:{listing:Detail;hub?:Hub}){
         instance.addLayer({id:'area-fill',type:'fill',source:'area',paint:{'fill-color':'#995116','fill-opacity':0.12}})
         instance.addLayer({id:'area-line',type:'line',source:'area',paint:{'line-color':'#995116','line-width':2,'line-dasharray':[2,2]}})
       }
-      const pin=document.createElement('div')
-      pin.className=approx?'areamk':'pinmk'
-      if(approx)pin.textContent='Approx. area · '+listing.locality
-      new Marker({element:pin,anchor:approx?'center':'bottom'}).setLngLat(listing.point).addTo(instance)
       instance.addSource('tether',{type:'geojson',data:{type:'FeatureCollection',features:[]}})
-      instance.addLayer({id:'tether',type:'line',source:'tether',paint:{'line-color':'#995116','line-width':2.6,'line-dasharray':[1.6,1.8]}})
+      instance.addLayer({id:'tether',type:'line',source:'tether',filter:['==',['geometry-type'],'LineString'],paint:{'line-color':'#995116','line-width':2.6,'line-dasharray':[1.6,1.8]}})
+      instance.addLayer({id:'tether-dots',type:'circle',source:'tether',filter:['==',['geometry-type'],'Point'],paint:{'circle-radius':4.5,'circle-color':'#995116','circle-stroke-color':'#fff','circle-stroke-width':1.8}})
       setFailed(false);setMap(instance)
     })
     const observer=new ResizeObserver(()=>instance.resize())
@@ -48,16 +45,40 @@ function DetailMap({listing,hub}:{listing:Detail;hub?:Hub}){
     return ()=>{clearTimeout(timer);observer.disconnect();instance.remove()}
   },[listing,approx])
   useEffect(()=>{
-    if(!map || !hub)return
-    map.getSource<GeoJSONSource>('tether')?.setData({type:'LineString',coordinates:[listing.point,hub.point]})
+    if(!map)return
+    const hubAbove=!hub || hub.point[1]>=listing.point[1]
+    const pin=document.createElement('div')
+    pin.className=approx?'areamk':'pinmk'
+    if(approx)pin.textContent='Approx. area · '+listing.locality
+    const listingMarker=new Marker(
+      approx
+        ? {element:pin,anchor:hubAbove?'top':'bottom',offset:[0,hubAbove?12:-12]}
+        : {element:pin,anchor:'bottom'}
+    ).setLngLat(listing.point).addTo(map)
+    if(!hub){
+      map.getSource<GeoJSONSource>('tether')?.setData({type:'FeatureCollection',features:[]})
+      return ()=>{listingMarker.remove()}
+    }
+    map.getSource<GeoJSONSource>('tether')?.setData({
+      type:'FeatureCollection',
+      features:[
+        {type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[listing.point,hub.point]}},
+        {type:'Feature',properties:{},geometry:{type:'Point',coordinates:listing.point}},
+        {type:'Feature',properties:{},geometry:{type:'Point',coordinates:hub.point}},
+      ],
+    })
     const el=document.createElement('div')
     el.className='hubmk'
     el.append(document.createElement('i'),hub.name)
-    const marker=new Marker({element:el}).setLngLat(hub.point).addTo(map)
+    const hubMarker=new Marker({
+      element:el,
+      anchor:hubAbove?'bottom':'top',
+      offset:[0,hubAbove?-10:10],
+    }).setLngLat(hub.point).addTo(map)
     const bounds=new LngLatBounds(listing.point,listing.point).extend(hub.point)
     if(approx){const [lng,lat]=listing.point;bounds.extend([lng-.008,lat-.006]);bounds.extend([lng+.008,lat+.006])}
-    map.fitBounds(bounds,{padding:{top:82,bottom:40,left:38,right:80},maxZoom:14.2,duration:0})
-    return ()=>{marker.remove()}
+    map.fitBounds(bounds,{padding:{top:96,bottom:60,left:56,right:80},maxZoom:14.2,duration:0})
+    return ()=>{listingMarker.remove();hubMarker.remove()}
   },[hub,map,listing,approx])
   return <div className="mapbox"><div ref={slot} className="mapslot" aria-label={'Map of '+listing.locality}/>
     <div className="maplegend"><span><i className={approx?'lg-area':'lg-pin'}/>{approx?'~600 m approximate area':listing.kind==='place'?'Directory location':'Exact society pin'}</span>
@@ -77,6 +98,8 @@ export default function DetailLocation({listing}:{listing:Detail}){
     .sort((a,b)=>(a.context?.baseline?.motorbike_seconds??Infinity)-(b.context?.baseline?.motorbike_seconds??Infinity))
   const selected=rows.find(r=>r.hub.slug===slug)??rows[0]
   const context=selected?.context
+  const nearestMetro=(context??rows.find(row=>row.context)?.context)?.nearest_metro
+  const approx=listing.precision==='approx_area'
   const max=Math.max(1,...rows.map(r=>r.context?.baseline?.car_seconds??0))
   return <section className="sec"><div className="sh"><span className="num">03</span><h2>Location &amp; commute</h2><span className="aside">
     {listing.precision==='approx_area'?'Approx. area · ~600 m':'Exact pin · tap a hub to compare'}</span></div>
@@ -85,10 +108,24 @@ export default function DetailLocation({listing}:{listing:Detail}){
       <button key={hub.slug} className="hub" aria-pressed={hub===selected?.hub} onClick={()=>select(hub.slug)}>
       <span className="nm">{hub.name}</span><span className="bar2"><i style={{width:Math.min(100,(c?.baseline?.motorbike_seconds??0)/max*100)+'%'}}/></span>
       <span className="mins">{minutes(c?.baseline?.motorbike_seconds)} <small>/ {minutes(c?.baseline?.car_seconds)} min</small></span></button>)}</div>
+    <div className="cside">
     <div className="readout"><div className="eyebrow">Your office</div><h3>{selected?.hub.name??'IT hub unavailable'}</h3>
     <div className="modes">{(['motorbike','car'] as const).map(mode=><div key={mode}><I name={mode==='car'?'car':'bike'}/><b>{minutes(context?.baseline?.[mode==='car'?'car_seconds':'motorbike_seconds'])}<small> min</small></b><span>{mode==='car'?'Car':'Motorbike'}</span></div>)}</div>
     <p className="fine">{context?.baseline?'Locality estimate · Free-flow baseline · Morning, home to office':context?.straight_line_m!=null?distance(context.straight_line_m)+' straight-line distance':'Baseline commute unavailable'} · Peak estimate unavailable</p>
-    <p className="cred">Routing: <a href="https://www.geoapify.com/">Geoapify</a> · © OpenStreetMap contributors</p></div></div>
+    <p className="cred">Routing: <a href="https://www.geoapify.com/">Geoapify</a> · © OpenStreetMap contributors</p></div>
+    <section className="metro-card" aria-label="Nearest metro">
+      <div className="metro-top">
+        <span className="eyebrow">Nearest metro</span>
+        {nearestMetro&&<span className="metro-line" data-line={nearestMetro.line}>{nearestMetro.line}</span>}
+      </div>
+      {nearestMetro?<><div className="metro-main">
+        <span className="metro-ico" aria-hidden="true"><I name="transit"/></span>
+        <strong>{nearestMetro.name}</strong>
+        <b className="metro-dist">{approx?'~':''}{distance(nearestMetro.distance_m)}</b>
+      </div>
+      <p className="metro-note">Straight-line from {approx?`approx. ${listing.locality} area`:listing.kind==='place'?'directory pin':'society pin'}</p></>
+      :<p className="metro-note">Nearest metro unavailable</p>}
+    </section></div></div>
     <div className="sh" style={{margin:'26px 0 0'}}><h3>Nearby essentials</h3></div>
     <div className="pois">{context?.pois.map(p=><div className="poi" key={p.category+p.name}><span className="pi"><I name={({market:'grocery',pharmacy:'pharmacy',fitness:'gym',transit:'transit',cafe:'pin',nightlife:'pin'} as const)[p.category]}/></span>
     <div><small>{amenityLabels[p.category]}</small><span>{p.name}</span></div><b>{distance(p.distance_m)}</b></div>)}</div>

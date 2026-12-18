@@ -1,4 +1,6 @@
-import { lazy, useMemo, Suspense, useState, type FormEvent, type ReactNode } from 'react'
+import { ErrorBoundary } from '../components/ErrorBoundary'
+import { lazyMap } from '../components/lazyMap'
+import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
 import { Navbar } from '../components/Navbar'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -18,7 +20,9 @@ import { LeadImage, LeadLedger, costDetails } from './LeadCosts'
 import { formatMoney } from '../discover/catalog'
 import './hunt.css'
 
-const HuntMap = lazy(() => import('./HuntMap'))
+const MAX_COMPARE = 4
+
+const HuntMap = lazyMap(() => import('./HuntMap'), <p role="status">Loading map…</p>)
 
 
 function HouseIcon({heart=false}:{heart?:boolean}) {
@@ -38,7 +42,7 @@ export function HuntAccess({ children }: { children: (owner: string) => ReactNod
         <p className="eyebrow">{isAccount ? 'Your account' : 'Private tracker'}</p>
         <h1>{isAccount ? 'Sign in to view your account' : 'Sign in to view My Hunt'}</h1>
         <p>{isAccount ? 'Manage your profile, preferences, and activity.' :
-          'Keep saved Pune listings, imported leads from any city, visit dates, and honest side-by-side cost comparisons in one place.'}</p>
+          'Keep saved Pune listings, imported listings from any city, visit dates, and honest side-by-side cost comparisons in one place.'}</p>
         <div className="state-acts"><Link className="btn dark" to="/choose" onClick={intent}>Sign in</Link>
           <Link className="btn line" to="/explore">Explore Pune</Link></div></section>}
   </PrivateHunt>
@@ -102,7 +106,21 @@ export function HuntList({ owner, initialAddOpen = false }: { owner: string; ini
   const imports = useImportSources(owner)
   const items = leads.data ?? []
   const visible = useMemo(() => (leads.data ?? []).filter(item => !filter || item.status === filter), [leads.data, filter])
-  const selection = items.filter(item=>selected.includes(item.id))
+  const selection = items.filter(item=>selected.includes(item.id)).slice(0, MAX_COMPARE)
+  const atCompareLimit = selection.length >= MAX_COMPARE
+  const compareHint = atCompareLimit
+    ? `Compare limit reached (${MAX_COMPARE} of ${MAX_COMPARE} selected) — uncheck a listing to swap another in, or click Compare.`
+    : selection.length === 1
+      ? `1 of ${MAX_COMPARE} selected for compare — pick at least 1 more listing (up to ${MAX_COMPARE}).`
+      : `${selection.length} of ${MAX_COMPARE} selected — click Compare or pick up to ${MAX_COMPARE - selection.length} more.`
+
+  function toggleCompare(id: string) {
+    setSelected(ids => {
+      if (ids.includes(id)) return ids.filter(selectedId => selectedId !== id)
+      const current = ids.filter(selectedId => items.some(item => item.id === selectedId))
+      return current.length < MAX_COMPARE ? [...current, id] : current
+    })
+  }
   const photos = usePhotos(items.flatMap(i=>i.source_ref?.kind==='vacancy' ? [i.source_ref.id] : []))
   const photoFor = (i:HuntItem)=>i.source_ref ? photos.data?.[i.source_ref.id]?.thumbnail_key : undefined
   const pins = useMemo(() => visible.flatMap(item=>{
@@ -113,11 +131,11 @@ export function HuntList({ owner, initialAddOpen = false }: { owner: string; ini
   }), [visible])
   return <>
     <div className="page-head"><div><p className="eyebrow">Private tracker</p><h1>My Hunt</h1>
-      <p className="sub">{items.length ? items.length + ' saved ' + (items.length===1 ? 'lead' : 'leads') + ' across ' +
+      <p className="sub">{items.length ? items.length + ' saved ' + (items.length===1 ? 'listing' : 'listings') + ' across ' +
         [...new Set(items.map(i=>i.city))].join(' & ') + ' · ' + items.filter(i=>i.status==='visit_scheduled').length + ' visits scheduled' :
         'Import from any city or save from Explore Pune.'}</p></div>
-      <div className="head-acts"><button className="btn line" type="button" onClick={() => setAddingManual(true)}>+ Add manual lead</button>
-        <Link className="btn gold" to="/import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Import a lead</Link></div></div>
+      <div className="head-acts"><button className="btn line" type="button" onClick={() => setAddingManual(true)}>+ Add manual listing</button>
+        <Link className="btn gold" to="/import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Import a listing</Link></div></div>
     <ImportSources entries={imports.data ?? []}/>
     {leads.isPending && <p role="status">Loading your saved places…</p>}
     {leads.error && <div role="alert">{leads.error.message} <button className="btn line sm" onClick={()=>void leads.refetch()}>Try again</button></div>}
@@ -126,31 +144,43 @@ export function HuntList({ owner, initialAddOpen = false }: { owner: string; ini
         {label} <span>{key ? items.filter(i=>i.status===key).length : items.length}</span></button>)}</div>
       <div className="bar-right"><button className="btn line sm map-toggle" aria-pressed={showMap} onClick={()=>setShowMap(!showMap)}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 21s-6.5-5.8-6.5-11a6.5 6.5 0 0 1 13 0c0 5.2-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.2"/></svg>
-        {showMap ? 'Hide' : 'Show'} lead map</button>
-        <button className="btn dark sm" disabled={selection.length<2} onClick={()=>setComparing(true)}>Compare ({selection.length})</button></div></div>
-      {showMap && <section className="map-panel"><div className="map-bar"><b>Saved leads on map · {pins.length}</b>
+        {showMap ? 'Hide' : 'Show'} listing map</button>
+        <button className="btn dark sm" disabled={selection.length < 2} onClick={() => setComparing(true)}
+          title={selection.length < 2 ? 'Select 2 to 4 listings to compare side by side' : 'Compare selected listings side by side'}>
+          Compare ({selection.length}/{MAX_COMPARE})
+        </button></div></div>
+      {selection.length > 0 && <div className={'cmp-note' + (atCompareLimit ? ' at-limit' : '')} role="status">
+        <span>{compareHint}</span>
+        <button className="cmp-clear" type="button" onClick={() => setSelected([])}>Clear</button>
+      </div>}
+      {showMap && <section className="map-panel"><div className="map-bar"><b>Saved listings on map · {pins.length}</b>
         <div className="map-legend"><span><i className="dot-ex"/>Exact society</span><span><i className="dot-ap"/>Approx. area</span></div></div>
-        {pins.length ? <Suspense fallback={<p role="status">Loading map…</p>}><HuntMap pins={pins}/></Suspense> :
-          <p className="sub">No leads with coordinates in this view.</p>}</section>}
+        {pins.length ? <ErrorBoundary variant="inline" message="Map couldn't load right now."><HuntMap pins={pins}/></ErrorBoundary> :
+          <p className="sub">No listings with coordinates in this view.</p>}</section>}
       {!visible.length && <section className="state-card"><div className="state-ico"><HouseIcon/></div>
-        <h2>{items.length ? 'No leads in this status' : 'Your hunt list is empty'}</h2>
-        <p>{items.length ? 'Switch back to All to see your saved leads.' : 'Save homes from Explore Pune, import a social listing from any city, or add a manual lead to compare monthly and move-in costs.'}</p>
-        <div className="state-acts">{items.length ? <button className="btn dark" onClick={()=>setFilter('')}>Show all leads</button> :
-          <><Link className="btn gold" to="/import">Import a lead</Link><button className="btn dark" type="button" onClick={() => setAddingManual(true)}>Add manual lead</button></>}</div></section>}
+        <h2>{items.length ? 'No listings in this status' : 'Your hunt list is empty'}</h2>
+        <p>{items.length ? 'Switch back to All to see your saved listings.' : 'Save homes from Explore Pune, import a social listing from any city, or add a manual listing to compare monthly and move-in costs.'}</p>
+        <div className="state-acts">{items.length ? <button className="btn dark" onClick={()=>setFilter('')}>Show all listings</button> :
+          <><Link className="btn gold" to="/import">Import a listing</Link><button className="btn dark" type="button" onClick={() => setAddingManual(true)}>Add manual listing</button></>}</div></section>}
       {statusChange.error && <p role="alert">{statusChange.error.message}</p>}
       <div className="leads">{visible.map(item=>{
         const sourceImport = imports.data?.find(entry => entry.saved_lead_id === item.id)
         const checked = selected.includes(item.id)
+        const disableCompare = !checked && atCompareLimit
+        const compareTitle = disableCompare ? `You can compare up to ${MAX_COMPARE} listings at once — uncheck one to swap` : undefined
         const exact = item.snapshot?.precision === 'exact_society'
         return <article id={'lead-'+item.id} key={item.id} className={'lead'+(checked?' selected':'')+(item.source_ref?.kind==='place'?' is-dir':'')}>
           <div className="thumb"><LeadImage photo={photoFor(item)} caption={item.source_ref?.kind==='place'?'Directory PG':'No photo'}/>
             <span className="cat-tag">{categories[item.category]}</span><span className={'prec-tag'+(exact?'':' approx')}><i/>
               {!item.point?'No pin':exact?'Exact society':item.snapshot?'Approx. area':'Private pin'}</span></div>
           <div className="lbody"><div className="ltop"><div><div className="lmeta"><span className="loc">{[item.city,item.snapshot?.locality].filter(Boolean).join(' · ')}</span>
-            <span className="origin">{item.source_ref ? 'Saved from Explore' : sourceImport ? 'Imported lead' : 'Private lead'}</span></div>
+            <span className="origin">{item.source_ref ? 'Saved from Explore' : sourceImport ? 'Imported listing' : 'Private listing'}</span></div>
             <h2 className="ltitle"><button type="button" onClick={() => setActiveLead(item)}>{item.title}</button></h2></div>
-            <label className={'cmp-check'+(checked?' checked':'')}><input type="checkbox" checked={checked} aria-label={'Select '+item.title}
-              onChange={()=>setSelected(ids=>checked ? ids.filter(id=>id!==item.id) : [...ids,item.id])}/> Compare</label></div>
+            <label className={'cmp-check' + (checked ? ' checked' : '') + (disableCompare ? ' disabled' : '')}
+              title={compareTitle}>
+              <input type="checkbox" checked={checked} disabled={disableCompare} title={compareTitle} aria-label={'Select '+item.title}
+                onChange={() => toggleCompare(item.id)}/> {disableCompare ? `Max ${MAX_COMPARE}` : 'Compare'}
+            </label></div>
             <LeadLedger fields={item}/>
             <div className="notes-row"><p>{item.notes || 'No private notes yet.'}</p>{item.visit_date && <time className="visit-chip" dateTime={item.visit_date}>Visit · {item.visit_date}</time>}</div>
             <div className="lfoot"><div className="status-wrap"><select className="status-sel" data-st={item.status} aria-label={'Status for '+item.title}
@@ -187,10 +217,10 @@ export function Lead({ owner }: { owner: string }) {
   })
 
   if (!id) return <LeadForm owner={owner} />
-  if (valid && item.isPending) return <p role="status">Loading private lead…</p>
+  if (valid && item.isPending) return <p role="status">Loading private listing…</p>
   if (item.isError) return <div role="alert"><p>{item.error.message}</p>
     <button className="btn line" type="button" onClick={() => void item.refetch()}>Try again</button></div>
-  if (!item.data) return <><h1>Private lead isn’t available</h1><Link to="/hunt">Back to My Hunt</Link></>
+  if (!item.data) return <><h1>Private listing isn’t available</h1><Link to="/hunt">Back to My Hunt</Link></>
   return <LeadForm key={item.data.id} owner={owner} item={item.data} />
 }
 
@@ -249,12 +279,12 @@ function LeadForm({ owner, item }: { owner: string; item?: HuntItem }) {
       setSaved(true)
       if (!item) navigate(`/hunt/${id}`, { replace: true })
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : 'Couldn’t save your lead. Try again.')
+      setFailure(error instanceof Error ? error.message : 'Couldn’t save your listing. Try again.')
     }
   }
 
   return <section className="editor">
-    <div className="m-head"><div><p className="eyebrow">Private tracker</p><h1 className="editor-title">{item ? item.title : 'Add manual lead'}</h1></div><Link className="xbtn" aria-label="Back to My Hunt" to="/hunt">×</Link></div>
+    <div className="m-head"><div><p className="eyebrow">Private tracker</p><h1 className="editor-title">{item ? item.title : 'Add manual listing'}</h1></div><Link className="xbtn" aria-label="Back to My Hunt" to="/hunt">×</Link></div>
     {item?.source_ref && item.snapshot && <p>Saved from <Link to={catalogPath(item.source_ref)}>{item.snapshot.title}</Link>
       {' · '}{item.snapshot.locality}{item.snapshot.is_demo ? ' · Demo listing' : ''}</p>}
     <form className="m-body" onSubmit={(event) => void save(event)}>
@@ -283,10 +313,10 @@ function LeadForm({ owner, item }: { owner: string; item?: HuntItem }) {
             setLongitude(''); setLatitude('')
           }}>Clear pin</button>}
         </div>
-        {placing && <Suspense fallback={<p role="status">Loading map…</p>}>
+        {placing && <ErrorBoundary variant="inline" message="Map couldn't load right now.">
           <HuntMap pins={point ? [{ id: 'draft', title: 'Selected pin', point }] : []}
             onPlace={([lng, lat]) => { setLongitude(String(lng)); setLatitude(String(lat)) }} />
-        </Suspense>}
+        </ErrorBoundary>}
         <div className="form-grid grid2">
           <label className="fld">Pin longitude<input type="number" step="any" min="-180" max="180"
             value={longitude} onChange={(event) => setLongitude(event.target.value)} /></label>
@@ -300,12 +330,12 @@ function LeadForm({ owner, item }: { owner: string; item?: HuntItem }) {
       </div>
       <ChargesEditor charges={charges} onChange={setCharges} />
       {failure && <p role="alert">{failure}</p>}
-      {saved && <p role="status">Lead saved</p>}
+      {saved && <p role="status">Listing saved</p>}
       <div className="m-foot"><Link className="btn line" to="/hunt">Cancel</Link>
         <button className="btn dark" type="submit" disabled={mutation.isPending || deletion.isPending}>
-          {mutation.isPending ? 'Saving…' : 'Save lead'}
+          {mutation.isPending ? 'Saving…' : 'Save listing'}
         </button>
-        {item && <DeleteLeadAction label="Delete lead" disabled={mutation.isPending || deletion.isPending}
+        {item && <DeleteLeadAction label="Delete listing" disabled={mutation.isPending || deletion.isPending}
           pending={deletion.isPending} error={deletion.error}
           onConfirm={() => deletion.mutate(item.id, { onSuccess: () => navigate('/hunt', { replace: true }) })} />}
       </div>

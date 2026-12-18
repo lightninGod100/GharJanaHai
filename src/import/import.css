@@ -196,11 +196,36 @@
   grid-template-columns: minmax(0, 1fr) 290px;
   gap: 20px;
   padding: 18px;
-  align-items: start;
+  align-items: stretch;
 }
 
 .import-desk .n2-composer-input {
   min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.import-desk .n2-paste-box {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.import-desk .n2-paste-box .n2-textarea {
+  flex: 1;
+  min-height: 140px;
+  padding-bottom: 30px;
+}
+
+.import-desk .n2-textarea-count {
+  position: absolute;
+  right: 14px;
+  bottom: 9px;
+  pointer-events: none;
+  background-color: #ffffff;
+  padding: 0 3px;
 }
 
 .import-desk .n2-composer-action {
@@ -211,6 +236,66 @@
   border-radius: 12px;
   background-color: #fffcf7;
   border: 1px solid #e5dcc9;
+}
+
+.import-desk .n2-extract-progress {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background-color: #ebe4d6;
+}
+
+.import-desk .n2-extract-bar {
+  display: block;
+  width: 38%;
+  height: 100%;
+  border-radius: inherit;
+  background-color: #995116;
+  animation: n2-extract-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes n2-extract-slide {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(265%); }
+}
+
+.import-desk .n2-extract-spinner {
+  width: 12px;
+  height: 12px;
+  margin-right: 8px;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: n2-extract-spin 0.8s linear infinite;
+}
+
+@keyframes n2-extract-spin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .import-desk .n2-extract-bar,
+  .import-desk .n2-extract-spinner {
+    animation: none;
+  }
+}
+
+.import-desk .n2-extract-caption {
+  margin: 0;
+  color: #655e52;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.import-desk .n2-extract-error {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid #d7a398;
+  border-radius: 8px;
+  background-color: #fff1eb;
+  color: #812d23;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .import-desk .n2-privacy-note {
@@ -266,66 +351,138 @@
   pointer-events: none;
 }
 
+.import-desk .n2-upload-box,
 .import-desk .n2-upload-row {
   display: flex;
-  align-items: stretch;
-  gap: 12px;
-  flex-wrap: wrap;
+  flex-direction: column;
+  flex: 1;
+  gap: 10px;
+}
+
+.import-desk .n2-upload-box {
+  min-height: 0;
+}
+
+.import-desk .n2-upload-row {
+  flex-wrap: nowrap;
 }
 
 .import-desk .n2-upload-trigger {
-  flex: 1 1 260px;
+  flex: 1;
+  min-height: 150px;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  padding: 16px 18px;
-  border: 1.5px dashed #c8b99e;
-  border-radius: 10px;
-  background-color: #ffffff;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 20px;
+  border: 1.5px dashed #d9ccb4;
+  border-radius: 12px;
+  background-color: #faf7f1;
   color: #1b1814;
   font: inherit;
-  text-align: left;
+  text-align: center;
   cursor: pointer;
 }
 
-.import-desk .n2-upload-trigger:hover:not(:disabled) {
+.import-desk .n2-upload-trigger:hover:not(:disabled),
+.import-desk .n2-upload-trigger:focus-visible {
   border-color: #995116;
+  background-color: #fffcf7;
 }
 
-.import-desk .n2-upload-trigger strong {
-  font-size: 14px;
+.import-desk .n2-upload-trigger.is-compact {
+  flex: none;
+  min-height: 0;
+  flex-direction: row;
+  justify-content: flex-start;
+  text-align: left;
+  gap: 10px;
+  padding: 12px 14px;
 }
 
-.import-desk .n2-upload-trigger span {
+.import-desk .n2-upload-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  background-color: #fffcf7;
+  border: 1px solid #e5dcc9;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.import-desk .n2-upload-icon svg {
+  width: 22px;
+  height: 22px;
+}
+
+.import-desk .n2-upload-trigger.is-compact .n2-upload-icon {
+  width: 32px;
+  height: 32px;
+}
+
+.import-desk .n2-upload-trigger.is-compact .n2-upload-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+.import-desk .n2-upload-copy,
+.import-desk .n2-gps-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.import-desk .n2-upload-copy strong {
+  font-size: 15px;
+  font-weight: 650;
+  color: #1b1814;
+}
+
+.import-desk .n2-upload-copy span {
   font-size: 12px;
   color: #655e52;
 }
 
 .import-desk .n2-gps-strip {
   display: flex;
-  flex-direction: column;
-  justify-content: center;
-  gap: 6px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #e5dcc9;
+  border-radius: 10px;
+  background-color: #fffcf7;
+}
+
+.import-desk .n2-gps-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #1b1814;
 }
 
 .import-desk .n2-gps-msg {
   font-size: 12px;
   color: #995116;
-  max-width: 240px;
 }
 
 .import-desk .n2-preparing {
-  margin: 10px 0 0;
+  margin: 0;
+  text-align: center;
   font-size: 13px;
   font-weight: 600;
   color: #995116;
 }
 
 .import-desk .n2-preview-strip {
-  margin-top: 12px;
+  flex: 1;
+  margin-top: 0;
   display: flex;
   align-items: flex-start;
+  align-content: flex-start;
   gap: 14px;
   padding: 12px;
   border-radius: 10px;
@@ -334,9 +491,9 @@
   flex-wrap: wrap;
 }
 
-.import-desk .n2-preview-thumb {
-  width: 96px;
-  height: 96px;
+.import-desk .n2-preview-img {
+  width: 112px;
+  height: 112px;
   object-fit: cover;
   border-radius: 8px;
   border: 1px solid #e5dcc9;
@@ -403,9 +560,9 @@
 }
 
 .import-desk .n2-private-bar {
-  margin-top: 12px;
-  padding: 10px 14px;
-  border-radius: 8px;
+  margin-top: 0;
+  padding: 12px;
+  border-radius: 10px;
   border: 1px solid #e5dcc9;
   background-color: #ffffff;
   display: flex;
@@ -1099,6 +1256,16 @@
   cursor: not-allowed;
 }
 
+.import-desk .n2-btn-honey[aria-busy="true"]:disabled {
+  opacity: 0.72;
+  cursor: wait;
+}
+
+.import-desk .n2-btn-honey.is-extracted:disabled {
+  opacity: 1;
+  cursor: default;
+}
+
 .import-desk .n2-btn-espresso {
   display: inline-flex;
   align-items: center;
@@ -1178,6 +1345,20 @@
 
   .import-desk .n2-drawer-body {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .import-desk .n2-upload-trigger {
+    min-height: 140px;
+  }
+
+  .import-desk .n2-gps-strip {
+    flex-wrap: wrap;
+  }
+
+  .import-desk .n2-gps-strip .n2-btn-secondary {
+    width: 100%;
   }
 }
 

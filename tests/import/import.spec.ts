@@ -58,7 +58,7 @@ test('S4-01 all input paths reach review; denied GPS and edited private pin surv
   for (const [type,label] of [['paste','Paste text'],['screenshot','Screenshot'],['board','To-Let photo']] as const) {
     await page.goto('/import')
     await page.getByRole('tab',{name:label}).click()
-    if (type==='paste') await page.getByLabel('Listing text').fill('S4 synthetic room 12000 INR')
+    if (type==='paste') await page.getByLabel('Raw listing text').fill('S4 synthetic room 12000 INR')
     else await page.getByLabel('Source image').setInputFiles({name:`synthetic-${type}.jpg`,mimeType:'image/jpeg',buffer:photo})
     if (type==='board') {
       await page.getByRole('button',{name:'Use current location'}).click()
@@ -81,15 +81,57 @@ test('S4-01 all input paths reach review; denied GPS and edited private pin surv
 
 test('S4-02 confirmed extraction failure preserves original text and permits manual save',async ({page}) => {
   await start(page)
-  await page.getByLabel('Listing text').fill('S4_PROVIDER_ERROR synthetic lead')
+  await page.getByLabel('Raw listing text').fill('S4_PROVIDER_ERROR synthetic lead')
   await page.getByRole('button',{name:'Extract with AI'}).click()
   await expect(page.getByText(/continue manually/i)).toBeVisible()
   await page.reload()
-  await expect(page.getByLabel('Listing text')).toHaveValue('S4_PROVIDER_ERROR synthetic lead')
+  await expect(page.getByLabel('Raw listing text')).toHaveValue('S4_PROVIDER_ERROR synthetic lead')
   await page.getByLabel('Title',{exact:true}).fill('Synthetic recovered lead')
   await page.getByLabel('City',{exact:true}).fill('Pune')
   await page.getByRole('button',{name:'Save to My Hunt'}).click()
   await expect(page.getByRole('heading',{name:'Synthetic recovered lead'})).toBeVisible()
+})
+
+test('AI extraction locks immediately, shows progress and can retry after failure',async ({page}) => {
+  await start(page)
+  const attemptKeys: string[] = []
+  let releaseFirst!: () => void
+  const firstResponse = new Promise<void>(resolve => { releaseFirst = resolve })
+  await page.route(`${devURL}/functions/v1/extract`, async route => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    attemptKeys.push(route.request().postDataJSON().idempotency_key)
+    if (attemptKeys.length === 1) await firstResponse
+    await route.fallback()
+  })
+
+  await page.getByLabel('Raw listing text').fill('S4_PROVIDER_ERROR synthetic lead')
+  try {
+    await page.getByRole('button',{name:'Extract with AI'}).evaluate(button => {
+      button.dispatchEvent(new MouseEvent('click',{bubbles:true}))
+      button.dispatchEvent(new MouseEvent('click',{bubbles:true}))
+    })
+    const busy = page.getByRole('button',{name:'Extracting with AI…'})
+    await expect(busy).toBeDisabled()
+    await expect(busy).toHaveAttribute('aria-busy','true')
+    await expect(page.getByRole('progressbar',{name:'Extracting listing details with AI'})).toBeVisible()
+    await expect.poll(() => attemptKeys.length).toBe(1)
+  } finally {
+    releaseFirst()
+  }
+
+  const action = page.locator('.n2-composer-action')
+  await expect(action.getByRole('alert')).toContainText('Try again with AI')
+  await expect(action.getByRole('progressbar')).toHaveCount(0)
+  const retry = action.getByRole('button',{name:'Try again with AI'})
+  await expect(retry).toBeEnabled()
+  expect(attemptKeys).toHaveLength(1)
+  await page.getByLabel('Raw listing text').fill('S4 synthetic room 12000 INR')
+  await retry.click()
+  await expect(page.getByLabel('Title',{exact:true})).toHaveValue('Synthetic extracted room')
+  await expect(page.getByText('Details extracted — review and edit below.')).toBeVisible()
+  await expect(action.getByRole('alert')).toHaveCount(0)
+  expect(attemptKeys).toHaveLength(2)
+  expect(attemptKeys[1]).not.toBe(attemptKeys[0])
 })
 
 test('S4-05 reorients EXIF pixels, removes metadata and falls back to JPEG',async ({page}) => {

@@ -29,7 +29,7 @@ async function localSession(page: Page) {
   await page.route('**/*.supabase.co/**', async route => {
     const endpoint = new URL(route.request().url()).pathname
     const replies: Record<string,unknown> = { '/rest/v1/rpc/list_hunt': leads, '/rest/v1/rpc/share_status': null, '/rest/v1/rpc/get_hunt': leads[0], '/rest/v1/rpc/list_imports': [{id:owner,title:'Unreviewed room',input_kind:'paste',status:'draft'}],
-      '/rest/v1/rpc/my_listings': [], '/rest/v1/rpc/curation_role': false, '/auth/v1/user': user }
+      '/rest/v1/rpc/track_event': null, '/rest/v1/rpc/my_listings': [], '/rest/v1/rpc/curation_role': false, '/auth/v1/user': user }
     expect(Object.keys(replies)).toContain(endpoint)
     await route.fulfill({ json: replies[endpoint] })
   })
@@ -84,7 +84,7 @@ for (const width of [1440, 390]) {
       await page.getByRole('button',{name:/^All /}).click()
       await clean()
       for (const checkbox of await page.locator('.cmp-check input').all()) await checkbox.check()
-      await page.getByRole('button',{name:'Compare (2)'}).click()
+      await page.getByRole('button',{name:'Compare (2/4)'}).click()
       const dialog = page.getByRole('dialog')
       await expect(dialog.locator('.lowest-badge')).toHaveCount(2)
       await expect(dialog.locator('.known')).toHaveCount(2)
@@ -127,6 +127,44 @@ for (const width of [1440, 390]) {
       await expect(page.getByLabel('Title',{exact:true})).toHaveValue('Garden room')
       await expect(page.getByRole('region',{name:'Public share preview'})).toBeVisible()
       await clean()
+    })
+    test('comparison caps selection at four and explains how to swap leads', async ({ page }) => {
+      const dev = hosted()
+      const session = await dev.signIn('OTHER')
+      const token = session.access_token
+      const run = randomUUID()
+      const ids: string[] = []
+      try {
+        for (let i = 1; i <= 5; i++) {
+          const saved = await dev.rpc('save_hunt', { p_item: manualLead(`Compare ${run} lead ${i}`) }, token)
+          expect(saved.status).toBe(200)
+          ids.push(saved.data.id)
+        }
+        await page.addInitScript(({ key, session }) => localStorage.setItem(key, JSON.stringify(session)),
+          { key: 'sb-' + devRef + '-auth-token', session })
+        await page.goto('/hunt')
+        const checkbox = (index: number) => page.locator('#lead-' + ids[index]).getByRole('checkbox')
+        await expect(page.getByRole('button', { name: 'Compare (0/4)' })).toBeDisabled()
+        for (let i = 0; i < 4; i++) await checkbox(i).check()
+        await expect(checkbox(4)).toBeDisabled()
+        await expect(page.locator('#lead-' + ids[4]).locator('.cmp-check')).toHaveText('Max 4')
+        const status = page.getByRole('status').filter({ hasText: 'Compare limit reached' })
+        await expect(status).toContainText('uncheck a lead to swap another in')
+        await checkbox(0).uncheck()
+        await expect(checkbox(4)).toBeEnabled()
+        await checkbox(4).check()
+        await expect(checkbox(0)).toBeDisabled()
+        await page.getByRole('button', { name: 'Compare (4/4)' }).click()
+        const dialog = page.getByRole('dialog', { name: 'Compare 4 leads' })
+        await expect(dialog.getByRole('columnheader')).toHaveCount(5)
+        await dialog.getByRole('button', { name: 'Done' }).click()
+        await status.getByRole('button', { name: 'Clear', exact: true }).click()
+        await expect(page.getByRole('button', { name: 'Compare (0/4)' })).toBeDisabled()
+        await expect(checkbox(0)).toBeEnabled()
+      } finally {
+        const deleted = await Promise.all(ids.map(id => dev.rpc('delete_hunt', { p_id: id }, token)))
+        for (const result of deleted) expect(result.status).toBe(200)
+      }
     })
     test('Explore favourite opens listing details over My Hunt', async ({ page }) => {
       const clean = monitor(page)

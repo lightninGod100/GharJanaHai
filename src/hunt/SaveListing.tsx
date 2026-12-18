@@ -53,12 +53,12 @@ function SaveListingAction({ source, variant }: Props) {
     }
   }
 
-  if (variant) return <><button type="button" className={variant} aria-label={savedLeadId ? 'Open saved lead' : 'Save to My Hunt'}
+  if (variant) return <><button type="button" className={variant} aria-label={savedLeadId ? 'Open saved listing' : 'Save to My Hunt'}
     aria-pressed={!!savedLeadId} disabled={!ready || isPending} onClick={()=>savedLeadId ? navigate('/hunt/'+savedLeadId) : save()}>
     <DetailIcon name="heart"/><span className="lbl">{savedLeadId ? 'Saved' : 'Save'}</span></button>
     {error && <span role="alert">{error.message}</span>}</>
   return <div className="hunt-actions">
-    {user && savedLeadId ? <><span role="status">Saved to My Hunt</span><Link to={`/hunt/${savedLeadId}`}>Open saved lead</Link></>
+    {user && savedLeadId ? <><span role="status">Saved to My Hunt</span><Link to={`/hunt/${savedLeadId}`}>Open saved listing</Link></>
       : <button className="hunt-primary" type="button" disabled={!ready || isPending} onClick={save}>
         {isPending ? 'Saving…' : 'Save to My Hunt'}
       </button>}

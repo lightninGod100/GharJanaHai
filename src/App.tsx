@@ -1,5 +1,6 @@
 import { usePageView } from './analytics/track'
-import { Route, Routes } from 'react-router-dom'
+import { Route, Routes, useLocation } from 'react-router-dom'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { DisclaimerModal } from './components/DisclaimerModal'
 import { Home } from './home/Home'
 import { Discovery } from './discover/Discovery'
@@ -19,6 +20,11 @@ import { Support } from './pages/Support'
 import { NotFound } from './pages/NotFound'
 
 export default function App() {
+  const { pathname, search } = useLocation()
+  return <ErrorBoundary variant="page" resetKey={pathname + search}><AppRoutes /></ErrorBoundary>
+}
+
+function AppRoutes() {
   usePageView()
   return (
     <>
