@@ -12,6 +12,7 @@ import { categories, catalogPath, listingDetailOptions, formatCatalogDate, type 
 import { DetailIcon as I } from './DetailIcon'
 import { HomeReceipt, receiptFor, Total, TotalCard } from './DetailReceipt'
 import { useListingEngagement } from '../analytics/useListingEngagement'
+import { SimilarListings } from './SimilarListings'
 import './detail.css'
 
 const DetailLocation=lazyMap(()=>import('./DetailLocation'), <p>Loading location…</p>)
@@ -131,7 +132,8 @@ function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:bool
     <><Navbar surface="app" /><div className="crumbbar"><Link className="backbtn" to="/explore"><I name="back"/>Back to Explore</Link>
     <span className="crumbs">Explore Pune / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':l.title}</b></span><span className="sp"/>{source}{share}{save}</div>
     <main className="fp"><Head l={l}/><div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
-    <aside className="rail" aria-label="Receipt and contact">{totals}{contact}</aside></div><p className="endnote">{path} · Honest rentals for Pune</p></main></>}</div>
+    <aside className="rail" aria-label="Receipt and contact">{totals}{contact}</aside></div>
+    <SimilarListings listing={l}/><p className="endnote">{path} · Honest rentals for Pune</p></main></>}</div>
     <footer className="dock"><div className={'dk-tot'+(place?' onq':'')}>{r.summary.map((row,i)=><Fragment key={row.label}>{i===1&&<span className="sepv"/>}<div><small>{row.partial&&<span className="kn">Known · </span>}<span className="ll">{row.label}</span><span className="ls">{i?'Move-in':'Monthly'}</span></small><b className={row.quoted?'':'onq'}><Total row={row}/></b></div></Fragment>)}</div>
     <span className="sp"/><SaveListing source={{kind:l.kind,id:l.id}} variant="savebtn"/>
     {l.source_url?<a className="btn gold" href={l.source_url} {...external}><span className="lbl">Go to original post ↗</span><span className="lbs">View post ↗</span></a>:
@@ -152,6 +154,11 @@ export function ListingDetail({kind,modalId,initialCard,onClose}:{kind:CatalogRe
   })
   const shell=useRef<HTMLDivElement>(null)
   const closeRef=useRef(onClose)
+  useEffect(()=>{
+    if(modalId)return
+    window.scrollTo(0,0)
+    shell.current?.querySelector('#scroller')?.scrollTo(0,0)
+  },[modalId,id,kind])
   useEffect(()=>{closeRef.current=onClose},[onClose])
   useEffect(()=>{
     if(!modalId)return

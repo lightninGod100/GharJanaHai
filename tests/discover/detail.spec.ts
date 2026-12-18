@@ -83,6 +83,37 @@ for (const width of [1440, 390]) {
       await clean()
     }
   })
+
+  test('Similar listings on standalone detail at ' + width, async ({ page, request }) => {
+    const { url, anonKey } = devEnv()
+    const response = await request.post(url + '/rest/v1/rpc/discover', {
+      headers: { apikey: anonKey },
+      data: { p_query: { extent: [73.45, 18.15, 74.44, 19.14], filters: {} } },
+    })
+    expect(response.ok()).toBeTruthy()
+    const catalog = await response.json() as { cards: { id: string; kind: string; is_demo: boolean }[] }
+    const vacancy = catalog.cards.find(card => card.kind === 'vacancy' && !card.is_demo)!
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/explore?city=pune&open=vacancy:' + vacancy.id)
+    const dialog = page.getByRole('dialog')
+    await expect(dialog.locator('.head')).toBeVisible()
+    await expect(dialog.locator('.sim-sec')).toHaveCount(0)
+    await page.goto('/listing/' + vacancy.id)
+    const similar = page.getByRole('region', { name: /More homes near/ })
+    const tiles = similar.locator('.sim-card')
+    await expect(tiles).toHaveCount(9)
+    await expect(similar.locator('.sim-more')).toHaveAttribute('href', /^\/explore\?city=pune(?:&q=.+)?$/)
+    expect(await similar.locator('.sim-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(width === 1440 ? 3 : 1)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+    expect(await page.locator('#scroller').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+    const next = tiles.first()
+    const href = await next.getAttribute('href')
+    expect(href).not.toBe('/listing/' + vacancy.id)
+    await next.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    await next.click()
+    await expect(page).toHaveURL(new URL(href!, page.url()).href)
+    await expect.poll(() => page.locator('#scroller').evaluate(el => el.scrollTop)).toBe(0)
+  })
 }
 
 test('Share copies the standalone URL and guest Save enters the My Hunt sign-in flow', async ({page,context})=>{

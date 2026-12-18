@@ -342,6 +342,28 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
 .crumbs b{color:var(--body);font-weight:650}
 .crumbbar .sp{flex:1}
 .fp{max-width:1240px;margin:0 auto;padding:0 40px}
+.sim-sec{margin-top:clamp(36px,6vw,72px);padding-top:24px;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.sim-head{margin-bottom:18px}
+.sim-head .eyebrow{color:var(--sienna)}
+.sim-head h2{font-size:clamp(23px,3vw,34px);line-height:1.17;margin-top:6px}
+.sim-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.sim-card{display:flex;flex-direction:column;min-width:0;background:#fff;color:var(--ink);border:1px solid var(--line);border-radius:16px;text-decoration:none;overflow:hidden;transition:border-color .18s,transform .18s,box-shadow .18s}
+.sim-card:hover{border-color:var(--sienna);transform:translateY(-2px);box-shadow:var(--sh-card)}
+.sim-ph{position:relative;display:grid;place-items:center;aspect-ratio:16 / 10;overflow:hidden;background:var(--parchment)}
+.sim-ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.sim-emblem{display:grid;justify-items:center;gap:8px;color:var(--sienna);font-weight:700}
+.sim-emblem .ico{width:36px;height:36px}
+.sim-precision,.sim-category{border-radius:999px;padding:3px 9px;background:var(--parchment);color:var(--sienna);font-size:12px;font-weight:700}
+.sim-precision{position:absolute;bottom:10px;left:10px;background:var(--paper);border:1px solid var(--line)}
+.sim-body{padding:14px 16px 16px}
+.sim-meta{display:flex;justify-content:space-between;align-items:center;gap:6px 10px;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.sim-price{margin-top:7px;color:var(--ink);font-size:19px;font-weight:750;font-variant-numeric:tabular-nums}
+.sim-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:3px;color:var(--body);font-size:14px;font-weight:600}
+.sim-foot{display:flex;justify-content:center;margin-top:24px}
+.sim-more{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:9px 18px;border:1px solid var(--sienna);border-radius:999px;color:var(--sienna);background:var(--paper);font-weight:750;text-align:center;text-decoration:none}
+.sim-more:hover{background:var(--sienna-wash)}
+@media(max-width:960px){.sim-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.sim-grid{grid-template-columns:1fr}}
 .fp .head{padding-top:20px}
 .fp h1.ttl{font-size:46px;max-width:none}
 .fp h1.ttl .t2{display:block}

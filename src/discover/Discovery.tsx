@@ -1,6 +1,6 @@
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { lazyMap } from '../components/lazyMap'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useOffice } from '../commute/Office'
@@ -78,8 +78,9 @@ export function Discovery() {
   const activeSort=(sort==='near'&&!office?'':sort)||(office?'near':'recommended')
   // The discover RPC bounds base rent. Compare the known monthly ledger locally
   // so maintenance can qualify a home for the minimum or push it over the maximum.
-  const rpcFilters=useMemo(()=>{const next={...filters};delete next.min_rent;return next},[filters])
+  const rpcFilters=useMemo(()=>{const next={...filters};delete next.min_rent;delete next.has_photos;return next},[filters])
   const hasBudget=filters.min_rent!==undefined||filters.max_rent!==undefined
+  const hasPhotos=filters.has_photos===true
   const result=useInfiniteQuery({
     queryKey:['explore',category,rpcFilters], queryFn:({pageParam,signal})=>fetchCatalog(pune,category,rpcFilters,pageParam,signal),
     initialPageParam:null as Parameters<typeof fetchCatalog>[3],getNextPageParam:page=>page.next_cursor??undefined,staleTime:30000,retry:false,
@@ -88,18 +89,19 @@ export function Discovery() {
   const allPins=useMemo(()=>result.data?.pages[0]?.pins??[],[result.data])
   const commute=useCommute(loaded,dest,!!dest)
   const matching=useMemo(()=>loaded.filter(c=>{
+    if(hasPhotos&&!c.thumbnail_key)return false
     if(hasBudget){
       const monthly=ledger(c).monthly
       if(monthly===null||monthly<(filters.min_rent??0)||monthly>(filters.max_rent??Infinity))return false
     }
     return terms.every(t=>normalize(c.locality+' '+c.title).includes(t))&&
     (!area||c.point[0]>=area[0]&&c.point[1]>=area[1]&&c.point[0]<=area[2]&&c.point[1]<=area[3])
-  }),[loaded,hasBudget,filters.min_rent,filters.max_rent,terms,area])
+  }),[loaded,hasPhotos,hasBudget,filters.min_rent,filters.max_rent,terms,area])
   const pins=useMemo(()=>{
-    if(!hasBudget&&!terms.length&&!area)return allPins
+    if(!hasBudget&&!hasPhotos&&!terms.length&&!area)return allPins
     const ids=new Set(matching.map(c=>catalogKey(c)))
     return allPins.filter(p=>ids.has(catalogKey(p)))
-  },[matching,terms.length,area,allPins,hasBudget])
+  },[matching,terms.length,area,allPins,hasBudget,hasPhotos])
   const active=selected&&pins.some(p=>p.id===selected.id&&p.kind===selected.kind)?selected:null
   const loadedSelection=useMemo(()=>loaded.find(c=>c.id===active?.id&&c.kind===active?.kind),[loaded,active])
   const pinDetail=useQuery({
@@ -117,7 +119,7 @@ export function Discovery() {
     if(selectedCard?.id===openId&&selectedCard.kind===openKind)return selectedCard
     return loaded.find(c=>c.id===openId&&c.kind===openKind)
   },[openId,openKind,selectedCard,loaded])
-  const needsAll=hasBudget||!!terms.length||!!area||activeSort!=='recommended'
+  const needsAll=hasBudget||hasPhotos||!!terms.length||!!area||activeSort!=='recommended'
   const pageCount=result.data?.pages.length??0
   const next=result.fetchNextPage
   useEffect(()=>{
@@ -137,6 +139,23 @@ export function Discovery() {
       : (first??Infinity)-(second??Infinity)||0
   }),[activeSort,matching,commute.data])
   const shown=useMemo(()=>ranked.slice(0,limit),[ranked,limit])
+  const loadMoreRef=useRef<HTMLDivElement>(null)
+  const hasMore=ranked.length>limit||!!result.hasNextPage
+  const loadMore=useCallback(()=>{
+    if(result.isFetchingNextPage||result.isFetchNextPageError)return
+    setLimit(n=>n+24)
+    if(result.hasNextPage&&loaded.length<limit+24)void next()
+  },[result.isFetchingNextPage,result.isFetchNextPageError,result.hasNextPage,loaded.length,limit,next])
+  useEffect(()=>{
+    const el=loadMoreRef.current
+    if(!el||!hasMore||typeof IntersectionObserver==='undefined')return
+    const observer=new IntersectionObserver(
+      entries=>{if(entries.some(entry=>entry.isIntersecting))loadMore()},
+      {rootMargin:'420px 0px'},
+    )
+    observer.observe(el)
+    return ()=>observer.disconnect()
+  },[hasMore,loadMore])
   const update=useCallback((values:Record<string,string|null>)=>{
     const nextParams=new URLSearchParams(params)
     for(const [key,value] of Object.entries(values)) if(value===null)nextParams.delete(key);else nextParams.set(key,value)
@@ -230,7 +249,10 @@ export function Discovery() {
         onHover={setCardHover} onMap={()=>{showMap();setSelected(c);setFocusKey(n=>n+1)}} office={office} commute={commute.data?.[catalogKey(c)]}/>)}</div>
       {result.isPending?<p role="status">Loading Pune listings…</p>:result.isError?<div role="alert">Listings could not load. <button className="btn line" onClick={()=>void(result.isFetchNextPageError?next():result.refetch())}>Try again</button></div>:
         !matching.length&&!result.isFetching&&<div className="empty"><h3>No matching homes</h3><button className="btn line" onClick={clear}>Clear filters</button></div>}
-      {(ranked.length>limit||result.hasNextPage)&&<button className="btn line load-more" disabled={result.isFetchingNextPage} onClick={()=>{setLimit(limit+24);if(result.hasNextPage&&loaded.length<limit+24)void next()}}>{result.isFetchingNextPage?'Loading…':'Load more'}</button>}
+      {hasMore&&<div ref={loadMoreRef} className="load-more" aria-live="polite">
+        {result.isFetchingNextPage&&<p role="status">Loading more listings…</p>}
+        {result.isFetchNextPageError&&<button className="btn line" onClick={()=>void next()}>Try loading more</button>}
+      </div>}
       {office&&<p className="fine">Commute baselines powered by <a href="https://www.geoapify.com/">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p>}
     </section></main><div className="dock" inert={mapExpanded}><button className="pill-dark" onClick={()=>{setMobileMap(v=>!v);setPlacing(false)}}><Icon name="map"/>{mobileMap?'List':'Show map'}</button></div>
   </div>{openId && <ListingDetail key={openKind+':'+openId} kind={openKind} modalId={openId} initialCard={openCard} onClose={closeDetail}/>}</>

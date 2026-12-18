@@ -51,6 +51,7 @@ type CatalogPage = { cards: Card[]; pins: Pin[]; pins_truncated: boolean; next_c
 export type Filters = Partial<{
   source_type: 'social' | 'portal'
   has_contact: boolean
+  has_photos: boolean
   min_rent: number
   max_rent: number
   bhk: number

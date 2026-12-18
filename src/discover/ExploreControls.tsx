@@ -30,6 +30,7 @@ const sourceOptions = [
 function chipLabel(key: string, value: string) {
   if (key === 'source_type') return sourceOptions.find(option => option.value === value)?.chip
   if (key === 'has_contact') return value === 'true' ? 'Has contact no.' : undefined
+  if (key === 'has_photos') return value === 'true' ? 'Has photos' : undefined
   return key === 'category' ? value : key.replaceAll('_', ' ') + (value === 'true' ? '' : ' ' + value)
 }
 
@@ -38,6 +39,7 @@ export function readFilters(params:URLSearchParams): Filters {
   const source = params.get('source_type')
   if (source === 'social' || source === 'portal') f.source_type = source
   if (params.get('has_contact') === 'true') f.has_contact = true
+  if (params.get('has_photos') === 'true') f.has_photos = true
   for (const [key,choices] of Object.entries(groups)) {
     const v=params.get(key)
     if (choices.slice(1).some(o=>o.split('|')[0]===v)) Object.assign(f,{[key]:key==='bhk'||key==='pg_sharing'?Number(v):v})
@@ -121,13 +123,12 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
     <button className={'ctl'+(social?' on':'')} aria-pressed={social} onClick={()=>update({source_type:social?null:'social'})}>Social &amp; direct</button>
     <button className="ctl" id="allBtn" aria-expanded={pop==='filters'} onClick={e=>open(e,'filters')}><Icon name="filters"/>All filters<b id="allBadge" className="badge" hidden={!strict}>{strict}</b></button>
     <label className="switch push"><input type="checkbox" checked={!!filters.show_brokers} onChange={e=>update({show_brokers:e.target.checked?'true':null})}/><span className="track"/>Show brokers</label></div>
-    <div className="chips" hidden={!chips.length&&!hasLocation}>{chips.map(({key,label})=><span className="chip" key={key}>{label}<button aria-label={'Remove '+(['source_type','has_contact'].includes(key)?label:key)} onClick={()=>update({[key]:null})}>×</button></span>)}
+    <div className="chips" hidden={!chips.length&&!hasLocation}>{chips.map(({key,label})=><span className="chip" key={key}>{label}<button aria-label={'Remove '+(['source_type','has_contact','has_photos'].includes(key)?label:key)} onClick={()=>update({[key]:null})}>×</button></span>)}
     {hasLocation&&<span className="chip"><span className="location-label">{locationLabel||'Map pin'}</span><button aria-label="Clear location" onClick={()=>onLocation(null)}>&#215;</button></span>}<button className="clear" onClick={clear}>Clear all</button></div></div></div>
     {pop==='filters'?<><div className="scrim open" onClick={close}/><div ref={panel} className="drawer open" inert={inert} role="dialog" aria-modal="true" aria-label="All filters">
       <div className="dr-head"><h2>All filters</h2><button className="xbtn" onClick={close} aria-label="Close filters">×</button></div><div className="dr-body">
-      <section className="fgroup source-contact" aria-labelledby="source-contact-heading">
-        <h3 id="source-contact-heading">Source &amp; contact</h3>
-        <h4 id="listing-source-label">Listing source</h4>
+      <section className="fgroup source-contact" aria-labelledby="listing-source-label">
+        <h3 id="listing-source-label">Listing source</h3>
         <div className="opts" role="group" aria-labelledby="listing-source-label" aria-describedby="listing-source-hint">
           {sourceOptions.map(({value,label})=><button key={value} className="opt" aria-pressed={filters.source_type===value}
             onClick={()=>update({source_type:filters.source_type===value?null:value})}>{label}</button>)}
@@ -139,6 +140,12 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
           <span className="track"/>
         </label>
         <p id="has-contact-hint">Only show listings with a contact number or direct intro.</p>
+        <label className="tgl">Has photos
+          <input type="checkbox" checked={filters.has_photos===true} aria-describedby="has-photos-hint"
+            onChange={e=>update({has_photos:e.target.checked?'true':null})}/>
+          <span className="track"/>
+        </label>
+        <p id="has-photos-hint">Only show listings with room or flat photos.</p>
       </section>
       {Object.entries(groups).filter(([k])=>!(k==='bhk'&&category==='pg'||k==='pg_sharing'&&category&&category!=='pg')).map(([k,[label,...opts]])=><div className="fgroup" key={k}><h3>{label}</h3><div className="opts">
       {opts.map(o=>{const [v,t]=o.split('|');return <button key={v} className="opt" aria-pressed={params.get(k)===v} onClick={()=>update({[k]:params.get(k)===v?null:v!})}>{t}</button>})}</div></div>)}

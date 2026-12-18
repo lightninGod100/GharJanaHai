@@ -75,6 +75,7 @@ function PostSearch({ owner }: { owner: string }) {
   const client = useQueryClient()
   const [draft, setDraft] = useState(initial)
   const [expanded, setExpanded] = useState([0])
+  const [lifestyleVisited, setLifestyleVisited] = useState(false)
   const [active, setActive] = useState(0)
   const [mode, setMode] = useState<typeof modes[number][0]>('range')
   const [corridor, setCorridor] = useState(-1)
@@ -108,6 +109,7 @@ function PostSearch({ owner }: { owner: string }) {
     setDraft(current => ({ ...current, [field]: value }))
   }
   function jump(index: number, target?: string) {
+    if (index === 2) setLifestyleVisited(true)
     setExpanded(current => current.includes(index) ? current : [...current, index])
     setActive(index)
     cancelAnimationFrame(frame.current)
@@ -150,15 +152,16 @@ function PostSearch({ owner }: { owner: string }) {
   const areasReady = data.preferred_areas.length > 0
   const budgetReady = !badRange && !badAmount && Boolean(data.move_in)
   const contactReady = Boolean(data.contact_handle)
+  const lifestyleReady = lifestyleVisited || data.gender !== 'any' || data.tags.length > 0
   const checks = [
     { name: 'Name & bio', index: 0, target: data.display_name ? 'roleBlurb' : 'displayName', ok: identityReady, value: identityReady ? 'Ready' : data.display_name ? 'Add short bio' : 'Add name & bio' },
     { name: 'Pune localities', index: 1, target: 'areaSearch', ok: areasReady, value: areasReady ? data.preferred_areas.length + ' / 6 picked' : 'Pick 1–6 areas' },
     { name: 'Budget & move-in', index: 1, target: badRange || badAmount ? budgetTarget : 'moveInCustom', ok: budgetReady, value: badRange || badAmount ? 'Check budget' : data.move_in ? budget + ' · ' + data.move_in : 'Pick move-in' },
-    { name: 'Flat & lifestyle', index: 2, target: 'customTagInput', ok: true, value: genderLabel + ' · ' + data.tags.length + '/5 tags' },
+    { name: 'Flat & lifestyle', index: 2, target: 'customTagInput', ok: lifestyleReady, value: lifestyleReady ? genderLabel + ' · ' + data.tags.length + '/5 tags' : 'Optional' },
     { name: 'Private contact', index: 3, target: 'contactHandle', ok: contactReady, value: channel[1] + (contactReady ? ' · Hidden' : ' needed') },
   ]
   const readyCount = checks.filter(check => check.ok).length
-  const done = [identityReady, areasReady && budgetReady, true, contactReady]
+  const done = [identityReady, areasReady && budgetReady, lifestyleReady, contactReady]
   const summaries = [
     [data.display_name, data.role_blurb].filter(Boolean).join(' · ') || 'Add your first name and a short bio',
     areasReady || data.move_in || budget !== 'Open'
@@ -188,6 +191,7 @@ function PostSearch({ owner }: { owner: string }) {
   function reset() {
     setDraft(initial)
     setExpanded([0])
+    setLifestyleVisited(false)
     setActive(0)
     setAttempted(false)
     setMode('range')
@@ -210,6 +214,7 @@ function PostSearch({ owner }: { owner: string }) {
           <button type="button" className="chapter-toggle" aria-expanded={open} aria-controls={'body-' + index}
             onClick={() => {
               setActive(index)
+              if (!open && index === 2) setLifestyleVisited(true)
               setExpanded(current => open ? current.filter(id => id !== index) : [...current, index])
             }}>
             <span className="chapter-toggle-copy"><span className="chapter-kicker"><span>0{index + 1} · {kicker}</span></span>
@@ -290,9 +295,10 @@ function PostSearch({ owner }: { owner: string }) {
             <span className="chap-meta"><strong>{title}</strong><small>{done[index] ? summaries[index] : hint}</small></span>
           </button>)}
         </nav>
-        <div className="chapter-tools"><button type="button" onClick={() => setExpanded(
-          expanded.length === 4 ? [0] : [0, 1, 2, 3],
-        )}>{expanded.length === 4 ? 'Collapse others' : 'Expand all'}</button></div>
+        <div className="chapter-tools"><button type="button" onClick={() => {
+          if (expanded.length !== 4) setLifestyleVisited(true)
+          setExpanded(expanded.length === 4 ? [0] : [0, 1, 2, 3])
+        }}>{expanded.length === 4 ? 'Collapse others' : 'Expand all'}</button></div>
         <form id="searchForm" className="workspace-grid" noValidate onSubmit={submit}>
           <div className="chapters-col">
             {chapter(0, <>

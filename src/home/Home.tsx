@@ -130,7 +130,7 @@ export function Home() {
       <div className="flip-stage">
         <div className="flip-panel" id="flipIn" role="tabpanel" data-active={!output} aria-hidden={output}>
           <div className="post-card">
-            <div className="post-head"><span className="post-av" aria-hidden="true">R</span><div><span className="post-who">Rohan · Andheri Flats &amp; Flatmates</span><small><mark>Social media post · Mumbai</mark> · 9:41 pm</small></div><span className="post-dots" aria-hidden="true">•••</span></div>
+            <div className="post-head"><span className="post-av" aria-hidden="true">R</span><div><span className="post-who">Rohan · Andheri Flats &amp; Flatmates</span><small>Social media post · Mumbai · 9:41 pm</small></div><span className="post-dots" aria-hidden="true">•••</span></div>
             <p className="post-text">Need flatmate!! 1 room in 2bhk Andheri W, Lokhandwala. rent 22k (split) maint extra. 2 months deposit. owner direct no broker. avail 1st jan. ping me</p>
             <div className="post-img"><img className="import-post-img" src="/images/import-example.jpg" alt="Photo attached to the pasted post" /></div>
             <div className="post-foot"><span>Pasted into GharJanaHai</span><span>Raw text</span></div>

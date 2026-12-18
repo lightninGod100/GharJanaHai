@@ -31,3 +31,14 @@ Ideas intentionally kept out of the MVP scope, recorded cleanly so we can build 
 ### Open Decisions (When We Build It)
 - **Placement:** Floating chat widget on Home & Explore, dedicated `/ask` page, or both.
 - **Access:** Public with IP rate limit (e.g. 15–20 queries/hr) vs. signed-in users only.
+
+---
+
+## 2. Show Listing Source Platform on Cards
+
+**Goal:** Display a clean source platform badge directly on listing cards (e.g. **Reddit**, **Facebook**, **NoBroker**, **MagicBricks**, **99acres**, **Direct / Tenant**) so renters can immediately tell at a glance where a listing came from before clicking.
+
+### Notes
+- Derive platform cleanly from `source_url` hostname (reusing the same hostname classification used by the Social & direct / Portals filter) or show **Direct post** for tenant-posted rooms and **OSM Directory** for directory PGs.
+- Keep the badge subtle and scannable on `/explore` cards (and optionally on Homepage Featured Homes & Similar Listings tiles).
+

@@ -1,0 +1,96 @@
+import { useQuery } from '@tanstack/react-query'
+import { Link } from 'react-router-dom'
+import { photoURL } from '../connect/data'
+import { catalogKey, catalogPath, categories, fetchCatalog, formatMoney, type Card, type Detail, type Extent } from './catalog'
+import { DetailIcon } from './DetailIcon'
+import { ledger } from './ExploreCard'
+
+const pune: Extent = [73.45, 18.15, 74.44, 19.14]
+const normalizeLocality = (locality: string) => locality.trim().toLowerCase()
+const radians = (degrees: number) => degrees * Math.PI / 180
+
+function distanceKm([lng, lat]: Card['point'], [otherLng, otherLat]: Card['point']) {
+  const haversine = Math.sin(radians(otherLat - lat) / 2) ** 2
+    + Math.cos(radians(lat)) * Math.cos(radians(otherLat)) * Math.sin(radians(otherLng - lng) / 2) ** 2
+  return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(haversine)))
+}
+
+async function fetchPool(signal: AbortSignal) {
+  const cards: Card[] = []
+  let cursor: Parameters<typeof fetchCatalog>[3] = null
+  for (let page = 0; page < 3 && cards.length < 80; page++) {
+    const result = await fetchCatalog(pune, null, {}, cursor, signal)
+    cards.push(...result.cards)
+    cursor = result.next_cursor
+    if (!cursor) break
+  }
+  return cards
+}
+
+function SimilarCard({ card }: { card: Card }) {
+  const category = categories[card.category]
+  const { monthly, monthlyLabel } = ledger(card)
+  const price = monthly === null
+    ? 'Rent on inquiry'
+    : `${monthlyLabel === 'Known monthly' ? 'Known ' : ''}${formatMoney(monthly)}/mo`
+
+  return (
+    <Link className="sim-card" to={catalogPath(card)} onClick={() => window.scrollTo(0, 0)}>
+      <div className="sim-ph">
+        {card.thumbnail_key
+          ? <img src={photoURL(card.thumbnail_key)} alt="" loading="lazy" />
+          : <div className="sim-emblem" aria-hidden="true"><DetailIcon name="building" />{category}</div>}
+        <span className="sim-precision">{card.precision === 'exact_society' ? 'Exact society' : 'Approx. area'}</span>
+      </div>
+      <div className="sim-body">
+        <div className="sim-meta"><span>{card.locality}</span><span className="sim-category">{category}</span></div>
+        <p className="sim-price">{price}</p>
+        <h3 className="sim-title">{card.title}</h3>
+      </div>
+    </Link>
+  )
+}
+
+export function SimilarListings({ listing }: { listing: Detail }) {
+  const pool = useQuery({
+    queryKey: ['similar-pool', 'pune'],
+    queryFn: ({ signal }) => fetchPool(signal),
+    staleTime: 60_000,
+    retry: false,
+  })
+  if (!pool.data || pool.isError) return null
+
+  const locality = normalizeLocality(listing.locality)
+  const currentKey = catalogKey(listing)
+  const similar = pool.data
+    .filter(card => !card.is_demo && catalogKey(card) !== currentKey)
+    .map(card => {
+      const sameLocality = normalizeLocality(card.locality) === locality
+      const tier = sameLocality ? (card.category === listing.category ? 0 : 1) : 2
+      return { card, tier, distance: distanceKm(listing.point, card.point) }
+    })
+    .sort((a, b) => a.tier - b.tier
+      || Number(Boolean(b.card.thumbnail_key)) - Number(Boolean(a.card.thumbnail_key))
+      || a.distance - b.distance)
+    .slice(0, 9)
+  if (!similar.length) return null
+
+  const sameLocalityCount = similar.filter(({ tier }) => tier < 2).length
+  const moreLocal = sameLocalityCount >= 3
+  return (
+    <section className="sim-sec" aria-labelledby="sim-heading">
+      <header className="sim-head">
+        <p className="eyebrow">Similar listings</p>
+        <h2 id="sim-heading">More homes near {listing.locality}</h2>
+      </header>
+      <div className="sim-grid">
+        {similar.map(({ card }) => <SimilarCard key={catalogKey(card)} card={card} />)}
+      </div>
+      <div className="sim-foot">
+        <Link className="sim-more" to={moreLocal ? `/explore?city=pune&q=${encodeURIComponent(listing.locality)}` : '/explore?city=pune'}>
+          {moreLocal ? `Explore more in ${listing.locality} →` : 'Explore all Pune homes →'}
+        </Link>
+      </div>
+    </section>
+  )
+}

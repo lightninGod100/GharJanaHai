@@ -131,9 +131,9 @@ function OwnedRoom({item,refresh}:{item:OwnedListing;refresh:()=>Promise<void>})
       <h3>{item.title}</h3>{costs && <div className="ml-costs">All-in monthly: <b>{!costs.monthly.complete && 'Known '}{formatMoney(costs.monthly.amount)}</b> · Move-in: <b>{!costs.signing.complete && 'Known '}{formatMoney(costs.signing.amount)}</b></div>}</div>
     <div className="ml-acts">{item.is_live && <Link className="btn line sm" to={'/listing/'+item.id}>View public room</Link>}
       {item.state==='published' && <button className="btn line sm" disabled={action.isPending} onClick={()=>setConfirm('unpublish')}>Unpublish</button>}</div>
-    {confirm && <div className="manage-controls"><p>{actions[confirm]} for this room? Seekers will no longer see the listing.</p>
-      <button className="btn dark sm" disabled={action.isPending} onClick={remove}>Confirm {actions[confirm].toLowerCase()}</button>{' '}
-      <button className="btn line sm" disabled={action.isPending} onClick={()=>setConfirm(null)}>Cancel</button></div>}
+    {confirm && <div className="manage-controls ml-confirm"><p>{actions[confirm]} for this room? Seekers will no longer see the listing.</p>
+      <div className="ml-confirm-acts"><button className="btn dark sm" disabled={action.isPending} onClick={remove}>Confirm {actions[confirm].toLowerCase()}</button>
+      <button className="btn line sm" disabled={action.isPending} onClick={()=>setConfirm(null)}>Cancel</button></div></div>}
     <details className="manage-controls"><summary>Manage room and photo</summary>
       <div className="ml-acts">{item.is_live && <button className="btn line sm" disabled={action.isPending} onClick={()=>action.mutate(async()=>{
         await manageRoom(item.id,'reconfirm');return 'Availability reconfirmed'
