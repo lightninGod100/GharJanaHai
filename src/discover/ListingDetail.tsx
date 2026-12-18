@@ -127,7 +127,7 @@ function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:bool
   const sections=<><EngagementStrip l={l} confirmed={confirmed}/><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><ErrorBoundary variant="inline" message="Map couldn't load right now."><DetailLocation listing={l}/></ErrorBoundary></>
   return <>{modal&&<header className="bar"><Brand/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
     <div id="scroller">{modal?<div className="wrap"><Head l={l}/><div className="hero"><Gallery key={l.id} l={l} modal/>{totals}</div>{sections}
-    <section className="sec"><div className="sh"><span className="num">04</span><h2>Get in touch</h2></div>{contact}{report}</section>
+    {report&&<div style={{marginTop:24}}>{report}</div>}
     <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for Pune</p></div>:
     <><Navbar surface="app" /><div className="crumbbar"><Link className="backbtn" to="/explore"><I name="back"/>Back to Explore</Link>
     <span className="crumbs">Explore Pune / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':l.title}</b></span><span className="sp"/>{source}{share}{save}</div>
@@ -137,7 +137,8 @@ function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:bool
     <footer className="dock"><div className={'dk-tot'+(place?' onq':'')}>{r.summary.map((row,i)=><Fragment key={row.label}>{i===1&&<span className="sepv"/>}<div><small>{row.partial&&<span className="kn">Known · </span>}<span className="ll">{row.label}</span><span className="ls">{i?'Move-in':'Monthly'}</span></small><b className={row.quoted?'':'onq'}><Total row={row}/></b></div></Fragment>)}</div>
     <span className="sp"/><SaveListing source={{kind:l.kind,id:l.id}} variant="savebtn"/>
     {l.source_url?<a className="btn gold" href={l.source_url} {...external}><span className="lbl">Go to original post ↗</span><span className="lbs">View post ↗</span></a>:
-    <button className="btn gold" onClick={()=>document.getElementById('contact')?.scrollIntoView({behavior:'smooth',block:'center'})}>{place?'Verify on site':'Get in touch'}</button>}</footer>
+    href?<a className="btn gold" href={href} {...external}>{place?'Verify on site':'Get in touch'}</a>:
+    <a className="btn gold" href={path+'#contact'} {...external}>Get in touch</a>}</footer>
     <div id="toast" className={toast?'on':''} role="status">{toast}</div></>
 }
 

@@ -126,7 +126,7 @@ export default function DetailLocation({listing}:{listing:Detail}){
       <p className="metro-note">Straight-line from {approx?`approx. ${listing.locality} area`:listing.kind==='place'?'directory pin':'society pin'}</p></>
       :<p className="metro-note">Nearest metro unavailable</p>}
     </section></div></div>
-    <div className="sh" style={{margin:'26px 0 0'}}><h3>Nearby essentials</h3></div>
+    <div className="sh" style={{margin:'32px 0 0'}}><span className="num">04</span><h2>Nearby essentials</h2></div>
     <div className="pois">{context?.pois.map(p=><div className="poi" key={p.category+p.name}><span className="pi"><I name={({market:'grocery',pharmacy:'pharmacy',fitness:'gym',transit:'transit',cafe:'pin',nightlife:'pin'} as const)[p.category]}/></span>
     <div><small>{amenityLabels[p.category]}</small><span>{p.name}</span></div><b>{distance(p.distance_m)}</b></div>)}</div>
     {!context?.pois.length&&<p className="fine">Nearby essentials unconfirmed.</p>}

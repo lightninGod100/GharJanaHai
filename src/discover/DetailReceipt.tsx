@@ -54,7 +54,7 @@ export function HomeReceipt({listing:l,receipt:r}:{listing:Detail;receipt:Receip
     <span className="aside">{l.kind==='place'?'Directory · unconfirmed':'As stated by poster'}</span></div>
     <dl className="specs">{specs(l).map(([label,value])=><div key={label}><dt>{label}</dt><dd className={value?'':'nc'}>{value?value.charAt(0).toUpperCase()+value.slice(1):'Not confirmed'}</dd></div>)}</dl>
     {l.poster_note&&<blockquote className="quote"><p>{l.poster_note}</p><cite>— {l.poster_name??'Poster'}</cite></blockquote>}</div>
-    <div className="col" id="sec-cost"><div className="sh"><span className="num">02</span><h2>The honest receipt</h2><span className="aside">
+    <div className="col" id="sec-cost"><div className="sh"><span className="num">02</span><h2>Complete charges</h2><span className="aside">
     {l.kind==='place'?'Nothing quoted yet':r.state?'What’s known and what isn’t':'5 charges · all quoted'}</span></div>
     <div className="receipt"><div className="rhd"><span className="eyebrow">Cost receipt</span><span>No. GJH-{l.id.slice(0,8).toUpperCase()}</span></div>
     <div className="rrows">{r.rows.map((row,i)=><div key={i} className={'rrow '+(row.amount===null?'unk':row.amount===0?'zero':row.type==='brokerage'?'brok':'')}>

@@ -42,3 +42,14 @@ Ideas intentionally kept out of the MVP scope, recorded cleanly so we can build 
 - Derive platform cleanly from `source_url` hostname (reusing the same hostname classification used by the Social & direct / Portals filter) or show **Direct post** for tenant-posted rooms and **OSM Directory** for directory PGs.
 - Keep the badge subtle and scannable on `/explore` cards (and optionally on Homepage Featured Homes & Similar Listings tiles).
 
+---
+
+## 3. Rate Limiting & Abuse Hardening
+
+**Goal:** Protect public anonymous RPCs and authenticated write forms from spam or scraping as traffic grows.
+
+### Notes
+- **In Postgres (₹0, anytime):** Reuse `private.usage_daily` to add per-user daily caps on room posts, flat searches, intro requests, and support tickets, plus a per-session burst cap on `track_event`.
+- **With custom domain (Cloudflare Free):** Enable Cloudflare **Bot Fight Mode**, add a free **Rate Limiting Rule** (e.g. 60 req/min per IP), and optionally add Turnstile on public support/waitlist forms.
+
+
