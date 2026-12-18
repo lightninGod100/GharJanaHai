@@ -9,6 +9,7 @@ import { uploadRoomPhoto } from './RoomPhoto'
 
 import './post-room.css'
 
+const MAX_PHOTOS=4
 const HuntMap=lazy(()=>import('../hunt/HuntMap'))
 const charge=(type:ChargeType, amount:number|null, due:Charge['due']):Charge=>({
   type,state:amount===null?'unknown':amount===0?'zero':'amount',amount_inr:amount===0?null:amount,due,
@@ -31,13 +32,31 @@ export function PostRoom({owner}:{owner:string}) {
   const [extras,setExtras]=useState<Charge[]>(()=>[
     charge('maintenance',null,'monthly'),charge('deposit',null,'signing'),charge('setup',null,'signing'),
   ])
-  const [photo,setPhoto]=useState<{file:File;url:string}|null>(null)
-  const file=photo?.file
-  const photoPreviewUrl=photo?.url
-  useEffect(()=>()=>{if(photoPreviewUrl) URL.revokeObjectURL(photoPreviewUrl)},[photoPreviewUrl])
-  function choosePhoto(next:File|null) {
-    setPhoto(next?{file:next,url:URL.createObjectURL(next)}:null)
+  const [photos,setPhotos]=useState<{file:File;url:string}[]>([])
+  const photoPreviewUrl=photos[0]?.url
+  const previewUrls=useRef(new Set<string>())
+  useEffect(()=>{
+    const urls=previewUrls.current
+    return ()=>urls.forEach(url=>URL.revokeObjectURL(url))
+  },[])
+  function choosePhotos(files:FileList|null) {
+    const next=Array.from(files ?? []).slice(0,MAX_PHOTOS-photos.length)
+    if (!next.length) return
+    const additions=next.map(file=>{
+      const url=URL.createObjectURL(file)
+      previewUrls.current.add(url)
+      return {file,url}
+    })
+    setPhotos([...photos,...additions])
     setConsent(false)
+  }
+  function removePhoto(url:string) {
+    URL.revokeObjectURL(url)
+    previewUrls.current.delete(url)
+    setPhotos(photos.filter(photo=>photo.url!==url))
+  }
+  function makeCover(photo:(typeof photos)[number]) {
+    setPhotos([photo,...photos.filter(item=>item!==photo)])
   }
   const [consent,setConsent]=useState(false)
   const [published,setPublished]=useState('')
@@ -109,7 +128,7 @@ export function PostRoom({owner}:{owner:string}) {
     setExtras(current=>current.map((item,i)=>i===index?{...item,...change,multiplier_months:null,multiplier_basis:null}:item))
   }
   async function publish() {
-    if(working || published || (file && !consent)) return
+    if(working || published || (photos.length > 0 && !consent)) return
     setNotice('')
     if(!pin) {setNotice('Choose or enter a valid Pune pin.');return}
     setWorking(true)
@@ -123,12 +142,21 @@ export function PostRoom({owner}:{owner:string}) {
         cache.invalidateQueries({queryKey:['hunt',owner,'owned-listings']}),
         cache.invalidateQueries({queryKey:['public-catalog']}),
       ])
-      if(file) {
-        try {
-          await uploadRoomPhoto(result.id,file)
-          await cache.invalidateQueries({queryKey:['listing-photos']})
-        } catch {
-          setNotice('Your room is published. Add the photo from Intro Requests to finish.')
+      if(photos.length) {
+        let failed=0
+        for(const [position,photo] of photos.entries()) {
+          try {
+            await uploadRoomPhoto(result.id,photo.file,position)
+          } catch {
+            failed++
+          }
+        }
+        await Promise.all([
+          cache.invalidateQueries({queryKey:['listing-photos']}),
+          cache.invalidateQueries({queryKey:['public-catalog']}),
+        ])
+        if(failed) {
+          setNotice(`Your room is published. ${photos.length-failed} of ${photos.length} selected photos uploaded.`)
           return
         }
       }
@@ -150,7 +178,7 @@ export function PostRoom({owner}:{owner:string}) {
     item.state !== 'amount' || item.multiplier_months !== null || validInteger(item.amount_inr, 0, 999999999),
   )
   const pinReady = Boolean(pin && pin[0] >= 73.59 && pin[0] <= 74.16 && pin[1] >= 18.35 && pin[1] <= 18.76)
-  const photoReady = !file || consent
+  const photoReady = photos.length === 0 || consent
   const contactReady = Boolean(handle.trim())
 
   const readyCount = [roomReady, costReady, pinReady, contactReady].filter(Boolean).length
@@ -183,9 +211,9 @@ export function PostRoom({owner}:{owner:string}) {
     },
     {
       num: 'IV',
-      title: 'Room photo',
-      summary: file ? `${file.name}${consent ? ' · Ready' : ' · Confirm permission'}` : 'Optional · add a daylight room photo',
-      done: Boolean(file && consent),
+      title: 'Room photos',
+      summary: photos.length ? `${photos.length}/${MAX_PHOTOS} photos ? ${consent ? 'Ready' : 'Confirm permission'}` : 'Optional ? add up to four room photos',
+      done: photos.length > 0 && consent,
       optional: true,
     },
     {
@@ -439,31 +467,42 @@ export function PostRoom({owner}:{owner:string}) {
                           <input
                             ref={fileRef}
                             className="c2-sr"
-                            aria-label="Room photo"
+                            aria-label="Room photos"
                             type="file"
                             accept="image/*"
+                            multiple
                             onChange={(e) => {
-                              choosePhoto(e.target.files?.[0] ?? null)
+                              choosePhotos(e.target.files)
                               e.target.value = ''
                             }}
                           />
-                          {photoPreviewUrl ? (
-                            <div className="c2-photo-box">
-                              <img src={photoPreviewUrl} alt="Room preview" />
-                              <div>
-                                <div className="c2-photo-btns">
-                                  <button type="button" className="c2-btn-line" onClick={() => fileRef.current?.click()}>Replace photo</button>
-                                  <button type="button" className="c2-btn-text" onClick={() => choosePhoto(null)}>Remove</button>
-                                </div>
-                                <label className="c2-consent">
-                                  <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-                                  <span>I have permission to publish this photo</span>
-                                </label>
+                          {photos.length > 0 ? (
+                            <>
+                              <div className="c2-photo-grid">
+                                {photos.map((photo, index) => (
+                                  <div className="c2-photo-tile" key={photo.url}>
+                                    <img src={photo.url} alt={photo.file.name} />
+                                    <div className="c2-photo-actions">
+                                      {index === 0 ? <span>Cover</span> :
+                                        <button type="button" onClick={() => makeCover(photo)}>Make cover</button>}
+                                      <button type="button" aria-label={`Remove photo ${index+1}`} onClick={() => removePhoto(photo.url)}>?</button>
+                                    </div>
+                                  </div>
+                                ))}
                               </div>
-                            </div>
+                              {photos.length < MAX_PHOTOS && (
+                                <button type="button" className="c2-btn-line" onClick={() => fileRef.current?.click()}>
+                                  + Add photos ({photos.length}/{MAX_PHOTOS})
+                                </button>
+                              )}
+                              <label className="c2-consent">
+                                <input type="checkbox" required checked={consent} onChange={(e) => setConsent(e.target.checked)} />
+                                <span>I have permission to publish these photos</span>
+                              </label>
+                            </>
                           ) : (
                             <button type="button" className="c2-upload" onClick={() => fileRef.current?.click()}>
-                              <strong>Upload a daylight room photo</strong>
+                              <strong>Upload daylight room photos</strong>
                               <small>Optional · compressed automatically before upload</small>
                             </button>
                           )}
@@ -510,7 +549,10 @@ export function PostRoom({owner}:{owner:string}) {
             <div className="c2-frame">
               <div className="c2-matte">
                 {photoPreviewUrl ? (
-                  <img src={photoPreviewUrl} alt="Framed room preview" />
+                  <>
+                    <img src={photoPreviewUrl} alt="Framed room preview" />
+                    {photos.length > 1 && <span className="c2-photo-count">{photos.length} photos</span>}
+                  </>
                 ) : (
                   <div className="c2-elevation" aria-hidden="true">
                     <svg viewBox="0 0 180 104" fill="none" stroke="currentColor" strokeWidth="1.3">

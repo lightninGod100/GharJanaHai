@@ -6,7 +6,7 @@ export type ContactChannel='whatsapp'|'telegram'|'linkedin'|'instagram'
 export type Handle={channel:ContactChannel;handle:string}
 export type RoomRequest={id:string;state:ContactState;at:string;intro_note:string|null}
 export type OwnedListing={id:string;title:string;state:string;is_live:boolean;expires_at:string;requests:RoomRequest[]}
-type Photos={thumbnail_key:string;detail_key:string}
+type Photos={thumbnail_key:string;detail_key:string;gallery?:{thumbnail_key:string;detail_key:string;position?:number}[]}
 type Locality={id:string;name:string;point:[number,number]|null}
 
 async function call<T>(name:string,input:Record<string,unknown>,signal?:AbortSignal) {

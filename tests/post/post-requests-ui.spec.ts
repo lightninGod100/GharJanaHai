@@ -19,7 +19,7 @@ async function session(page: Page, rooms = [room]) {
     key: 'sb-' + devRef + '-auth-token', value: { access_token: 'eyJhbGciOiJIUzI1NiJ9.' + payload + '.bG9jYWw',
       refresh_token: 'local', expires_at: exp, expires_in: 3600, token_type: 'bearer', user },
   })
-  const replies: Record<string, unknown> = { user, list_hunt: [], my_listings: rooms, my_search_buddies: [], tenant_localities: [
+  const replies: Record<string, unknown> = { user, track_event: null, list_hunt: [], my_listings: rooms, my_search_buddies: [], tenant_localities: [
     { id: owner, name: 'Baner', point: [73.78,18.55] }], curation_role: false, listing_photos: {}, list_imports: [],
     listing_detail: null, commute_context: {hubs:[], entries:{}}, list_search_buddies: [], list_reports: [], city_summary: [], discover: { cards: [], pins: [], pins_truncated: false, next_cursor: null } }
   await page.route('**/*.supabase.co/**', async route => {
@@ -110,19 +110,51 @@ for (const width of [1440,390]) {
       await page.getByRole('button',{name:'Messaging app',exact:true}).click()
       await page.getByLabel('Private contact handle').fill('1234567890')
       await expect(page.locator('.c2-progress')).toHaveText('4/4 ready')
-      await tab('IV Room photo').click()
+      await tab('IV Room photos').click()
       const upload = {name:'room.jpg',mimeType:'image/jpeg',buffer:Buffer.from(sampleJPEG)}
-      await page.getByLabel('Room photo',{exact:true}).setInputFiles(upload)
+      await page.getByLabel('Room photos',{exact:true}).setInputFiles(upload)
       await expect(page.getByRole('img',{name:'Framed room preview'})).toBeVisible()
       await tab('I Room & flat').click()
       await page.getByRole('button',{name:/Publish room/}).click()
       await expect(page.getByRole('status')).toHaveText(/photo permission checkbox/)
-      const consent = page.getByLabel('I have permission to publish this photo')
+      const consent = page.getByLabel('I have permission to publish these photos')
       await consent.check()
-      await page.getByLabel('Room photo',{exact:true}).setInputFiles({...upload,name:'replacement.jpg'})
+      const input = page.getByLabel('Room photos',{exact:true})
+      await expect(page.getByRole('button',{name:'+ Add photos (1/4)',exact:true})).toBeVisible()
+      await input.setInputFiles([2,3,4,5].map(i=>({...upload,name:`room-${i}.jpg`})))
       await expect(consent).not.toBeChecked()
+      const thumbnails = page.locator('.c2-photo-grid img')
+      await expect(thumbnails).toHaveCount(4)
+      await expect(page.getByRole('button',{name:/Add photos/})).toHaveCount(0)
+      const second = await thumbnails.nth(1).getAttribute('src')
+      await page.getByRole('button',{name:'Make cover',exact:true}).first().click()
+      await expect(thumbnails.first()).toHaveAttribute('src',second!)
+      await expect(page.getByRole('img',{name:'Framed room preview'})).toHaveAttribute('src',second!)
+      await expect(page.locator('.c2-photo-count')).toHaveText('4 photos')
+      await clean()
+      await page.getByRole('button',{name:'Remove photo 1',exact:true}).click()
+      await expect(thumbnails).toHaveCount(3)
+      await expect(page.getByRole('button',{name:'+ Add photos (3/4)',exact:true})).toBeVisible()
+      await input.setInputFiles({...upload,name:'replacement.jpg'})
+      await expect(thumbnails).toHaveCount(4)
       await consent.check()
       await clean()
+      await page.route('**/rest/v1/rpc/publish_room',route=>route.fulfill({json:{id:room.id}}))
+      const positions: string[] = []
+      await page.route('**/functions/v1/tenant-media',async route=>{
+        const request=route.request()
+        const form=await new Response(new Uint8Array(request.postDataBuffer()!),{
+          headers:{'content-type':request.headers()['content-type']!},
+        }).formData()
+        expect(form.get('listing_id')).toBe(room.id)
+        expect(form.get('consent')).toBe('true')
+        positions.push(String(form.get('position')))
+        await route.fulfill({json:{ok:true}})
+      })
+      await page.getByRole('button',{name:/Publish room/}).click()
+      await expect(page).toHaveURL(`/listing/${room.id}`)
+      expect(positions).toEqual(['0','1','2','3'])
+      await page.goto('/post')
       await page.getByRole('navigation',{name:'Tenant workspace'}).getByRole('link',{name:/Intro Requests/}).click()
       await expect(page.locator('.ws-tabs [aria-current="page"]')).toContainText('Intro Requests')
       await expect(page.locator('.my-listing')).toContainText(room.title)
@@ -182,13 +214,16 @@ for (const width of [1440,390]) {
     test('empty workspace and route regressions', async ({page}) => {
       await session(page, [])
       const clean = monitor(page)
-      for (const [route, selector] of [['/requests','.state-card a[href="/post"]'],['/','h1'],['/explore','.feed .empty'],['/hunt','.state-card'],['/import','.import-page-root h1']]) {
+      for (const [route, selector] of [['/requests','.state-card a[href="/post"]'],['/','h1'],['/explore','.feed .empty'],['/hunt','.state-card'],['/import','h1']]) {
         await page.goto(route!)
         await expect(page.locator(selector!).first()).toBeVisible()
         if (route === '/requests') {
           await expect(page.getByText('No flat search posted yet')).toBeVisible()
           await expect(page.getByRole('link', {name:'Post a flat search'})).toHaveAttribute('href', '/#buddies')
-        } else await expect(page.locator('.post-page-root')).toHaveCount(0)
+        } else {
+          await expect(page.locator('.post-page-root')).toHaveCount(0)
+          if (route === '/import') await expect(page.getByRole('heading',{level:1,name:'AI Import'})).toBeVisible()
+        }
         await clean()
       }
     })

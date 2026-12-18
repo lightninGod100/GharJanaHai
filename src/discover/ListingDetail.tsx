@@ -44,27 +44,55 @@ function Freshness({l}:{l:Detail}){
 }
 function Gallery({l,modal}:{l:Detail;modal:boolean}){
   const photos=usePhotos(l.kind==='vacancy'?[l.id]:[], 60_000)
-  const photo=photos.data?.[l.id]?.detail_key ?? l.thumbnail_key
+  const photo=photos.data?.[l.id]
+  const fallback=photo?.detail_key ?? l.thumbnail_key
+  const gallery=photo?.gallery?.length ? photo.gallery :
+    fallback ? [{detail_key:fallback,thumbnail_key:photo?.thumbnail_key ?? fallback}] : []
+  const [selected,setSelected]=useState(0)
+  const active=Math.min(selected,gallery.length-1)
   const [expanded,setExpanded]=useState(false)
   const trigger=useRef<HTMLButtonElement>(null)
   const closeBtn=useRef<HTMLButtonElement>(null)
+  const viewer=useRef<HTMLDivElement>(null)
   function close(){setExpanded(false);trigger.current?.focus({preventScroll:true})}
   useEffect(()=>{
     if(!expanded)return
     closeBtn.current?.focus()
-    function key(e:KeyboardEvent){if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();close()}if(e.key==='Tab')e.preventDefault()}
+    function key(e:KeyboardEvent){
+      if(e.key==='Escape'){
+        e.preventDefault()
+        e.stopImmediatePropagation()
+        close()
+      }
+      if(e.key==='ArrowLeft' || e.key==='ArrowRight'){
+        e.preventDefault()
+        if(gallery.length) setSelected(index=>(Math.min(index,gallery.length-1)+(e.key==='ArrowRight'?1:-1)+gallery.length)%gallery.length)
+      }
+      if(e.key==='Tab'){
+        const controls=Array.from(viewer.current?.querySelectorAll('button') ?? [])
+        const index=controls.indexOf(document.activeElement as HTMLButtonElement)
+        e.preventDefault()
+        controls[(index+(e.shiftKey?-1:1)+controls.length)%controls.length]?.focus()
+      }
+    }
     window.addEventListener('keydown',key,true)
     return ()=>window.removeEventListener('keydown',key,true)
-  },[expanded])
+  },[expanded,gallery.length])
   const empty=<div className="empty"><span className="emb"><I name="building"/></span><strong>No confirmed photos</strong>
     <p>{l.kind==='place'?'This PG comes from the OpenStreetMap directory. Visit or call to see the rooms, rent per bed and availability.':'No room photos have been confirmed for this listing. Ask the poster for current photos before arranging a visit.'}</p>
     {l.kind==='place'&&<small>© OpenStreetMap contributors</small>}</div>
-  const img=photo&&<img src={photoURL(photo)} alt={'Room photo · '+l.title}/>
+  const img=gallery[active] && <img src={photoURL(gallery[active].detail_key)} alt={'Room photo ? '+l.title}/>
+  const count=`${active+1} / ${gallery.length}`
+  const thumbs=gallery.map((item,index)=><button key={item.detail_key} type="button" aria-label={`Show room photo ${index+1}`}
+    aria-current={index===active ? 'true' : undefined} onClick={()=>setSelected(index)}>
+    <img src={photoURL(item.thumbnail_key)} alt=""/>
+  </button>)
   const strip=l.source_url&&<a className="src-link-strip" href={l.source_url} {...external}><span>Original post may have extra photos, room videos, or live availability.</span><b>Original post ↗</b></a>
-  return <>{modal?<div className="gal">{photo?<><div className="stage"><button className="photo-trigger" ref={trigger} onClick={()=>setExpanded(true)}>{img}</button><button className="chip exp" onClick={()=>setExpanded(true)}>Expand ↗</button><span className="chip cnt">1 / 1 photos</span></div>
-    <div className="thumbs"><button aria-label="Open room photo" aria-current="true" onClick={()=>setExpanded(true)}>{img}</button></div></>:empty}{strip}</div>:
-    <><div className="mosaic one">{photo?<><button className="ph" ref={trigger} onClick={()=>setExpanded(true)}>{img}</button><button className="chip exp" onClick={()=>setExpanded(true)}><I name="expand"/>View photo</button></>:empty}</div>{strip}</>}
-    {expanded&&<div id="lb" className="on" role="dialog" aria-modal="true" aria-label="Photo viewer"><div className="lb-top"><span>{l.title} · 1 / 1</span><button ref={closeBtn} className="lb-x" aria-label="Close photos" onClick={close}>×</button></div><div className="lb-stage">{img}</div><div className="lb-strip">{img}</div></div>}</>
+  return <>{modal?<div className="gal">{img?<><div className="stage"><button className="photo-trigger" ref={trigger} onClick={()=>setExpanded(true)}>{img}</button><button className="chip exp" onClick={()=>setExpanded(true)}>Expand ?</button><span className="chip cnt">{count} photos</span></div>
+    <div className="thumbs">{thumbs}</div></>:empty}{strip}</div>:
+    <><div className="mosaic one">{img?<><button className="ph" ref={trigger} onClick={()=>setExpanded(true)}>{img}</button><button className="chip exp" onClick={()=>setExpanded(true)}><I name="expand"/>{gallery.length>1?'View photos':'View photo'}</button></>:empty}</div>
+    {gallery.length>1&&<div className="thumbs">{thumbs}</div>}{strip}</>}
+    {expanded&&img&&<div ref={viewer} id="lb" className="on" role="dialog" aria-modal="true" aria-label="Photo viewer"><div className="lb-top"><span>{l.title} ? {count}</span><button ref={closeBtn} className="lb-x" aria-label="Close photos" onClick={close}>?</button></div><div className="lb-stage">{img}</div><div className="lb-strip">{thumbs}</div></div>}</>
 }
 function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:boolean}){
   const modal=!!close
@@ -90,12 +118,12 @@ function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:bool
     <p className="guard"><I name="lock"/><span>GharJanaHai never collects tokens or deposits. Pay only after you've seen the home.</span></p></div>
   const sections=<><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><Suspense fallback={<p>Loading location…</p>}><DetailLocation listing={l}/></Suspense></>
   return <>{modal&&<header className="bar"><Brand/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}{source}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
-    <div id="scroller">{modal?<div className="wrap"><Head l={l} confirmed={confirmed}/><div className="hero"><Gallery l={l} modal/>{totals}</div>{sections}
+    <div id="scroller">{modal?<div className="wrap"><Head l={l} confirmed={confirmed}/><div className="hero"><Gallery key={l.id} l={l} modal/>{totals}</div>{sections}
     <section className="sec"><div className="sh"><span className="num">04</span><h2>Get in touch</h2></div>{contact}{report}</section>
     <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for Pune</p></div>:
     <><Navbar surface="app" /><div className="crumbbar"><Link className="backbtn" to="/explore"><I name="back"/>Back to Explore</Link>
     <span className="crumbs">Explore Pune / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':l.title}</b></span><span className="sp"/>{source}{share}{save}</div>
-    <main className="fp"><Head l={l} confirmed={confirmed}/><div className="fp-grid"><div className="fp-main"><Gallery l={l} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
+    <main className="fp"><Head l={l} confirmed={confirmed}/><div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
     <aside className="rail" aria-label="Receipt and contact">{totals}{contact}</aside></div><p className="endnote">{path} · Honest rentals for Pune</p></main></>}</div>
     <footer className="dock"><div className={'dk-tot'+(place?' onq':'')}>{r.summary.map((row,i)=><Fragment key={row.label}>{i===1&&<span className="sepv"/>}<div><small>{row.partial&&<span className="kn">Known · </span>}<span className="ll">{row.label}</span><span className="ls">{i?'Move-in':'Monthly'}</span></small><b className={row.quoted?'':'onq'}><Total row={row}/></b></div></Fragment>)}</div>
     <span className="sp"/><SaveListing source={{kind:l.kind,id:l.id}} variant="savebtn"/>

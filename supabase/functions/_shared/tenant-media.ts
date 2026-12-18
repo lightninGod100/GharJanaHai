@@ -48,6 +48,9 @@ export function createTenantMedia(config:ImportSettings) {
 
   async function upload(input:FormData,actor:string,jwt:string) {
     const listing=input.get('listing_id')
+    const position=input.get('position') ?? '0'
+    if (typeof position!=='string' || !/^[0-3]$/.test(position))
+      return json({error:'Invalid photo position.'},400)
     const thumb=input.get('thumbnail')
     const detail=input.get('detail')
     if (typeof listing!=='string' || !uuidPattern.test(listing) || input.get('consent')!=='true' ||
@@ -69,7 +72,7 @@ export function createTenantMedia(config:ImportSettings) {
       return json({error:'This photo did not pass safety checks and cannot be uploaded.'},422)
     const reservation=await api.rpc('reserve_room_photo',{
       p_listing:listing,p_thumbnail_hash:await sha(t),p_detail_hash:await sha(d),
-      p_mime:thumb.type,p_consent:true,
+      p_mime:thumb.type,p_consent:true,p_position:Number(position),
     },jwt)
     if (!isRecord(reservation) || typeof reservation.id!=='string' ||
       !isKey(listing,reservation.thumbnail_key) || !isKey(listing,reservation.detail_key))
@@ -85,7 +88,7 @@ export function createTenantMedia(config:ImportSettings) {
     if (!outcomes.every(result=>result.status==='fulfilled' && result.value.ok))
       return json({error:'Photo upload did not complete. Unfinished objects can be cleaned up on retry.'},502)
 
-    const sealed=await api.rpc('seal_room_photo',{p_listing:listing,p_reservation:reservation.id,p_owner:actor})
+    const sealed=await api.rpc('seal_room_photo',{p_listing:listing,p_reservation:reservation.id,p_owner:actor,p_position:Number(position)})
     if (sealed!==true) return json({error:'Listing changed while the images were uploading.'},409)
     try { await cleanup(listing,actor) } catch { return json({ok:true,cleanup_pending:true}) }
     return json({ok:true})

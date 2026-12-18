@@ -242,9 +242,16 @@
 .post-room-desk .c2-upload strong { display: block; font-size: 14px; }
 .post-room-desk .c2-upload small { color: #655e52; font-size: 12.5px; }
 
-.post-room-desk .c2-photo-box { display: flex; gap: 14px; align-items: flex-start; }
-.post-room-desk .c2-photo-box img { width: 104px; height: 78px; object-fit: cover; border-radius: 10px; }
-.post-room-desk .c2-photo-btns { display: flex; gap: 8px; margin-bottom: 8px; }
+.post-room-desk .c2-photo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.post-room-desk .c2-photo-tile { position: relative; aspect-ratio: 4 / 3; }
+.post-room-desk .c2-photo-tile img { width: 100%; height: 100%; object-fit: cover; border-radius: 10px; display: block; }
+.post-room-desk .c2-photo-actions { position: absolute; inset: auto 6px 6px; display: flex; justify-content: space-between; gap: 4px; }
+.post-room-desk .c2-photo-actions button, .post-room-desk .c2-photo-actions span, .post-room-desk .c2-photo-count {
+  border: 0; border-radius: 20px; background: rgb(25 23 20 / 85%); color: white; padding: 5px 8px; font-size: 12px;
+}
+.post-room-desk .c2-photo-actions button { cursor: pointer; }
+.post-room-desk .c2-photo-actions button:last-child { min-width: 26px; }
+.post-room-desk .c2-photo-count { position: absolute; right: 10px; bottom: 10px; }
 .post-room-desk .c2-consent { display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 600; }
 .post-room-desk .c2-priv { margin: 0; font-size: 13px; color: #1b6b4a; font-weight: 600; }
 
@@ -273,6 +280,7 @@
 }
 
 .post-room-desk .c2-matte {
+  position: relative;
   padding: 10px;
   background: #ffffff;
   border-radius: 14px;

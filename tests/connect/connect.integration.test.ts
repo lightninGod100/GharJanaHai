@@ -105,13 +105,23 @@ it('S5-04 publishes only consented photo variants and removes authorized keys af
   const image=new Blob([new Uint8Array(sampleJPEG).buffer],{type:'image/jpeg'})
   body.set('thumbnail',image,'thumbnail.jpg')
   body.set('detail',image,'detail.jpg')
-  const attached=await fetch(`${cleanupEdge}/tenant-media`,{
+  const upload=()=>fetch(`${cleanupEdge}/tenant-media`,{
     method:'POST',headers:{Authorization:`Bearer ${jwt(tenant)}`},body,
   })
-  expect(attached.status).toBe(200)
+  expect((await upload()).status).toBe(200)
+  for (const position of [3,1,2]) {
+    body.set('position',String(position))
+    expect((await upload()).status).toBe(200)
+  }
+  body.set('position','4')
+  expect((await upload()).status).toBe(400)
   const visible=await rpc('listing_photos',{p_ids:[id]})
   const photos=visible.data[id]
   expect(photos).toMatchObject({thumbnail_key:expect.stringContaining(hash),detail_key:expect.stringContaining(hash)})
+  expect(photos.gallery.map((photo:{position:number})=>photo.position)).toEqual([0,1,2,3])
+  expect(photos.gallery[0]).toMatchObject({thumbnail_key:photos.thumbnail_key,detail_key:photos.detail_key})
+  const keys=photos.gallery.flatMap((photo:{thumbnail_key:string;detail_key:string})=>[photo.thumbnail_key,photo.detail_key])
+  expect(new Set(keys).size).toBe(8)
   expect(JSON.stringify(photos)).not.toContain('hunt-source-private')
   const probe=storage.getPublicUrl(photos.detail_key).data.publicUrl
   const file=await fetch(probe,{cache:'no-store'})
@@ -121,9 +131,9 @@ it('S5-04 publishes only consented photo variants and removes authorized keys af
   expect((await rpc('listing_photos',{p_ids:[id]})).data[id]).toBeUndefined()
   const cleanup=await media(jwt(tenant),id)
   expect(cleanup.status).toBe(200)
-  expect((await cleanup.json()).removed).toBe(2)
-  for(const key of [photos.thumbnail_key,photos.detail_key]) {
+  expect((await cleanup.json()).removed).toBe(8)
+  for(const key of keys) {
     const fresh=storage.getPublicUrl(key).data.publicUrl
     expect((await fetch(`${fresh}?cleanup-check=${Date.now()}`,{cache:'no-store'})).ok).toBe(false)
   }
-},45_000)
+},80_000)

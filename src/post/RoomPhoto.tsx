@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 import { compressSource } from '../import/compress'
 import { photoOperation } from '../connect/data'
 
-export async function uploadRoomPhoto(listingId:string,file:File) {
+export async function uploadRoomPhoto(listingId:string,file:File,position?:number) {
   let [thumb,detail]=await Promise.all([
     compressSource(file,undefined,{maxEdge:480,targetSize:50_000}),
     compressSource(file,undefined,{maxEdge:1200,targetSize:200_000}),
@@ -14,6 +14,7 @@ export async function uploadRoomPhoto(listingId:string,file:File) {
   const body=new FormData()
   body.set('listing_id',listingId)
   body.set('consent','true')
+  if(position!==undefined) body.set('position',String(position))
   body.set('thumbnail',thumb,thumb.type==='image/webp'?'thumb.webp':'thumb.jpg')
   body.set('detail',detail,detail.type==='image/webp'?'detail.webp':'detail.jpg')
   return photoOperation(body)
