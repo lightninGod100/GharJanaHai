@@ -1,4 +1,6 @@
-import { expect, test, type Page } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
+import { hosted, manualLead, place, room, roomCharges } from './fixtures'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { devEnv, devRef } from '../import/fixtures'
 
 test.beforeEach(async ({ page }) => {
@@ -31,6 +33,15 @@ async function localSession(page: Page) {
     expect(Object.keys(replies)).toContain(endpoint)
     await route.fulfill({ json: replies[endpoint] })
   })
+}
+
+async function expectFlatBackgrounds(root: Locator) {
+  const gradients = await root.evaluate(element =>
+    [element, ...element.querySelectorAll('*')].flatMap(node =>
+      [null, '::before', '::after'].map(pseudo => getComputedStyle(node, pseudo).backgroundImage),
+    ).filter(background => background.includes('gradient(')),
+  )
+  expect(gradients).toEqual([])
 }
 
 for (const width of [1440, 390]) {
@@ -80,15 +91,143 @@ for (const width of [1440, 390]) {
       await clean()
       await page.keyboard.press('Escape')
       await expect(dialog).toHaveCount(0)
-      await page.getByRole('link',{name:/Add manual lead/}).click()
-      await expect(page.getByLabel('Title',{exact:true})).toBeVisible()
-      await page.getByRole('button',{name:'Add charge'}).click()
-      await expect(page.getByLabel('Charge type')).toBeVisible()
+      const addLead = page.getByRole('button', { name: '+ Add manual lead', exact: true })
+      await addLead.click()
+      await expect(dialog).toHaveAccessibleName('Add manual lead')
+      await expect(dialog.getByLabel('Listing title')).toBeFocused()
+      await expect(dialog.getByRole('heading', { name: 'Honest Cost Receipt' })).toBeVisible()
+      await expect(page).toHaveURL(/\/hunt$/)
+      await dialog.getByRole('button', { name: 'Pune', exact: true }).click()
+      await expect(dialog.getByLabel('City')).toHaveValue('Pune')
+      await expect(dialog.getByRole('button', { name: 'Pune', exact: true })).toHaveAttribute('aria-pressed', 'true')
+      await expect(dialog.getByRole('button', { name: 'Mumbai', exact: true })).toHaveAttribute('aria-pressed', 'false')
+      expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+      expect(await dialog.locator('.split').evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+      await expect(page.locator('body')).toHaveCSS('overflow', 'hidden')
+      await dialog.getByRole('button', { name: 'Edit payment timing and charge details' }).click()
+      await dialog.getByRole('button', { name: 'Add charge' }).click()
+      await expect(dialog.getByLabel('Charge type')).toBeVisible()
       await clean()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toHaveCount(0)
+      await expect(addLead).toBeFocused()
+      await addLead.click()
+      await expect(dialog.getByLabel('City')).toHaveValue('')
+      await dialog.getByRole('button', { name: 'Close dialog' }).click()
+      await expect(dialog).toHaveCount(0)
+      await addLead.click()
+      await page.mouse.click(3, 3)
+      await expect(dialog).toHaveCount(0)
+      await page.goto('/hunt/new')
+      await expect(dialog).toBeVisible()
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await expect(page).toHaveURL(/\/hunt$/)
+      await expect(dialog).toHaveCount(0)
       await page.goto('/hunt/'+leads[0]!.id)
       await expect(page.getByLabel('Title',{exact:true})).toHaveValue('Garden room')
       await expect(page.getByRole('region',{name:'Public share preview'})).toBeVisible()
       await clean()
+    })
+    test('Explore favourite opens listing details over My Hunt', async ({ page }) => {
+      const clean = monitor(page)
+      const dev = hosted()
+      const session = await dev.signIn('OTHER')
+      const token = session.access_token
+      const list = await dev.rpc('list_hunt', {}, token)
+      expect(list.status).toBe(200)
+      const source = width === 1440 ? room : place
+      const existing = list.data.find(
+        (lead: { source_ref: { id: string } | null }) => lead.source_ref?.id === source.id,
+      )
+      const saved = existing ? { status: 200, data: existing } : await dev.rpc('save_listing', { p_ref: source }, token)
+      expect(saved.status).toBe(200)
+      const leadId = saved.data.id
+      try {
+        const detail = await dev.rpc('listing_detail', { p_ref: source })
+        expect(detail.status).toBe(200)
+        await page.addInitScript(({ key, session }) => localStorage.setItem(key, JSON.stringify(session)),
+          { key: 'sb-' + devRef + '-auth-token', session })
+        await page.goto('/hunt')
+        const card = page.locator('#lead-' + leadId)
+        const title = card.getByRole('heading').getByRole('button')
+        const view = card.getByRole('button', { name: 'View listing' })
+        const dialog = page.getByRole('dialog', { name: detail.data.title, exact: true })
+        await expect(card.getByRole('button', { name: 'Edit', exact: true })).toHaveCount(0)
+        await expect(card.getByRole('combobox', { name: /^Status for/ })).toBeVisible()
+        await expect(card.getByRole('button', { name: 'Delete', exact: true })).toBeVisible()
+        await title.click({ timeout: 5000 })
+        await expect(dialog).toBeVisible()
+        await expect(page.getByRole('heading', { name: 'My Hunt', exact: true })).toBeVisible()
+        await expect(page).toHaveURL(/\/hunt$/)
+        expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+        await expectFlatBackgrounds(card)
+        await expectFlatBackgrounds(dialog)
+        await clean()
+        await page.keyboard.press('Escape')
+        await expect(dialog).toHaveCount(0)
+        await expect(title).toBeFocused()
+        await view.click()
+        await dialog.getByRole('button', { name: 'Close property details' }).click()
+        await expect(dialog).toHaveCount(0)
+        await view.click()
+        await expect(dialog).toBeVisible()
+        await page.mouse.click(3, 3)
+        await expect(dialog).toHaveCount(0)
+      } finally {
+        if (!existing) expect((await dev.rpc('delete_hunt', { p_id: leadId }, token)).status).toBe(200)
+      }
+    })
+    test('manual lead opens a prefilled editor over My Hunt and saves in place', async ({ page }) => {
+      const clean = monitor(page)
+      const dev = hosted()
+      const session = await dev.signIn('OTHER')
+      const token = session.access_token
+      const lead = manualLead('Manual popup ' + randomUUID(), {
+        category: 'flat', status: 'visit_scheduled', visit_date: '2099-01-15',
+        rent_basis: 'room', charges: roomCharges, point: [77.5946, 12.9716], notes: 'Check the water pressure.',
+      })
+      const saved = await dev.rpc('save_hunt', { p_item: lead }, token)
+      expect(saved.status).toBe(200)
+      const leadId = saved.data.id
+      try {
+        await page.addInitScript(({ key, session }) => localStorage.setItem(key, JSON.stringify(session)),
+          { key: 'sb-' + devRef + '-auth-token', session })
+        await page.goto('/hunt')
+        const card = page.locator('#lead-' + leadId)
+        const title = card.getByRole('button', { name: lead.title, exact: true })
+        const dialog = page.getByRole('dialog', { name: 'Edit manual lead' })
+        await title.click({ timeout: 5000 })
+        await expect(dialog.getByLabel('Listing title')).toHaveValue(lead.title)
+        await expect(dialog.getByLabel('City')).toHaveValue(lead.city)
+        await expect(dialog.getByLabel('Category')).toHaveValue(lead.category)
+        await expect(dialog.getByLabel('Status')).toHaveValue(lead.status)
+        await expect(dialog.getByLabel('Visit date')).toHaveValue(lead.visit_date!)
+        await expect(dialog.getByLabel('Rent basis')).toHaveValue(lead.rent_basis!)
+        await expect(dialog.getByLabel('Longitude')).toHaveValue('77.5946')
+        await expect(dialog.getByLabel('Latitude')).toHaveValue('12.9716')
+        await expect(dialog.getByLabel('Private notes')).toHaveValue(lead.notes)
+        await expect(dialog.locator('.totals')).toContainText('12,000')
+        expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+        await expectFlatBackgrounds(card)
+        await expectFlatBackgrounds(dialog)
+        await clean()
+        await dialog.getByRole('button', { name: 'Cancel' }).click()
+        await expect(title).toBeFocused()
+
+        await card.getByRole('button', { name: 'Edit', exact: true }).click()
+        await expect(dialog.getByLabel('Listing title')).toHaveValue(lead.title)
+        await dialog.getByLabel('Private notes').fill('Water pressure checked.')
+        await dialog.getByRole('button', { name: 'Save lead' }).click()
+        await expect(dialog).toHaveCount(0)
+        await expect(page).toHaveURL(/\/hunt$/)
+        await expect(card).toContainText('Water pressure checked.')
+        const updated = await dev.rpc('get_hunt', { p_id: leadId }, token)
+        expect(updated.status).toBe(200)
+        expect(updated.data).toMatchObject({ id: leadId, notes: 'Water pressure checked.', charges: lead.charges })
+        await clean()
+      } finally {
+        expect((await dev.rpc('delete_hunt', { p_id: leadId }, token)).status).toBe(200)
+      }
     })
     test('public route regressions', async ({page,request}) => {
       const clean = monitor(page)

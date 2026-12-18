@@ -29,7 +29,7 @@ export default function App() {
         <Route path="/choose" element={<Choose />} />
         <Route path="/auth/callback" element={<AuthCallback />} />
         <Route path="/hunt" element={<HuntAccess>{(owner) => <HuntList owner={owner} />}</HuntAccess>} />
-        <Route path="/hunt/new" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
+        <Route path="/hunt/new" element={<HuntAccess>{(owner) => <HuntList owner={owner} initialAddOpen />}</HuntAccess>} />
         <Route path="/hunt/:id" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
         <Route path="/import/:id?" element={<HuntAccess>{(owner) => <ImportPage owner={owner} />}</HuntAccess>} />
         <Route path="/post-search" element={<PostSearchAccess />} />

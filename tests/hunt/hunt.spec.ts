@@ -37,7 +37,7 @@ for (const fixture of [
   test(`S2-01 ${fixture.path} save resumes after guest cancellation and real sign-in`, async ({ page }) => {
     const dev = hosted()
     const detailPath = `/${fixture.path}/${fixture.reference.id}`
-    const card = page.getByRole('link', { name: fixture.title, exact: true })
+    const card = page.locator('.lead').getByRole('button', { name: fixture.title, exact: true })
     const heading = page.getByRole('heading', { name: fixture.title, exact: true })
     const save = page.getByRole('button', { name: 'Save to My Hunt' })
     await page.goto('/')
@@ -75,35 +75,52 @@ for (const fixture of [
 
 test('S2-02 manual lead saves with no pin and retains edits outside Pune after reload', async ({ page }) => {
   const title = `${run} manual`
-  await primeOwnerSession(page)
-  await page.goto('/hunt')
-  await expect(page.getByRole('heading', { name: 'My Hunt' })).toBeVisible()
-  await page.getByRole('link', { name: 'Add manual lead' }).click()
-  await page.getByLabel('Title', { exact: true }).fill(title)
-  await page.getByLabel('City', { exact: true }).fill('Bengaluru')
-  const createResponse = page.waitForResponse('**/rest/v1/rpc/save_hunt')
-  await page.getByRole('button', { name: 'Save lead' }).click()
-  expect((await createResponse).ok()).toBe(true)
-  await expect(page).toHaveURL(/\/hunt\/[a-f0-9-]{36}$/)
-  await page.goto('/hunt')
-  await page.getByRole('link', { name: title }).click()
-  await expect(page.getByText('No pin', { exact: true })).toBeVisible()
+  const dev = hosted()
+  const session = await primeOwnerSession(page)
+  let leadId: string | undefined
+  try {
+    await page.goto('/hunt')
+    await expect(page.getByRole('heading', { name: 'My Hunt' })).toBeVisible()
+    await page.getByRole('button', { name: '+ Add manual lead', exact: true }).click()
+    await page.getByLabel('Listing title', { exact: true }).fill(title)
+    await page.getByLabel('City', { exact: true }).fill('Bengaluru')
+    const createResponse = page.waitForResponse('**/rest/v1/rpc/save_hunt')
+    await page.getByRole('button', { name: 'Save lead' }).click()
+    const created = await createResponse
+    expect(created.ok()).toBe(true)
+    leadId = (await created.json()).id
+    await expect(page).toHaveURL(/\/hunt$/)
+    await expect(page.getByRole('dialog', { name: 'Add manual lead' })).toHaveCount(0)
+    const card = page.locator('#lead-' + leadId)
+    await expect(card.getByText('No pin', { exact: true })).toBeVisible()
+    await card.getByRole('button', { name: title, exact: true }).click()
+    const editor = page.getByRole('dialog', { name: 'Edit manual lead' })
 
-  await page.getByLabel('Pin longitude').fill('77.5946')
-  await page.getByLabel('Pin latitude').fill('12.9716')
-  await page.getByLabel('Visit date', { exact: true }).fill('2099-01-15')
-  await page.getByLabel('Notes', { exact: true }).fill(`${run} private note`)
-  const updateResponse = page.waitForResponse('**/rest/v1/rpc/save_hunt')
-  await page.getByRole('button', { name: 'Save lead' }).click()
-  expect((await updateResponse).ok()).toBe(true)
-  await expect(page.getByRole('status')).toContainText('Lead saved')
-  await page.reload()
-  await expect(page.getByLabel('City', { exact: true })).toHaveValue('Bengaluru')
-  await expect(page.getByLabel('Pin longitude')).toHaveValue('77.5946')
-  await expect(page.getByLabel('Pin latitude')).toHaveValue('12.9716')
-  await expect(page.getByLabel('Visit date', { exact: true })).toHaveValue('2099-01-15')
-  await expect(page.getByLabel('Notes', { exact: true })).toHaveValue(`${run} private note`)
-  await expect(page.getByText('Private', { exact: true })).toBeVisible()
+    await editor.getByLabel('Longitude').fill('77.5946')
+    await editor.getByLabel('Latitude').fill('12.9716')
+    await editor.getByLabel('Visit date', { exact: true }).fill('2099-01-15')
+    await editor.getByLabel('Private notes', { exact: true }).fill(`${run} private note`)
+    const updateResponse = page.waitForResponse('**/rest/v1/rpc/save_hunt')
+    await page.getByRole('button', { name: 'Save lead' }).click()
+    expect((await updateResponse).ok()).toBe(true)
+    await expect(editor).toHaveCount(0)
+    await page.goto('/hunt/' + leadId)
+    await page.reload()
+    await expect(page.getByLabel('City', { exact: true })).toHaveValue('Bengaluru')
+    await expect(page.getByLabel('Pin longitude')).toHaveValue('77.5946')
+    await expect(page.getByLabel('Pin latitude')).toHaveValue('12.9716')
+    await expect(page.getByLabel('Visit date', { exact: true })).toHaveValue('2099-01-15')
+    await expect(page.getByLabel('Notes', { exact: true })).toHaveValue(`${run} private note`)
+    // An unshared lead has no public share record in the current editor.
+    const share = await dev.rpc('share_status', { p_lead: leadId }, session.access_token)
+    expect(share.status).toBe(200)
+    expect(share.data).toBeNull()
+  } finally {
+    if (leadId) {
+      const deleted = await dev.rpc('delete_hunt', { p_id: leadId }, session.access_token)
+      expect(deleted.status).toBe(200)
+    }
+  }
 })
 
 test('S2-05 selected leads compare signed and recurring totals without erasing their cost bases', async ({ page }) => {
@@ -152,8 +169,8 @@ test('S2-02 a map click populates the private pin and coordinates remain editabl
   await expect(canvas).toBeVisible()
   await expect(map.getByText('Loading map…')).toHaveCount(0)
   await canvas.click({ position: { x: 120, y: 140 } })
-  const longitude = page.getByLabel('Pin longitude')
-  const latitude = page.getByLabel('Pin latitude')
+  const longitude = page.getByLabel('Longitude', { exact: true })
+  const latitude = page.getByLabel('Latitude', { exact: true })
   await expect(longitude).toHaveValue(/^-?\d+\.?\d*$/)
   await expect(latitude).toHaveValue(/^-?\d+\.?\d*$/)
 

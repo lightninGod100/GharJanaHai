@@ -5,9 +5,11 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/session'
 import { setIntent } from '../auth/intent'
 import { categories, catalogPath } from '../discover/catalog'
+import { ListingDetail } from '../discover/ListingDetail'
 import { supabase } from '../supabase'
 import { ChargesEditor } from './charges'
 import { Comparison } from './Comparison'
+import { ManualLeadModal } from './ManualLeadModal'
 import { ImportSources, useImportSources } from '../import/Import'
 import { SharePanel } from '../curation/Preview'
 import { deleteLead, loadHunt, loadLead, saveHunt, statuses, type HuntFields, type HuntItem, type Status } from './data'
@@ -71,7 +73,17 @@ function DeleteLeadAction({ label, disabled, pending, error, onConfirm }: {
 }
 
 
-export function HuntList({ owner }: { owner: string }) {
+export function HuntList({ owner, initialAddOpen = false }: { owner: string; initialAddOpen?: boolean }) {
+  const [addingManual, setAddingManual] = useState(false)
+  const [activeLead, setActiveLead] = useState<HuntItem | null>(null)
+  const source = activeLead?.source_ref
+  const manualLead = source ? null : activeLead
+  const navigate = useNavigate()
+  function closeManual() {
+    setAddingManual(false)
+    setActiveLead(null)
+    if (initialAddOpen) void navigate('/hunt', { replace: true })
+  }
   const [selected,setSelected] = useState<string[]>([])
   const [comparing,setComparing] = useState(false)
   const [filter,setFilter] = useState('')
@@ -101,7 +113,7 @@ export function HuntList({ owner }: { owner: string }) {
       <p className="sub">{items.length ? items.length + ' saved ' + (items.length===1 ? 'lead' : 'leads') + ' across ' +
         [...new Set(items.map(i=>i.city))].join(' & ') + ' · ' + items.filter(i=>i.status==='visit_scheduled').length + ' visits scheduled' :
         'Import from any city or save from Explore Pune.'}</p></div>
-      <div className="head-acts"><Link className="btn line" to="/hunt/new">+ Add manual lead</Link>
+      <div className="head-acts"><button className="btn line" type="button" onClick={() => setAddingManual(true)}>+ Add manual lead</button>
         <Link className="btn gold" to="/import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Import a lead</Link></div></div>
     <ImportSources entries={imports.data ?? []}/>
     {leads.isPending && <p role="status">Loading your saved places…</p>}
@@ -121,7 +133,7 @@ export function HuntList({ owner }: { owner: string }) {
         <h2>{items.length ? 'No leads in this status' : 'Your hunt list is empty'}</h2>
         <p>{items.length ? 'Switch back to All to see your saved leads.' : 'Save homes from Explore Pune, import a social listing from any city, or add a manual lead to compare monthly and move-in costs.'}</p>
         <div className="state-acts">{items.length ? <button className="btn dark" onClick={()=>setFilter('')}>Show all leads</button> :
-          <><Link className="btn gold" to="/import">Import a lead</Link><Link className="btn dark" to="/hunt/new">Add manual lead</Link></>}</div></section>}
+          <><Link className="btn gold" to="/import">Import a lead</Link><button className="btn dark" type="button" onClick={() => setAddingManual(true)}>Add manual lead</button></>}</div></section>}
       {statusChange.error && <p role="alert">{statusChange.error.message}</p>}
       <div className="leads">{visible.map(item=>{
         const sourceImport = imports.data?.find(entry => entry.saved_lead_id === item.id)
@@ -133,7 +145,7 @@ export function HuntList({ owner }: { owner: string }) {
               {!item.point?'No pin':exact?'Exact society':item.snapshot?'Approx. area':'Private pin'}</span></div>
           <div className="lbody"><div className="ltop"><div><div className="lmeta"><span className="loc">{[item.city,item.snapshot?.locality].filter(Boolean).join(' · ')}</span>
             <span className="origin">{item.source_ref ? 'Saved from Explore' : sourceImport ? 'Imported lead' : 'Private lead'}</span></div>
-            <h2 className="ltitle"><Link to={'/hunt/'+item.id}>{item.title}</Link></h2></div>
+            <h2 className="ltitle"><button type="button" onClick={() => setActiveLead(item)}>{item.title}</button></h2></div>
             <label className={'cmp-check'+(checked?' checked':'')}><input type="checkbox" checked={checked} aria-label={'Select '+item.title}
               onChange={()=>setSelected(ids=>checked ? ids.filter(id=>id!==item.id) : [...ids,item.id])}/> Compare</label></div>
             <LeadLedger fields={item}/>
@@ -143,11 +155,15 @@ export function HuntList({ owner }: { owner: string }) {
               {Object.entries(statuses).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select>
               {sourceImport && <Link className="src-link" to={'/import/'+sourceImport.id}>Import source ↗</Link>}
               {item.source_ref && <Link className="src-link" to={catalogPath(item.source_ref)}>Original listing ↗</Link>}</div>
-              <div className="card-acts"><Link className="btn line sm" to={'/hunt/'+item.id}>Edit</Link>
+              <div className="card-acts"><button className="btn line sm" type="button" onClick={() => setActiveLead(item)}>
+                {item.source_ref ? 'View listing' : 'Edit'}</button>
                 <DeleteLeadAction label="Delete" disabled={deletion.isPending || statusChange.isPending} pending={deletion.isPending && deletion.variables===item.id}
                   error={deletion.variables===item.id ? deletion.error : null} onConfirm={()=>deletion.mutate(item.id)}/></div></div></div>
         </article>
       })}</div></>}
+    <ManualLeadModal owner={owner} item={manualLead} open={addingManual || initialAddOpen || !!manualLead}
+      onClose={closeManual} onSaved={() => { if (!manualLead) setFilter(''); closeManual() }} />
+    {source && <ListingDetail kind={source.kind} modalId={source.id} onClose={() => setActiveLead(null)} />}
     {comparing && selection.length>=2 && <Comparison items={selection} photoFor={photoFor} onClose={()=>setComparing(false)} onClear={()=>{setSelected([]);setComparing(false)}}/>}
   </>
 }
