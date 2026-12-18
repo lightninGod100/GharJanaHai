@@ -39,19 +39,17 @@ test.beforeEach(async ({ page }) => {
 })
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
-  test(`role picker and sign-in at ${viewport.width}px`, async ({ page }) => {
+  test(`one-click sign-in at ${viewport.width}px`, async ({ page }) => {
     const errors = trackErrors(page)
     await page.setViewportSize(viewport)
     await page.goto('/choose')
 
-    const heading = page.getByRole('heading', { name: 'How are you using GharJanaHai?' })
+    const heading = page.getByRole('heading', { name: 'Sign in to continue' })
     await expect(heading).toBeVisible()
     await expect(page.getByRole('link', { name: 'GharJanaHai — home' })).toHaveAttribute('href', '/')
     const explore = await navbarExplore(page, viewport.width)
     await expect(explore).toHaveAttribute('href', '/explore')
     if (viewport.width === 390) await page.keyboard.press('Escape')
-    await expect(page.locator('.step-lbl')).toHaveText('Step 1 of 2')
-    await expect(page.locator('.path-btn')).toHaveCount(2)
     await expect(heading).toHaveCSS('font-family', /House/)
     expect(await page.evaluate(async () => {
       await document.fonts.ready
@@ -59,23 +57,21 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     })).toBe(true)
     await expectCleanLayout(page)
 
-    for (const [role, hint] of [
-      ['I want to find a place', 'My Hunt'],
-      ['I have a room', '₹0 brokerage'],
-    ] as const) {
-      await page.locator('.path-btn').filter({ hasText: role }).click()
-      await expect(page.getByRole('heading', { name: 'Sign in to continue' })).toBeVisible()
-      await expect(page.locator('.step-lbl')).toHaveText('Step 2 of 2')
-      await expect(page.locator('.role-chip')).toHaveText(role)
-      await expect(page.locator('.ctx-hint')).toContainText(hint)
-      await expect(page.getByRole('button', { name: 'Continue with Google' })).toHaveClass('google-btn')
-      await expect(page.locator('.privacy-line')).toBeVisible()
-      await expect(page.getByLabel('Email', { exact: true })).toBeVisible()
-      await expect(page.getByLabel('Password', { exact: true })).toBeVisible()
-      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeEnabled()
+    await expect(page.locator('.privacy-line')).toBeVisible()
+    await expect(page.getByLabel('Email', { exact: true })).toBeVisible()
+    await expect(page.getByLabel('Password', { exact: true })).toBeVisible()
+    const destinations = page.getByRole('group', { name: 'After sign-in' })
+    await expect(destinations.getByRole('button', { name: 'My Hunt', pressed: true })).toBeVisible()
+    const pillRows = await destinations.getByRole('button').evaluateAll(buttons =>
+      buttons.map(button => button.getBoundingClientRect().top),
+    )
+    expect(new Set(pillRows).size).toBe(1)
+    for (const name of ['Explore Pune', 'Post a room', 'My Hunt']) {
+      await destinations.getByRole('button', { name, exact: true }).click()
+      await expect(destinations.getByRole('button', { name, pressed: true })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeEnabled()
       await expectCleanLayout(page)
-      await page.getByRole('button', { name: '← Back' }).click()
-      await expect(heading).toBeVisible()
     }
     expect(errors).toEqual([])
   })
@@ -112,26 +108,53 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   })
 }
 
-test('pending intent supplies context through role changes and clears on cancel', async ({ page }) => {
+test('pending intent supplies immediate context and clears on cancel', async ({ page }) => {
   const errors = trackErrors(page)
   await page.goto('/choose')
   for (const [intent, hint] of [
     [{ kind: 'save', source: { kind: 'place', id: 'a1b2c3d4-1111-2222-3333-a1b2c3d4e5f6' } }, 'saving this place'],
     [{ kind: 'save', source: { kind: 'vacancy', id: 'a1b2c3d4-1111-2222-3333-a1b2c3d4e5f6' } }, 'saving this listing'],
+    [{ kind: 'contact', source: { kind: 'vacancy', id: 'a1b2c3d4-1111-2222-3333-a1b2c3d4e5f6' }, intro: 'Can I visit?' }, 'return right back to this listing'],
     [{ kind: 'hunt', path: '/hunt' }, 'return right back to My Hunt'],
     [{ kind: 'hunt', path: '/import' }, 'return right back to AI Import'],
-    [{ kind: 'tenant', path: '/post' }, 'posting your room for free with ₹0 brokerage'],
+    [{ kind: 'hunt', path: '/post-search' }, 'posting your flat search'],
+    [{ kind: 'tenant', path: '/requests' }, 'private intro requests'],
+    [{ kind: 'tenant', path: '/post?intent=flatmate' }, 'posting your room for free with ₹0 brokerage'],
   ] as const) {
     await page.evaluate(value => sessionStorage.setItem('gharjanahai:save-intent', JSON.stringify(value)), intent)
-    await page.getByRole('button', { name: /I want to find a place/ }).click()
+    await page.reload()
     await expect(page.locator('.ctx-hint')).toContainText(hint)
-    await page.getByRole('button', { name: '← Back' }).click()
-    await page.getByRole('button', { name: /I have a room/ }).click()
-    await expect(page.locator('.ctx-hint')).toContainText(hint)
-    await page.getByRole('button', { name: '← Back' }).click()
+    await expect(page.getByRole('button', { name: 'Continue with Google' })).toBeEnabled()
+    await expect(page.getByRole('group', { name: 'After sign-in' })).toHaveCount(0)
+    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('gharjanahai:save-intent') ?? 'null'))).toEqual(intent)
   }
   await page.getByRole('button', { name: 'Cancel' }).click()
   await expect(page).toHaveURL('/')
   expect(await page.evaluate(() => sessionStorage.getItem('gharjanahai:save-intent'))).toBeNull()
   expect(errors).toEqual([])
 })
+
+for (const [label, intent] of [
+  ['My Hunt', { kind: 'hunt', path: '/hunt' }],
+  ['Explore Pune', { kind: 'explore', path: '/explore' }],
+  ['Post a room', { kind: 'tenant', path: '/post' }],
+] as const) {
+  test(`Google starts with the ${label} destination`, async ({ page, baseURL }) => {
+    const errors = trackErrors(page)
+    const callback = new URL('/auth/callback', baseURL).href
+    await page.route('https://*.supabase.co/auth/v1/authorize?**', async route => {
+      const params = new URL(route.request().url()).searchParams
+      expect(params.get('provider')).toBe('google')
+      expect(params.get('redirect_to')).toBe(callback)
+      await route.fulfill({ status: 302, headers: { location: callback } })
+    })
+    await page.goto('/choose')
+    if (label !== 'My Hunt') {
+      await page.getByRole('group', { name: 'After sign-in' }).getByRole('button', { name: label }).click()
+    }
+    await page.getByRole('button', { name: 'Continue with Google' }).click()
+    await expect(page).toHaveURL(callback)
+    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('gharjanahai:save-intent') ?? 'null'))).toEqual(intent)
+    expect(errors).toEqual([])
+  })
+}

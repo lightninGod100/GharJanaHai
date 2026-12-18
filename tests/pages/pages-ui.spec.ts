@@ -41,17 +41,49 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(page.getByRole('link', { name: 'Contact support' })).toHaveAttribute('href', '/support')
     })
 
-    test('support copies the template and email', async ({ context, page }) => {
+    test('support changes topics and submits a suspicious listing report', async ({ page }) => {
+      await page.route('**/rest/v1/rpc/submit_support_ticket', async (route) => {
+        expect(route.request().postDataJSON()).toEqual({
+          p_topic: 'report',
+          p_email: 'renter@example.com',
+          p_message: 'The listing requests a booking fee.',
+          p_listing_url: 'Kothrud',
+          p_requester_role: null,
+        })
+        await route.fulfill({ json: { ok: true, id: 'test-id', reference: 'SUP-TEST01' } })
+      })
+      await page.goto('/support')
+      const listing = page.getByLabel('Listing URL or locality')
+      const role = page.getByLabel('I am the...')
+      await expect(listing).toBeVisible()
+      await role.selectOption('owner')
+      for (const topic of ['Account & tools', 'City or feedback']) {
+        await page.getByRole('button', { name: new RegExp(topic) }).click()
+        await expect(listing).toBeHidden()
+        await expect(role).toBeHidden()
+        await expect(page.getByLabel('How can we help?')).toBeVisible()
+      }
+      await page.getByRole('button', { name: /Report a suspicious listing/ }).click()
+      await expect(page.getByRole('button', { name: /Report an issue/ })).toHaveAttribute('aria-pressed', 'true')
+      await expect(listing).toBeFocused()
+      await expect(role).toBeHidden()
+      await listing.fill('Kothrud')
+      await page.getByLabel('Your email').fill('renter@example.com')
+      await page.getByLabel('What looks wrong?').fill('The listing requests a booking fee.')
+      await page.getByRole('button', { name: /Send request/ }).click()
+      await expect(page.getByText('Reference SUP-TEST01')).toBeVisible()
+      await page.getByRole('button', { name: 'Send another request' }).click()
+      await expect(page.getByLabel('Your email')).toHaveValue('')
+    })
+
+    test('support offers an email fallback', async ({ context, page }) => {
       await context.grantPermissions(['clipboard-read', 'clipboard-write'])
       await page.goto('/support')
-      await page.getByRole('button', { name: 'Copy template' }).click()
+      await page.getByRole('button', { name: 'Copy', exact: true }).click()
       await expect(page.getByText('Copied', { exact: true })).toBeVisible()
-      expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('Listing URL:')
-      await page.getByRole('button', { name: 'Copy email' }).click()
-      await expect(page.getByText('Copied', { exact: true })).toHaveCount(2)
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('support@kakshulabs.com')
-      await expect(page.getByRole('link', { name: 'Open in mail app' })).toHaveAttribute('href',
-        'mailto:support@kakshulabs.com?subject=Listing%20Removal%20Request%20%E2%80%94%20GharJanaHai')
+      await expect(page.getByRole('link', { name: 'Open mail app' })).toHaveAttribute('href',
+        'mailto:support@kakshulabs.com')
     })
 
     test('waitlist keeps the form accessible', async ({ page }) => {

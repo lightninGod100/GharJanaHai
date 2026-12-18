@@ -105,7 +105,6 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(page).toHaveURL(/\/choose$/)
     expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('gharjanahai:save-intent') ?? 'null')))
       .toEqual({ kind: 'hunt', path: '/post-search' })
-    await page.getByRole('button', { name: 'I want to find a place' }).click()
     await expect(page.getByText('You’ll head straight to posting your flat search with private intro approvals.')).toBeVisible()
     await page.goBack()
     if (buddies.some(buddy => !buddy.source_url)) {

@@ -40,7 +40,6 @@ for (const [device, viewport] of [
       await expect(commute).toContainText('Car 19 min')
       await expect(commute).toContainText('Peak estimate unavailable')
       await page.getByRole('button', { name: 'Save to My Hunt' }).click()
-      await page.getByRole('button', { name: 'I want to find a place' }).click()
       await page.getByLabel('Email', { exact: true }).fill(owner.session.user.email!)
       await page.getByLabel('Password', { exact: true }).fill(hosted().credentials('OWNER').password)
       await page.getByRole('button', { name: 'Sign in', exact: true }).click()

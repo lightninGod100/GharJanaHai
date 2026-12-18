@@ -39,34 +39,17 @@ svg{flex:none}
 .card{width:min(540px,100%);background:var(--paper);border:1px solid var(--line);border-radius:24px;padding:32px;box-shadow:var(--shadow);position:relative;overflow:hidden}
 .card::before{content:'';position:absolute;top:0;left:0;right:0;height:4px;background:linear-gradient(90deg,var(--gold),#e7b42b)}
 
-.step-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:16px}
-.step-lbl{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--sienna)}
-.dots{display:inline-flex;gap:6px}
-.dots i{width:22px;height:4px;border-radius:99px;background:var(--line);transition:background .2s}
-.dots i.on{background:var(--ink)}
-
 h1{margin:0;font-size:29px;line-height:1.12;letter-spacing:-.04em}
 .lede{margin:8px 0 0;color:var(--muted);font-size:14.5px;line-height:1.5}
 
-/* Step 1: Role path cards */
-.paths{display:grid;gap:12px;margin:22px 0 20px}
-.path-btn{width:100%;display:grid;grid-template-columns:48px minmax(0,1fr) 22px;align-items:center;gap:14px;padding:18px;border-radius:16px;border:1.5px solid var(--line);background:var(--bg);text-align:left;transition:border-color .15s,background .15s,transform .15s,box-shadow .15s}
-.path-btn:hover{border-color:var(--ink);background:var(--paper);transform:translateY(-1px);box-shadow:var(--soft)}
-.path-ico{width:48px;height:48px;border-radius:14px;background:var(--parchment);color:var(--sienna);display:grid;place-items:center}
-.path-ico svg{width:23px;height:23px}
-.path-btn:hover .path-ico{background:var(--gold);color:var(--ink)}
-.path-txt strong{display:block;font-size:16.5px;font-weight:750;letter-spacing:-.02em;color:var(--ink)}
-.path-txt span{display:block;margin-top:3px;font-size:13.5px;line-height:1.45;color:var(--muted)}
-.path-arr{color:var(--muted);font-size:18px;font-weight:700;text-align:right}
-.path-btn:hover .path-arr{color:var(--ink)}
+.destinations{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin:18px 0 20px;color:var(--muted);font-size:12px}
+.destinations span{margin-right:2px}
+.destinations button{font:inherit;padding:5px 6px;border:1px solid var(--line);border-radius:999px;white-space:nowrap}
+.destinations button:hover,.destinations button[aria-pressed="true"]{background:var(--linen);border-color:var(--seam);color:var(--ink)}
 
 .card-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;padding-top:14px;border-top:1px solid var(--line)}
 .text-link{font-size:13.5px;font-weight:700;color:var(--muted);padding:6px 4px}
 .text-link:hover{color:var(--ink);text-decoration:underline;text-underline-offset:3px}
-
-/* Step 2: Sign in */
-.role-chip{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;background:var(--parchment);border:1px solid var(--line);font-size:12.5px;font-weight:700;color:var(--ink);margin-bottom:14px}
-.role-chip i{width:7px;height:7px;border-radius:50%;background:var(--green)}
 
 .ctx-hint{display:flex;align-items:flex-start;gap:10px;padding:13px 14px;border-radius:14px;background:var(--sienna-soft);border:1px solid #ebd2b8;margin:18px 0 20px;font-size:13.5px;line-height:1.45;color:#5a310e}
 .ctx-hint svg{width:17px;height:17px;color:var(--sienna);margin-top:2px}
@@ -95,12 +78,9 @@ h1{margin:0;font-size:29px;line-height:1.12;letter-spacing:-.04em}
   .stage{padding:20px 16px 40px;align-items:start}
   .card{padding:24px 20px;border-radius:20px}
   h1{font-size:25px}
-  .path-btn{grid-template-columns:42px minmax(0,1fr) 18px;padding:14px;gap:12px}
-  .path-ico{width:42px;height:42px}
   .done-acts .btn{flex:1}
 }
 
-.foot-note{font-size:12px;color:var(--muted)}
 .dev-login{margin:0 0 20px;padding:10px 14px;border:1px solid var(--line);border-radius:14px;font-size:13px;color:var(--muted)}
 .dev-login summary{cursor:pointer;font-weight:700}
 .dev-login form{display:grid;gap:8px;margin-top:8px}

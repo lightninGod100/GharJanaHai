@@ -45,7 +45,7 @@ const questions = [
   {
     category: 'Privacy & safety',
     title: 'How can an owner or portal request instant removal?',
-    answer: <p>Send the listing link and tell us whether you’re the owner or the source portal. The <Link to="/support">Support page</Link> has a removal template you can copy.</p>,
+    answer: <p>Send the listing link and tell us whether you’re the owner or the source portal. Use the removal form on the <Link to="/support">Support page</Link>.</p>,
   },
 ] as const
 
