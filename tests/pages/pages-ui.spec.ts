@@ -76,6 +76,50 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(page.getByLabel('Your email')).toHaveValue('')
     })
 
+    test('support keeps natural column spacing and stacks fields on mobile', async ({ page }) => {
+      await page.goto('/support')
+      await page.evaluate(() => document.fonts.ready)
+      const topics = page.getByRole('group', { name: 'Support topic' }).getByRole('button')
+      await expect(topics).toHaveCount(4)
+      for (const topic of await topics.all()) {
+        await topic.click()
+        const layout = await page.locator('.ed-page-support').evaluate((support) => {
+          const left = support.querySelector('.ed-page-support-main')!.getBoundingClientRect()
+          const email = support.querySelector('[name="email"]')!.getBoundingClientRect()
+          const role = support.querySelector('[name="role"]')?.getBoundingClientRect()
+          const links = support.querySelector('aside > section')!.getBoundingClientRect()
+          const safety = support.querySelector('.ed-page-guardrail')!.getBoundingClientRect()
+          const sidebar = support.querySelector('aside')!.getBoundingClientRect()
+          return {
+            leftBottom: left.bottom,
+            sidebarBottom: sidebar.bottom,
+            sidebarGap: safety.top - links.bottom,
+            roleBottom: role?.bottom,
+            roleTop: role?.top,
+            roleRight: role?.right,
+            emailTop: email.top,
+            emailLeft: email.left,
+            sidebarTop: sidebar.top,
+            overflow: document.documentElement.scrollWidth - innerWidth,
+          }
+        })
+        expect(layout.overflow).toBe(0)
+        expect(layout.sidebarGap).toBeCloseTo(24)
+        if (viewport.width <= 768) {
+          expect(layout.sidebarTop).toBeGreaterThan(layout.leftBottom)
+        }
+        if (layout.roleTop !== undefined) {
+          if (viewport.width > 768) {
+            expect(Math.abs(layout.leftBottom - layout.sidebarBottom)).toBeLessThanOrEqual(16)
+            expect(layout.emailTop).toBeCloseTo(layout.roleTop)
+            expect(layout.emailLeft).toBeGreaterThan(layout.roleRight!)
+          } else {
+            expect(layout.emailTop).toBeGreaterThan(layout.roleBottom!)
+          }
+        }
+      }
+    })
+
     test('support offers an email fallback', async ({ context, page }) => {
       await context.grantPermissions(['clipboard-read', 'clipboard-write'])
       await page.goto('/support')

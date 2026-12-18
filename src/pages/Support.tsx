@@ -100,7 +100,7 @@ export function Support() {
         <p>We review every request as soon as possible.</p>
       </header>
       <div className="ed-page-support">
-        <section aria-label="Send a support request">
+        <section className="ed-page-support-main" aria-label="Send a support request">
           {reference ? <div className="ed-page-support-confirmation">
             <div role="status">
               <h2><span aria-hidden="true">✓ </span>Reference {reference}</h2>
@@ -127,23 +127,25 @@ export function Support() {
                   Listing URL or locality
                   <input name="listing" ref={listingInput} maxLength={500} />
                 </label>}
-                {topic.id === 'removal' && <label>
-                  I am the...
-                  <select name="role" defaultValue="">
-                    <option value="">Select your role</option>
-                    <option value="owner">Property owner</option>
-                    <option value="portal">Source portal</option>
-                    <option value="renter">Current tenant</option>
-                    <option value="other">Other</option>
-                  </select>
-                </label>}
-                <label>
-                  Your email
-                  <input name="email" ref={emailInput} type="email" autoComplete="email" minLength={5} maxLength={254} required />
-                </label>
+                <div className="ed-page-support-contact">
+                  {topic.id === 'removal' && <label>
+                    I am the...
+                    <select name="role" defaultValue="">
+                      <option value="">Select your role</option>
+                      <option value="owner">Property owner</option>
+                      <option value="portal">Source portal</option>
+                      <option value="renter">Current tenant</option>
+                      <option value="other">Other</option>
+                    </select>
+                  </label>}
+                  <label>
+                    Your email
+                    <input name="email" ref={emailInput} type="email" autoComplete="email" minLength={5} maxLength={254} required />
+                  </label>
+                </div>
                 <label>
                   {topic.message}
-                  <textarea name="message" rows={4} minLength={5} maxLength={2000} required />
+                  <textarea name="message" rows={3} minLength={5} maxLength={2000} required />
                 </label>
                 <button className="ed-page-button ed-page-button-primary" type="submit">
                   {sending ? 'Sending…' : 'Send request →'}
