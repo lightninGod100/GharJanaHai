@@ -18,7 +18,7 @@ async function localSession(page: Page) {
     session: {access_token: 'eyJhbGciOiJIUzI1NiJ9.' + payload + '.bG9jYWw', refresh_token: 'local', expires_at: exp, expires_in: 3600, token_type: 'bearer', user},
   })
   const replies: Record<string,unknown> = {
-    '/rest/v1/rpc/list_hunt': [], '/rest/v1/rpc/list_imports': [], '/rest/v1/rpc/curation_role': true,
+    '/rest/v1/rpc/my_listings': [], '/rest/v1/rpc/list_hunt': [], '/rest/v1/rpc/list_imports': [], '/rest/v1/rpc/curation_role': true,
     '/auth/v1/user': user, '/rest/v1/rpc/tenant_localities': [],
     '/rest/v1/rpc/get_import': {id, input_kind:'paste', status:'reviewed', revision:1, text:'Saved text',
       review:{title:'Saved room'}, attachment_key:null, saved_lead_id:null},
@@ -51,11 +51,17 @@ for (const width of [1440,390]) {
       await localSession(page)
       const clean = monitor(page)
       await page.goto('/import')
-      const grid = page.locator('.import-page-root .grid')
+      const grid = page.locator('.import-desk .n2-desk')
       await expect(grid).toBeVisible()
       const columns = await grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').map(parseFloat))
       expect(columns).toHaveLength(width===390 ? 1 : 2)
-      if (width===1440) expect(columns[0]!/columns[1]!).toBeCloseTo(44/56,3)
+      if (width===1440) expect(columns[0]!).toBeGreaterThan(columns[1]!)
+      await expect(page.locator('.import-desk')).toHaveCSS('background-color','rgb(255, 252, 247)')
+      await expect(page.locator('.ghj-nav-root')).toHaveCount(1)
+      await page.getByRole('button',{name:'Collapse source'}).click()
+      await expect(page.getByLabel('Raw listing text')).toHaveCount(0)
+      await page.getByRole('button',{name:'Expand source'}).click()
+      await expect(page.getByLabel('Raw listing text')).toBeVisible()
       await expect(grid).toHaveCSS('font-family', /House/)
       expect(await page.evaluate(async () => (await document.fonts.load('15px House')).length)).toBeGreaterThan(0)
       await expect(page.getByRole('tab')).toHaveText(['Paste text','Screenshot','To-Let photo'])
@@ -70,17 +76,17 @@ for (const width of [1440,390]) {
       await page.getByRole('button',{name:'Crop image'}).click()
       await page.getByLabel('left',{exact:true}).fill('25')
       await page.getByRole('button',{name:'Apply crop'}).click()
-      await expect.poll(()=>page.locator('.preview-img-box img').evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBe(12)
+      await expect.poll(()=>page.locator('.n2-preview-strip img').evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBe(12)
       await expect(page.getByRole('button',{name:'Extract with AI'})).toBeEnabled()
       await page.getByRole('button',{name:'Mumbai',exact:true}).click()
       await expect(page.getByLabel('City',{exact:true})).toHaveValue('Mumbai')
-      const costs = page.locator('.cost-card')
-      await expect(costs).toHaveCSS('background-color','rgb(27, 24, 20)')
-      await expect(costs.locator('b')).toHaveText(['Not quoted yet','Not quoted yet'])
+      const costs = page.locator('.n2-totals-stack')
+      await expect(page.getByRole('complementary',{name:'Honest cost receipt and save actions'})).toBeVisible()
+      await expect(costs.locator('.n2-total-num')).toHaveText(['Not quoted yet','Not quoted yet'])
       await page.getByLabel('Monthly rent state').selectOption('amount')
       await page.getByLabel('Monthly rent',{exact:true}).fill('12000')
       await expect(costs.locator('.known')).toHaveCount(2)
-      for (const total of await costs.locator('b').all()) await expect(total).toContainText('₹12,000')
+      for (const total of await costs.locator('.n2-total-num').all()) await expect(total).toContainText('₹12,000')
       await page.getByRole('button',{name:'Drop pin on map'}).click()
       await expect(page.getByLabel('Pin latitude')).toBeVisible()
       await expect(page.getByRole('region',{name:'Pin placement map'})).toBeVisible()
@@ -98,7 +104,7 @@ for (const width of [1440,390]) {
       await clean()
       await page.goto('/hunt')
       await expect(page.getByRole('heading',{name:'My Hunt',exact:true})).toBeVisible()
-      await expect(page.locator('.import-page-root')).toHaveCount(0)
+      await expect(page.locator('.import-desk')).toHaveCount(0)
       await clean()
     })
     test('public pages including a live listing', async ({page,request}) => {
@@ -122,7 +128,7 @@ for (const width of [1440,390]) {
       for (const [path, selector] of [['/','h1'],['/explore','#list .go'],['/listing/'+listing.id,'.fp-grid .rail']] as const) {
         await page.goto(path)
         await expect(page.locator(selector).first()).toBeVisible()
-        await expect(page.locator('.import-page-root')).toHaveCount(0)
+        await expect(page.locator('.import-desk')).toHaveCount(0)
         await clean()
       }
     })

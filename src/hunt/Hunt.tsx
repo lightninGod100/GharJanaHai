@@ -41,8 +41,10 @@ export function HuntAccess({ children }: { children: (owner: string) => ReactNod
 
 function PrivateHunt({ children,owner,onSignIn }: { children: ReactNode;owner?:string;onSignIn:()=>void }) {
   const {pathname} = useLocation()
+  const isImport = owner && /^\/(?:import|curator\/intake)(?:\/|$)/.test(pathname)
+  const fullWidth = pathname === '/post-search' || pathname === '/post' || isImport
   return <div className="hunt-page-root"><Navbar surface="app" onSignIn={onSignIn} />
-    <main className={(pathname === '/post-search' || pathname === '/post') ? undefined : 'wrap' + (owner && /^\/(?:import|curator\/intake)(?:\/|$)/.test(pathname) ? ' import-page-root' : pathname.startsWith('/hunt') ? '' : ' shared-content')}>
+    <main className={fullWidth ? undefined : pathname.startsWith('/hunt') ? 'wrap' : 'wrap shared-content'}>
       {children}</main></div>
 }
 

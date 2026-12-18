@@ -115,7 +115,8 @@ test('S4-05 reorients EXIF pixels, removes metadata and falls back to JPEG',asyn
 
 test('canceling guest import sign-in returns to public discovery',async ({page})=>{
   await page.goto('/import')
-  await page.getByRole('button',{name:'Sign in',exact:true}).click()
+  await page.getByRole('main').getByRole('link',{name:'Sign in',exact:true}).click()
   await page.getByRole('button',{name:'Cancel',exact:true}).click()
-  await expect(page.getByRole('heading',{name:'GharJanaHai',exact:true})).toBeVisible()
+  await expect(page).toHaveURL('/')
+  await expect(page.getByRole('heading',{name:/Real homes.*Full cost upfront/})).toBeVisible()
 })
