@@ -4,7 +4,8 @@ import { calculateCosts } from '../domain/costs'
 import { SaveListing } from '../hunt/SaveListing'
 import { photoURL } from '../connect/data'
 import type { Commute } from '../commute/data'
-import { catalogPath, categories, formatMoney, formatCatalogDate, precisionLabel, type Card } from './catalog'
+import { DevUnpublish } from './DevUnpublish'
+import { catalogPath, categories, platforms, formatMoney, formatCatalogDate, precisionLabel, type Card } from './catalog'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { Icon } from './ExploreIcon'
 
@@ -38,10 +39,11 @@ export function MiniCard({card, close,onOpen}: {card:Card; onOpen:(card:Card)=>v
     <span>{cost.signingLabel}<b>{cost.signing !== null ? formatMoney(cost.signing) : 'Unquoted'}</b></span></div>
     <div className="mrow"><Link className="act go" to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}>Details →</Link><Heart card={card}/></div></div></div>
 }
-export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,onOpen,onPrefetch}: {
-  onOpen:(card:Card)=>void; onPrefetch:(card:Card)=>void; card:Card; selected:boolean; hovered:boolean; onHover:(id:string|null)=>void; onMap:()=>void; office:string; commute?:Commute
+export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,onOpen,onPrefetch,isDev}: {
+  onOpen:(card:Card)=>void; onPrefetch:(card:Card)=>void; card:Card; selected:boolean; hovered:boolean; onHover:(id:string|null)=>void; onMap:()=>void; office:string; commute?:Commute; isDev:boolean
 }) {
   const cost = ledger(card)
+  const sourceUrl = typeof card.source_url === 'string' && card.source_url.startsWith('https://') ? card.source_url : null
   const date = card.last_confirmed_at ?? card.bumped_at ?? card.posted_at
   const tags = [card.bhk !== null && (card.bhk ? card.bhk + ' BHK' : 'Studio'),card.pg_sharing && card.pg_sharing+' sharing',
     card.furnishing?.replace('_',' '),card.gender && ({male:'Men',female:'Women',any:'Everyone'}[card.gender]),
@@ -49,7 +51,7 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
     card.kind === 'place' && 'Unverified']
   return <article id={'card-'+card.id} className={['card',card.kind==='place'?'dir':'',selected?'sel':'',hovered?'hl':''].join(' ')}
     onMouseEnter={() => onHover(card.id)} onMouseLeave={() => onHover(null)} onClick={e => {
-      if (!(e.target as Element).closest('a,button,.save-control')) onOpen(card)
+      if (!(e.target as Element).closest('a,button,.save-control,.dev-unpublish')) onOpen(card)
     }}>
     <div className="ph"><Visual card={card}/><span className="cat-tag">{categories[card.category]}</span><Heart card={card}/>
       <span className={'prec '+(card.precision==='approx_area'?'approx':'')}><i/>{precisionLabel(card)}</span></div>
@@ -61,9 +63,14 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
       <div><small>{cost.signingLabel}</small><b>{cost.signing===null?'Unquoted':formatMoney(cost.signing)}</b><em>{cost.signing===null?'Confirm before signing':'Due at signing'}</em></div></div>
       {office && <div className="commute"><Icon name="clock"/>{commute?.baseline?.car_seconds != null ? Math.round(commute.baseline.car_seconds/60)+' min drive' :
         commute?.straight_line_m != null ? (commute.straight_line_m/1000).toFixed(1)+' km straight-line' : 'Estimate unavailable'} · {office}</div>}
-      <div className="foot"><div className="specs">{tags.filter(Boolean).map(t=><span className="spec" key={String(t)}>{t}</span>)}</div>
+      <div className="foot"><div className="specs">{tags.filter(Boolean).map(t=><span className="spec" key={String(t)}>{t}</span>)}
+        {isDev&&card.platform&&<span className="spec dev-platform">{platforms[card.platform]}</span>}</div>
         <div className="acts"><button className="act" onClick={onMap} aria-label={'Show '+card.title+' on map'}><Icon name="pin"/>Map</button>
+        {sourceUrl&&<a className="act original-post" href={sourceUrl} title="Open original post" aria-label="Open original post"
+          target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()}>&#8599;</a>}
         <Link className="act go" to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}
-          onMouseEnter={()=>onPrefetch(card)} onFocus={()=>onPrefetch(card)}>Details →</Link></div></div></div>
+          onMouseEnter={()=>onPrefetch(card)} onFocus={()=>onPrefetch(card)}>Details →</Link></div>
+        {isDev&&card.kind==='vacancy'&&<div className="card-dev-actions"><DevUnpublish key={card.id} id={card.id} compact/></div>}
+      </div></div>
   </article>
 }

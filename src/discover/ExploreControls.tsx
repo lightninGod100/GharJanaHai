@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from 'react'
 import { Navbar } from '../components/Navbar'
 import { useQuery } from '@tanstack/react-query'
@@ -51,9 +52,9 @@ export function readFilters(params:URLSearchParams): Filters {
   return f
 }
 type Change = (values:Record<string,string | null>)=>void
-type Props={category:Category|null;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
+type Props={children?:ReactNode;category:Category|null;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
   onHub:(hub:Hub)=>void;onLocation:(query:string|null)=>void;onPlace:()=>void;count:number;inert?:boolean}
-export function ExploreControls({category,filters,params,update,clear,hubs,office,onHub,onLocation,onPlace,count,inert}:Props) {
+export function ExploreControls({category,filters,params,update,clear,hubs,office,onHub,onLocation,onPlace,count,inert,children}:Props) {
   const cities=useQuery({queryKey:['city-summary'],queryFn:({signal})=>fetchCitySummary(signal)})
   const [locationInput,setLocationInput]=useState('')
   const [pop,setPop]=useState('')
@@ -111,7 +112,7 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
     close()
   }
   const chips = Array.from(params).flatMap(([key, value]) => {
-    if (['open', 'city', 'pin', 'hub', 'q'].includes(key)) return []
+    if (['open', 'city', 'pin', 'hub', 'q', 'platform', 'photo_mode'].includes(key)) return []
     const label = chipLabel(key, value)
     return label === undefined ? [] : [{ key, label }]
   })
@@ -124,7 +125,7 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
     <button className="ctl" id="allBtn" aria-expanded={pop==='filters'} onClick={e=>open(e,'filters')}><Icon name="filters"/>All filters<b id="allBadge" className="badge" hidden={!strict}>{strict}</b></button>
     <label className="switch push"><input type="checkbox" checked={!!filters.show_brokers} onChange={e=>update({show_brokers:e.target.checked?'true':null})}/><span className="track"/>Show brokers</label></div>
     <div className="chips" hidden={!chips.length&&!hasLocation}>{chips.map(({key,label})=><span className="chip" key={key}>{label}<button aria-label={'Remove '+(['source_type','has_contact','has_photos'].includes(key)?label:key)} onClick={()=>update({[key]:null})}>×</button></span>)}
-    {hasLocation&&<span className="chip"><span className="location-label">{locationLabel||'Map pin'}</span><button aria-label="Clear location" onClick={()=>onLocation(null)}>&#215;</button></span>}<button className="clear" onClick={clear}>Clear all</button></div></div></div>
+    {hasLocation&&<span className="chip"><span className="location-label">{locationLabel||'Map pin'}</span><button aria-label="Clear location" onClick={()=>onLocation(null)}>&#215;</button></span>}<button className="clear" onClick={clear}>Clear all</button></div>{children}</div></div>
     {pop==='filters'?<><div className="scrim open" onClick={close}/><div ref={panel} className="drawer open" inert={inert} role="dialog" aria-modal="true" aria-label="All filters">
       <div className="dr-head"><h2>All filters</h2><button className="xbtn" onClick={close} aria-label="Close filters">×</button></div><div className="dr-body">
       <section className="fgroup source-contact" aria-labelledby="listing-source-label">
@@ -142,7 +143,7 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
         <p id="has-contact-hint">Only show listings with a contact number or direct intro.</p>
         <label className="tgl">Has photos
           <input type="checkbox" checked={filters.has_photos===true} aria-describedby="has-photos-hint"
-            onChange={e=>update({has_photos:e.target.checked?'true':null})}/>
+            onChange={e=>update({has_photos:e.target.checked?'true':null,photo_mode:null})}/>
           <span className="track"/>
         </label>
         <p id="has-photos-hint">Only show listings with room or flat photos.</p>

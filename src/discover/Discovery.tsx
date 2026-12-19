@@ -3,9 +3,11 @@ import { lazyMap } from '../components/lazyMap'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
+import { useAuth } from '../auth/session'
+import { useIsDev } from '../auth/useIsDev'
 import { useOffice } from '../commute/Office'
 import { useHubs, useCommute, isPoint, type Hub, type Point } from '../commute/data'
-import { catalogKey, fetchCatalog, listingDetailOptions, type Card, type Category, type Extent, type Pin } from './catalog'
+import { catalogKey, fetchCatalog, listingDetailOptions, platforms, type Platform, type Card, type Category, type Extent, type Pin } from './catalog'
 import { ExploreControls, normalizeLocation as normalize, readFilters } from './ExploreControls'
 import { ExploreCard, MiniCard, ledger } from './ExploreCard'
 import { Icon } from './ExploreIcon'
@@ -26,6 +28,12 @@ function findHub(hubs:Hub[], value:string) {
 }
 export function Discovery() {
   const [params,setParams]=useSearchParams()
+  const { user, ready } = useAuth()
+  const isDev = useIsDev()
+  const rawPlatform = params.get('platform')
+  const platform = isDev && rawPlatform && Object.hasOwn(platforms, rawPlatform) ? rawPlatform as Platform : undefined
+  const rawPhotoMode = params.get('photo_mode')
+  const photoMode = isDev && (rawPhotoMode === 'with' || rawPhotoMode === 'without') ? rawPhotoMode : undefined
   const queryClient=useQueryClient()
   const prefetchDetail=useCallback((card:Pin)=>{
     void queryClient.prefetchQuery(listingDetailOptions(card.kind,card.id))
@@ -78,11 +86,19 @@ export function Discovery() {
   const activeSort=(sort==='near'&&!office?'':sort)||(office?'near':'recommended')
   // The discover RPC bounds base rent. Compare the known monthly ledger locally
   // so maintenance can qualify a home for the minimum or push it over the maximum.
-  const rpcFilters=useMemo(()=>{const next={...filters};delete next.min_rent;delete next.has_photos;return next},[filters])
+  const rpcFilters=useMemo(()=>{
+    const next={...filters}
+    delete next.min_rent
+    delete next.has_photos
+    if(platform)next.platform=platform
+    if(photoMode)next.photo_mode=photoMode
+    return next
+  },[filters,platform,photoMode])
   const hasBudget=filters.min_rent!==undefined||filters.max_rent!==undefined
-  const hasPhotos=filters.has_photos===true
+  const hasPhotos=!photoMode && filters.has_photos===true
   const result=useInfiniteQuery({
-    queryKey:['explore',category,rpcFilters], queryFn:({pageParam,signal})=>fetchCatalog(pune,category,rpcFilters,pageParam,signal),
+    enabled:ready,
+    queryKey:['explore',user?.id ?? null,isDev,category,rpcFilters], queryFn:({pageParam,signal})=>fetchCatalog(pune,category,rpcFilters,pageParam,signal),
     initialPageParam:null as Parameters<typeof fetchCatalog>[3],getNextPageParam:page=>page.next_cursor??undefined,staleTime:30000,retry:false,
   })
   const loaded=useMemo(()=>result.data?.pages.flatMap(p=>p.cards)??[],[result.data])
@@ -195,7 +211,20 @@ export function Discovery() {
   const places=pins.filter(p=>p.kind==='place').length
   return <><div inert={!!open} className={'explore-page'+(mobile&&mobileMap?' mmap':'')+(hidden?' nomap':'')}>
     {mapExpanded&&<div className="map-pop-scrim" aria-hidden="true" onClick={()=>setMapExpanded(false)}/>}
-    <ExploreControls inert={mapExpanded} {...{category,filters,params,update,clear,hubs,office}} count={pins.length} onHub={setHub} onLocation={setLocation} onPlace={()=>{showMap();setPlacing(true)}}/>
+    <ExploreControls inert={mapExpanded} {...{category,filters,params,update,clear,hubs,office}} count={pins.length} onHub={setHub} onLocation={setLocation} onPlace={()=>{showMap();setPlacing(true)}}>
+      {isDev&&<div className="dev-rail"><div className="dev-toolbar" role="group" aria-label="Dev filters">
+        <span className="dev-badge">DEV</span>
+        <label>Platform <select value={platform??''} onChange={e=>update({platform:e.target.value||null})}>
+          <option value="">All platforms</option>
+          {Object.entries(platforms).map(([value,label])=><option key={value} value={value}>{label}</option>)}
+        </select></label>
+        <div className="dev-photo-options" role="group" aria-label="Photos">
+          {([['','All'],['with','Has photos'],['without','No photos']] as const).map(([value,label])=>
+            <button key={value} type="button" aria-pressed={(photoMode??(hasPhotos?'with':''))===value}
+              onClick={()=>update({photo_mode:value||null,has_photos:null})}>{label}</button>)}
+        </div>
+      </div></div>}
+    </ExploreControls>
     <main className={'ws'+(hidden&&!mobile?' nomap':'')}>
     <aside id="mapcol" className={'mapcol'+(placing?' dropping':'')+(mapExpanded?' expanded':'')}
       role={mapExpanded?'dialog':undefined} aria-modal={mapExpanded||undefined} aria-label="Pune map">
@@ -245,7 +274,7 @@ export function Discovery() {
       <p className="lede"><b>Compare monthly and move-in costs.</b> Each home shows the charges quoted so far and whether its pin marks the exact society or just the area.</p>
       {office&&<p className="note">Commute to {office} · Locality drive estimates where available, otherwise straight-line distance.</p>}
       {area&&<button className="btn text" onClick={()=>setArea(null)}>Show all of Pune</button>}
-      <div className="list" id="list">{shown.map(c=><ExploreCard onOpen={openDetail} key={c.id} card={c} selected={false} hovered={cardHover===c.id} onPrefetch={prefetchDetail}
+      <div className="list" id="list">{shown.map(c=><ExploreCard onOpen={openDetail} key={catalogKey(c)} card={c} isDev={isDev} selected={false} hovered={cardHover===c.id} onPrefetch={prefetchDetail}
         onHover={setCardHover} onMap={()=>{showMap();setSelected(c);setFocusKey(n=>n+1)}} office={office} commute={commute.data?.[catalogKey(c)]}/>)}</div>
       {result.isPending?<p role="status">Loading Pune listings…</p>:result.isError?<div role="alert">Listings could not load. <button className="btn line" onClick={()=>void(result.isFetchNextPageError?next():result.refetch())}>Try again</button></div>:
         !matching.length&&!result.isFetching&&<div className="empty"><h3>No matching homes</h3><button className="btn line" onClick={clear}>Clear filters</button></div>}

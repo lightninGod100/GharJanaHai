@@ -5,7 +5,9 @@ import { Navbar } from '../components/Navbar'
 import { SiteFooter } from '../components/SiteFooter'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { useQuery } from '@tanstack/react-query'
-import { Link, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+import { useIsDev } from '../auth/useIsDev'
+import { DevUnpublish } from './DevUnpublish'
 import { SaveListing } from '../hunt/SaveListing'
 import { Contact } from '../connect/Contact'
 import { PublicActions } from '../curation/PublicActions'
@@ -104,6 +106,11 @@ function Gallery({l,modal}:{l:Detail;modal:boolean}){
 }
 function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:boolean}){
   const modal=!!close
+  const isDev=useIsDev()
+  const navigate=useNavigate()
+  const devActions=isDev&&confirmed&&l.kind==='vacancy'&&<div className="detail-dev-actions">
+    <DevUnpublish id={l.id} onSuccess={close??(()=>navigate('/explore',{replace:true}))}/>
+  </div>
   const place=l.kind==='place'
   const href=place?'https://www.openstreetmap.org/?mlat='+l.point[1]+'&mlon='+l.point[0]+'#map=18/'+l.point[1]+'/'+l.point[0]:l.source_url
   const path=catalogPath(l)
@@ -126,12 +133,12 @@ function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:bool
     <p className="guard"><I name="lock"/><span>GharJanaHai never collects tokens or deposits. Pay only after you've seen the home.</span></p></div>
   const sections=<><EngagementStrip l={l} confirmed={confirmed}/><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><ErrorBoundary variant="inline" message="Map couldn't load right now."><DetailLocation listing={l}/></ErrorBoundary></>
   return <>{modal&&<header className="bar"><Brand/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
-    <div id="scroller">{modal?<div className="wrap"><Head l={l}/><div className="hero"><Gallery key={l.id} l={l} modal/>{totals}</div>{sections}
+    <div id="scroller">{modal?<div className="wrap"><Head l={l}/>{devActions}<div className="hero"><Gallery key={l.id} l={l} modal/>{totals}</div>{sections}
     {report&&<div style={{marginTop:24}}>{report}</div>}
     <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for Pune</p></div>:
     <><Navbar surface="app" /><div className="crumbbar"><Link className="backbtn" to="/explore"><I name="back"/>Back to Explore</Link>
     <span className="crumbs">Explore Pune / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':l.title}</b></span><span className="sp"/>{source}{share}{save}</div>
-    <main className="fp"><Head l={l}/><div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
+    <main className="fp"><Head l={l}/>{devActions}<div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
     <aside className="rail" aria-label="Receipt and contact">{totals}{contact}</aside></div>
     <SimilarListings listing={l}/></main>
     <SiteFooter mode="full" onBackToTop={() => document.getElementById('scroller')?.scrollTo({ top: 0, behavior: 'smooth' })} /></>}</div>

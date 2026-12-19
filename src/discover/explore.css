@@ -480,3 +480,17 @@ svg{flex:none}
   .office{z-index:12}
   .pop{max-height:80dvh;overflow:auto}
 }
+
+.dev-rail{max-width:1600px;margin:0 auto;padding:0 28px 8px}
+.dev-toolbar{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap;padding:6px 9px;background:#fff8ef;border:1px solid var(--seam);border-radius:8px;font-size:12px}
+.dev-toolbar label{display:flex;align-items:center;gap:6px;margin:0}
+.dev-toolbar select{min-height:28px;max-width:100%;background:var(--paper);color:inherit;border:1px solid var(--seam);border-radius:5px;padding:2px 5px}
+.dev-photo-options{display:flex;flex-wrap:wrap;gap:4px}
+.dev-photo-options button{min-height:28px;padding:2px 7px;background:var(--paper);border:1px solid var(--seam);border-radius:5px;font-size:inherit}
+.dev-photo-options button[aria-pressed="true"]{background:#f7ead9;border-color:#b99170;color:#68472a;font-weight:700}
+.dev-badge,.spec.dev-platform{background:#f7ead9;color:#68472a;border:1px solid #e4d1ba;border-radius:5px;padding:2px 5px;font-weight:700}
+.card .foot{flex-wrap:wrap}
+.card .acts{max-width:100%;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
+.card .original-post{justify-content:center;width:32px;padding:0;font-size:16px}
+.card-dev-actions{flex-basis:100%;display:flex;justify-content:flex-end}
+@media(max-width:760px){.dev-rail{padding:0 16px 8px}}

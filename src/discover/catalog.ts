@@ -18,6 +18,17 @@ export type Pin = CatalogRef & {
   rent_basis: RentBasis | null
 }
 
+export const platforms = {
+  nobroker: 'NoBroker',
+  magicbricks: 'MagicBricks',
+  nextflat: 'NextFlat',
+  telegram: 'Telegram',
+  reddit: 'Reddit',
+  flatmate: 'FlatMate.in',
+  direct: 'Direct',
+} as const
+export type Platform = keyof typeof platforms
+
 export type Card = Pin & {
   charges: Charge[]
   thumbnail_key: string | null
@@ -36,6 +47,7 @@ export type Card = Pin & {
   no_alcohol: boolean | null
   attached_washroom: boolean | null
   vibe: 'peaceful' | 'balanced' | 'social' | null
+  platform?: Platform
   source_url?: string | null
   sort_at?: string | null
   posted_at: string | null
@@ -46,12 +58,14 @@ export type Card = Pin & {
 export type Detail = Card & { source_url: string | null; source_access: string | null; poster_note?: string; poster_name?: string }
 export type CitySummary = { slug: string; name: string; public_enabled: boolean; live_count: number }
 type Cursor = { sort_at: string; key: string; scope: object }
-type CatalogPage = { cards: Card[]; pins: Pin[]; pins_truncated: boolean; next_cursor: Cursor | null }
+export type CatalogPage = { cards: Card[]; pins: Pin[]; pins_truncated: boolean; next_cursor: Cursor | null }
 
 export type Filters = Partial<{
   source_type: 'social' | 'portal'
   has_contact: boolean
   has_photos: boolean
+  photo_mode: 'with' | 'without'
+  platform: Platform
   min_rent: number
   max_rent: number
   bhk: number

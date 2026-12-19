@@ -1,0 +1,6 @@
+﻿.dev-unpublish{display:inline-flex;align-items:center;justify-content:flex-end;gap:5px;flex-wrap:wrap;max-width:100%}
+.dev-button{min-height:32px;padding:0 8px;border:1px solid #dac7be;border-radius:8px;background:#fffaf6;color:#863c2f;font-size:12px;font-weight:700;cursor:pointer}
+.dev-button:disabled{cursor:wait;opacity:.65}
+.dev-button svg{display:block;width:15px;height:15px}
+.dev-unpublish [role="alert"]{flex-basis:100%;color:#863c2f;font-size:12px}
+.detail-dev-actions{margin-top:12px}
