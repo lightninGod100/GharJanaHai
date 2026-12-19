@@ -1,0 +1,40 @@
+/* GharJanaHai capture pill — warm ivory / espresso / sienna, no gradients. */
+#gjh-capture {
+  all: initial;
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 2147483647;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 6px 6px 14px;
+  background: #fffcf7;
+  border: 1px solid #d9d0c1;
+  border-radius: 999px;
+  box-shadow: 0 6px 20px rgba(27, 24, 20, 0.18);
+  font: 500 13px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: #3d372e;
+}
+#gjh-capture * { box-sizing: border-box; font: inherit; }
+#gjh-capture .gjh-status { margin-right: 6px; white-space: nowrap; min-width: 128px; color: #3d372e; }
+#gjh-capture.gjh-live .gjh-status { color: #995116; font-weight: 600; }
+#gjh-capture .gjh-status.gjh-err { color: #a4281b; }
+#gjh-capture button {
+  all: unset;
+  cursor: pointer;
+  font: 600 13px/1 system-ui, -apple-system, "Segoe UI", sans-serif;
+  border-radius: 999px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+#gjh-capture button:focus-visible { outline: 2px solid #995116; outline-offset: 2px; }
+#gjh-capture button:disabled { opacity: 0.6; cursor: default; }
+#gjh-capture .gjh-btn { padding: 8px 12px; color: #2a2119; background: #f4ede0; }
+#gjh-capture .gjh-btn:hover { background: #e5dcc9; }
+#gjh-capture .gjh-primary { background: #2a2119; color: #fffcf7; }
+#gjh-capture .gjh-primary:hover { background: #1b1814; }
+#gjh-capture .gjh-accent { background: #995116; color: #fff; }
+#gjh-capture .gjh-accent:hover { background: #7e4210; }
+#gjh-capture .gjh-icon { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; color: #655e52; font-size: 16px; }
+#gjh-capture .gjh-icon:hover { background: #f4ede0; color: #1b1814; }
+@media (prefers-reduced-motion: reduce) { #gjh-capture button { transition: none; } }

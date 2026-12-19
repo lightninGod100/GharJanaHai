@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>GharJanaHai FB Capture — Settings</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; background: #fffcf7; color: #3d372e; max-width: 480px; margin: 40px auto; padding: 0 16px; }
+  h1 { font-size: 18px; color: #1b1814; }
+  label { display: block; margin: 14px 0 4px; font-weight: 600; }
+  input { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid #d9d0c1; border-radius: 8px; background: #fff; font: inherit; }
+  button { margin-top: 16px; padding: 8px 16px; border: 0; border-radius: 999px; background: #995116; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  p.note { color: #655e52; font-size: 12px; }
+  #status { margin-left: 10px; color: #1b6b4a; }
+</style>
+</head>
+<body>
+  <h1>GharJanaHai FB Capture</h1>
+  <p class="note">Saved only in this browser (chrome.storage.local). Leave the endpoint empty to use Download JSON.</p>
+  <label for="endpoint">Ingest endpoint URL (https)</label>
+  <input id="endpoint" type="url" placeholder="https://&lt;project&gt;.supabase.co/functions/v1/…">
+  <label for="secret">Ingest secret</label>
+  <input id="secret" type="password" autocomplete="off">
+  <button id="save" type="button">Save</button><span id="status" role="status"></span>
+  <script src="options.js"></script>
+</body>
+</html>
