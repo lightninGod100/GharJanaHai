@@ -67,6 +67,7 @@ for (const width of [1440, 390]) {
 }
 
 test('Pune pagination, filter drawer, pin preview and custom office', async ({page, request}) => {
+  test.setTimeout(90_000) // infinite scroll walks the whole live Pune catalog (~300 cards, 24 per page)
   const {url,anonKey}=devEnv()
   const summary=await request.post(url+'/rest/v1/rpc/city_summary',{headers:{apikey:anonKey},data:{}})
   const count=(await summary.json() as {slug:string;live_count:number}[]).find(c=>c.slug==='pune')!.live_count
@@ -81,10 +82,12 @@ test('Pune pagination, filter drawer, pin preview and custom office', async ({pa
   await expect(cards.first()).toBeVisible()
   while(await cards.count()<count){
     const before=await cards.count()
-    await page.getByRole('button',{name:'Load more',exact:true}).click()
-    await expect(cards).toHaveCount(Math.min(before+24,count))
+    // Infinite scroll: bring the IntersectionObserver sentinel into view (no-op once it unmounts at the end).
+    await page.evaluate(()=>document.querySelector('.load-more')?.scrollIntoView({block:'end'}))
+    await expect.poll(()=>cards.count()).toBeGreaterThan(before)
   }
   await expect(cards).toHaveCount(count)
+  await expect(page.locator('.load-more')).toHaveCount(0)
   await expect(page.getByRole('button',{name:'Load more'})).toHaveCount(0)
   await expect(page.locator('body')).not.toContainText(/whatsapp/i)
   await cards.first().getByRole('button',{name:/Show .* on map/}).click()

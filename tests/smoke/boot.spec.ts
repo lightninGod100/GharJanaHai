@@ -17,12 +17,12 @@ test('boots the shell without browser runtime errors', async ({ page }) => {
 test('serves a direct browser route after reload', async ({ page }) => {
   const response = await page.goto('/missing-page')
   expect(response?.status()).toBe(200)
-  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'This door leads nowhere.' })).toBeVisible()
 
   const reload = await page.reload()
   expect(reload?.status()).toBe(200)
-  await expect(page.getByRole('heading', { name: 'Page not found' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'This door leads nowhere.' })).toBeVisible()
 
-  await page.getByRole('link', { name: 'Back to GharJanaHai' }).click()
+  await page.getByRole('link', { name: 'Back to homepage' }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Real homes. Full cost upfront.' })).toBeVisible()
 })

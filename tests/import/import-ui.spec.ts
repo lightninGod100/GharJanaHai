@@ -19,7 +19,7 @@ async function localSession(page: Page) {
   })
   const replies: Record<string,unknown> = {
     '/rest/v1/rpc/my_listings': [], '/rest/v1/rpc/list_hunt': [], '/rest/v1/rpc/list_imports': [], '/rest/v1/rpc/curation_role': true,
-    '/auth/v1/user': user, '/rest/v1/rpc/tenant_localities': [],
+    '/auth/v1/user': user, '/rest/v1/rpc/tenant_localities': [], '/rest/v1/rpc/track_event': null,
     '/rest/v1/rpc/get_import': {id, input_kind:'paste', status:'reviewed', revision:1, text:'Saved text',
       review:{title:'Saved room'}, attachment_key:null, saved_lead_id:null},
   }
@@ -111,7 +111,7 @@ for (const width of [1440,390]) {
       const clean = monitor(page)
       await page.route('**/*.supabase.co/**', async route => {
         const path = new URL(route.request().url()).pathname
-        const reads = ['discover','city_summary','listing_detail','listing_photos','commute_context','tenant_localities','list_search_buddies']
+        const reads = ['discover','city_summary','listing_detail','listing_photos','commute_context','tenant_localities','list_search_buddies','track_event']
         if (path.startsWith('/rest/v1/rpc/') && reads.includes(path.slice('/rest/v1/rpc/'.length)) ||
           route.request().method()==='GET' && path.startsWith('/storage/v1/object/public/')) {
           await route.continue()

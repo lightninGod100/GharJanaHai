@@ -95,7 +95,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     expect(await size()).toEqual(before)
     await page.getByRole('tab', { name: 'Pasted post' }).click()
     expect(await size()).toEqual(before)
-    await expect(page.locator('.ed-foot')).toContainText('owners or portals can request instant removal.')
+    await expect(page.locator('.ed-foot')).toContainText('owners or portals can request listing removal.')
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
     await expect(page.locator('body')).not.toContainText(/whatsapp/i)
     await page.locator('[data-popcity="Mumbai"]').click()
