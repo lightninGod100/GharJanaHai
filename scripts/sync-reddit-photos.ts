@@ -1,11 +1,15 @@
-// Backfill real Reddit room photos for live Pune Reddit listings that have no attached photo.
+// Backfill real room photos for live Pune Reddit and MagicBricks listings that have no attached photo.
 //
 //   node --experimental-strip-types scripts/sync-reddit-photos.ts --dry-run --limit=3
+//   node --experimental-strip-types scripts/sync-reddit-photos.ts --dry-run --source=magicbricks --limit=3
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... node --experimental-strip-types scripts/sync-reddit-photos.ts --limit=20
 //
 // Candidates are read through the linked Supabase CLI (read-only). Writes reuse the enrich-photos
 // pipeline exactly: bucket `tenant-listing-photos`, keys `<listing>/<uuid>/{thumb,detail}-<sha256>.<ext>`,
-// then `public.attach_ingested_photo` (source_origin 'reddit', state 'attached', moderation 'approved').
+// then `public.attach_ingested_photo` (source_origin 'reddit' | 'magicbricks', state 'attached', moderation 'approved').
+// --source=all|reddit|magicbricks (default all); with `all`, --limit is shared (each source gets at least half).
+// MagicBricks: only photos of the listed property itself are used (its `.mb-ldp__dtls__photo` gallery, or failing
+// that, files prefixed by the decoded property id), never the "similar properties" photos on the same page.
 //
 // Safety: on any CAPTCHA, human-verification, login wall or block page the run stops immediately.
 // It never tries to solve or bypass an anti-bot challenge.
@@ -14,7 +18,8 @@ import { createHash, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { chromium, type Browser, type Page } from '@playwright/test'
 
-type Candidate = { id: string; source_url: string }
+type Source = 'reddit' | 'magicbricks'
+type Candidate = { id: string; source_url: string; source: Source }
 type Photo = { bytes: Uint8Array<ArrayBuffer>; mime: 'image/jpeg' | 'image/webp'; url: string }
 
 const args = process.argv.slice(2)
@@ -22,6 +27,9 @@ const dryRun = args.includes('--dry-run')
 const headed = args.includes('--headed')
 const limitArg = args.find(arg => arg.startsWith('--limit='))?.split('=')[1]
 const limit = Math.min(100, Math.max(1, Number.parseInt(limitArg ?? '20', 10) || 20))
+const sourceArg = args.find(arg => arg.startsWith('--source='))?.split('=')[1] ?? 'all'
+if (!['all', 'reddit', 'magicbricks'].includes(sourceArg)) throw new Error('--source must be all, reddit or magicbricks')
+const sources = (sourceArg === 'all' ? ['reddit', 'magicbricks'] : [sourceArg]) as Source[]
 
 const bucket = 'tenant-listing-photos'
 const maxBytes = 380_000 // bucket file_size_limit is 400 kB; same cap as enrich-photos
@@ -33,8 +41,14 @@ const blockPatterns = [
   /verify (?:that )?you(?:'|’)?re? (?:a )?human/i, /are you a robot/i, /captcha/i,
   /whoa there,? pardner/i, /you(?:'|’)ve been blocked/i, /blocked by network security/i,
   /prove your humanity/i, /unusual (?:traffic|activity)/i, /log in to (?:continue|view)/i,
-  /sign in to (?:continue|view)/i, /too many requests/i,
+  /sign in to (?:continue|view)/i, /too many requests/i, /access denied/i, /request (?:was )?blocked/i,
 ]
+const sourceUrlPatterns: Record<Source, string> = {
+  reddit: '^https://(www\\.|old\\.|new\\.)?reddit\\.com/r/[a-z0-9_]+/comments/[a-z0-9]+',
+  magicbricks: '^https://([a-z0-9-]+\\.)*magicbricks\\.com/propertyDetails/',
+}
+const hostPatterns: Record<Source, RegExp> = { reddit: /(^|\.)reddit\.com$/, magicbricks: /(^|\.)magicbricks\.com$/ }
+const sourceNames: Record<Source, string> = { reddit: 'Reddit', magicbricks: 'MagicBricks' }
 const junkPattern = /avatar|award|snoo|icon|emoji|communityIcon|styles\.redditmedia|\/static\/|banner|flair/i
 
 const sleep = (ms: number) => new Promise(done => setTimeout(done, ms))
@@ -51,29 +65,39 @@ function query<T>(sql: string): T[] {
   return (JSON.parse(json) as { rows: T[] }).rows
 }
 
-const liveRedditPune = (extra = '') => `
+const livePune = (source: Source, extra = '') => `
   select distinct on (l.id) l.id, cp.source_url, l.posted_at
   from private.listings l
   join private.contact_paths cp on cp.listing_id = l.id
   join private.localities loc on loc.id = l.locality_id
   join private.cities c on c.id = loc.city_id and c.slug = 'pune'
-  where cp.source_url ~* '^https://(www\\.|old\\.|new\\.)?reddit\\.com/r/[a-z0-9_]+/comments/[a-z0-9]+'
+  where cp.source_url ~* '${sourceUrlPatterns[source]}'
     and l.state = 'published' and not l.is_demo
     and (l.expires_at is null or l.expires_at > now())
     and not exists (select 1 from private.room_photos p where p.listing_id = l.id and p.state = 'attached')
     ${extra}
   order by l.id, cp.source_url`
 
+function candidatesFor(source: Source): Candidate[] {
+  return query<Omit<Candidate, 'source'>>(`select id, source_url from (${livePune(source)}) s order by posted_at desc, id limit ${limit}`)
+    .map(row => ({ ...row, source }))
+}
+
+// One source gets the whole limit; with both, each gets at least half and unused slots flow to the other.
 function candidates(): Candidate[] {
-  return query<Candidate>(`select id, source_url from (${liveRedditPune()}) s order by posted_at desc, id limit ${limit}`)
+  if (sources.length === 1) return candidatesFor(sources[0]!)
+  const reddit = candidatesFor('reddit')
+  const magicbricks = candidatesFor('magicbricks')
+  const redditTake = Math.min(reddit.length, Math.max(Math.ceil(limit / 2), limit - magicbricks.length))
+  return [...reddit.slice(0, redditTake), ...magicbricks.slice(0, limit - redditTake)]
 }
 
-function stillNeedsPhoto(id: string) {
-  if (!uuidPattern.test(id)) return false
-  return query<{ id: string }>(liveRedditPune(`and l.id = '${id}'`)).length > 0
+function stillNeedsPhoto(item: Candidate) {
+  if (!uuidPattern.test(item.id)) return false
+  return query<{ id: string }>(livePune(item.source, `and l.id = '${item.id}'`)).length > 0
 }
 
-async function assertNotBlocked(page: Page, status: number | undefined) {
+async function assertNotBlocked(page: Page, status: number | undefined, source: Source) {
   const host = new URL(page.url()).hostname
   const title = await page.title().catch(() => '')
   const text = await page.locator('body').innerText({ timeout: 5_000 }).catch(() => '')
@@ -82,7 +106,7 @@ async function assertNotBlocked(page: Page, status: number | undefined) {
     .filter({ visible: true }).count()
   const loginRedirect = /\/login|\/account\/login/.test(new URL(page.url()).pathname)
   const reason = status === 403 || status === 429 ? 'HTTP ' + status
-    : !/(^|\.)reddit\.com$/.test(host) ? 'redirected to ' + host
+    : !hostPatterns[source].test(host) ? 'redirected to ' + host
     : loginRedirect ? 'login wall'
     : captchaFrame ? 'captcha frame'
     : blockPatterns.find(pattern => pattern.test(title) || pattern.test(text.slice(0, 4000)))?.source
@@ -127,6 +151,68 @@ async function extractPhotoUrls(page: Page) {
     return found
   })
   return groupPhotos(urls)
+}
+
+// MagicBricks detail URLs end in `&id=<hex>`, the hex of e.g. `MB73954535`; photo files start with `73954535_`.
+function magicbricksPropertyId(sourceUrl: string) {
+  const hex = /[?&]id=([0-9a-f]{6,40})(?:$|[&#])/i.exec(sourceUrl)?.[1]
+  if (!hex || hex.length % 2) return null
+  const decoded = Buffer.from(hex, 'hex').toString('latin1')
+  return /^[A-Z]{0,4}(\d{5,})$/.exec(decoded)?.[1] ?? null
+}
+
+const magicbricksSizeRank = ['Photo_h470_w1080', 'Photo_h600_w900', 'Photo_h300_w450', 'Photo_h310_w462']
+
+// Groups img.staticmb.com property photo variants by image file id; returns per image the variant URLs, preferred first.
+function groupMagicbricksPhotos(urls: string[], propertyId: string | null) {
+  const groups = new Map<string, Set<string>>()
+  for (const raw of urls) {
+    const url = URL.canParse(raw.replaceAll('&amp;', '&')) ? new URL(raw.replaceAll('&amp;', '&')) : null
+    if (!url || url.protocol !== 'https:' || url.hostname !== 'img.staticmb.com') continue
+    if (!url.pathname.startsWith('/mbphoto/property/')) continue
+    const file = url.pathname.split('/').pop() ?? ''
+    // Only the file name is tested: the path's random hash segment can contain words like "map" or "icon".
+    if (/logo|icon|avatar|profile|floor.?plan|layout|sprite|watermark|map/i.test(file)) continue
+    if ((propertyId && !file.startsWith(propertyId + '_')) || !/\.(jpe?g|webp)$/i.test(file)) continue
+    const id = file.replace(/_\d+_\d+\.\w+$/, '')
+    const variants = groups.get(id) ?? new Set<string>()
+    variants.add(url.href)
+    // Galleries often render 180x240 / 300x450 crops, some under 6 kB; the same file is served at every size, so try
+    // the larger renditions too (largest first, falling back to smaller ones if over the byte cap).
+    const size = /\/Photo_h(\d+)_w(\d+)\/(.+)_\1_\2(\.\w+)$/.exec(url.pathname)
+    if (size) {
+      for (const [h, w] of [[470, 1080], [600, 900], [300, 450]]) {
+        variants.add(url.origin + url.pathname.replace(/\/Photo_h\d+_w\d+\/.+$/, `/Photo_h${h}_w${w}/${size[3]}_${h}_${w}${size[4]}`))
+      }
+    }
+    groups.set(id, variants)
+  }
+  const rank = (url: string) => {
+    const index = magicbricksSizeRank.findIndex(size => url.includes('/' + size + '/'))
+    return index < 0 ? magicbricksSizeRank.length : index
+  }
+  return [...groups.values()].slice(0, maxPhotos).map(set => [...set].sort((a, b) => rank(a) - rank(b)))
+}
+
+async function extractMagicbricksPhotoUrls(page: Page, propertyId: string) {
+  const { gallery, page: all } = await page.evaluate(() => {
+    const collect = (root: Element) => {
+      const found: string[] = []
+      for (const img of Array.from(root.querySelectorAll('img'))) {
+        for (const value of [img.src, img.getAttribute('data-src'), img.getAttribute('data-original')]) if (value) found.push(value)
+        for (const part of (img.getAttribute('srcset') ?? '').split(',')) found.push(part.trim().split(/\s+/)[0] ?? '')
+      }
+      // Lazy-loaded slides keep their URLs in markup (data attributes, inline styles) before they render.
+      found.push(...(root.outerHTML.match(/https:\/\/img\.staticmb\.com\/mbphoto\/property\/[^"'\s)\\,]+/g) ?? []))
+      return found
+    }
+    const galleryRoot = document.querySelector('.mb-ldp__dtls__photo')
+    return { gallery: galleryRoot ? collect(galleryRoot) : [], page: collect(document.documentElement) }
+  })
+  // The detail gallery belongs to this listing (its file names are not always prefixed by the id); the rest of the
+  // page also shows other properties, so outside the gallery only files prefixed by this property's id count.
+  const fromGallery = groupMagicbricksPhotos(gallery, null)
+  return fromGallery.length ? fromGallery : groupMagicbricksPhotos(all, propertyId)
 }
 
 function jpegSize(bytes: Uint8Array, view: DataView) {
@@ -221,7 +307,7 @@ function supabaseClient() {
   }
   const storageUrl = url + '/storage/v1/object/' + bucket
 
-  async function attach(listing: string, photo: Photo) {
+  async function attach(listing: string, photo: Photo, source: Source) {
     const hash = createHash('sha256').update(photo.bytes).digest('hex')
     const path = listing + '/' + randomUUID()
     const ext = photo.mime === 'image/webp' ? '.webp' : '.jpg'
@@ -238,7 +324,7 @@ function supabaseClient() {
       const response = await fetch(url + '/rest/v1/rpc/attach_ingested_photo', {
         method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          p_listing: listing, p_source_origin: 'reddit', p_source_image_url: photo.url,
+          p_listing: listing, p_source_origin: source, p_source_image_url: photo.url,
           p_thumbnail_key: keys[0], p_detail_key: keys[1], p_thumbnail_hash: hash, p_detail_hash: hash,
           p_quality_score: qualityScore,
         }),
@@ -261,7 +347,8 @@ async function main() {
   const client = dryRun ? null : supabaseClient()
   const summary = { checked: 0, found_photos: 0, attached: 0, text_only: 0, blocked: 0, errors: 0 }
   const items = candidates()
-  console.log(`${dryRun ? '[dry-run] ' : ''}${items.length} live Pune Reddit listing(s) without an attached photo (limit ${limit}).`)
+  const counts = sources.map(source => `${items.filter(item => item.source === source).length} ${sourceNames[source]}`).join(' + ')
+  console.log(`${dryRun ? '[dry-run] ' : ''}${counts} live Pune listing(s) without an attached photo (limit ${limit}).`)
   if (!items.length) return console.log(JSON.stringify(summary))
 
   let browser: Browser | null = null
@@ -273,23 +360,25 @@ async function main() {
     for (const [index, item] of items.entries()) {
       if (index) await politeDelay()
       summary.checked++
-      const label = `[${index + 1}/${items.length}] ${item.id}`
+      const label = `[${index + 1}/${items.length}] ${item.source} ${item.id}`
       try {
         const target = new URL(item.source_url)
-        if (target.protocol !== 'https:' || !/^(www\.|old\.|new\.)?reddit\.com$/.test(target.hostname)) throw new Error('Unexpected source URL')
-        target.hostname = 'www.reddit.com'
+        if (target.protocol !== 'https:' || !hostPatterns[item.source].test(target.hostname)) throw new Error('Unexpected source URL')
+        if (item.source === 'reddit') target.hostname = 'www.reddit.com'
+        const propertyId = item.source === 'magicbricks' ? magicbricksPropertyId(item.source_url) : null
+        if (item.source === 'magicbricks' && !propertyId) throw new Error('Cannot read MagicBricks property id from source URL')
         const response = await page.goto(target.href, { waitUntil: 'domcontentloaded', timeout: 30_000 })
         await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => {})
-        await assertNotBlocked(page, response?.status())
+        await assertNotBlocked(page, response?.status(), item.source)
         if (response && response.status() >= 400) {
           console.log(`${label} HTTP ${response.status()} → text_only  ${target.href}`)
           summary.text_only++
           continue
         }
 
-        const images = await extractPhotoUrls(page)
+        const images = propertyId ? await extractMagicbricksPhotoUrls(page, propertyId) : await extractPhotoUrls(page)
         if (!images.length) {
-          console.log(`${label} no post photos → text_only  ${target.href}`)
+          console.log(`${label} no listing photos → text_only  ${target.href}`)
           summary.text_only++
           continue
         }
@@ -311,17 +400,17 @@ async function main() {
           console.log(`    [dry-run] would attach ${photo.mime} ${photo.bytes.length} B from ${photo.url}`)
           continue
         }
-        if (!stillNeedsPhoto(item.id)) {
+        if (!stillNeedsPhoto(item)) {
           console.log('    already has an attached photo; skipped')
           continue
         }
-        await client.attach(item.id, photo)
+        await client.attach(item.id, photo, item.source)
         summary.attached++
         console.log(`    attached ${photo.mime} ${photo.bytes.length} B from ${photo.url}`)
       } catch (error) {
         if (error instanceof BlockedError) {
           summary.blocked++
-          console.error(`${label} BLOCKED by Reddit (${error.message}). Stopping run; no bypass attempted.`)
+          console.error(`${label} BLOCKED by ${sourceNames[item.source]} (${error.message}). Stopping run; no bypass attempted.`)
           break
         }
         summary.errors++
@@ -335,6 +424,6 @@ async function main() {
 }
 
 main().catch((error: unknown) => {
-  console.error(error instanceof Error ? error.message : 'Reddit photo sync failed.')
+  console.error(error instanceof Error ? error.message : 'Photo sync failed.')
   process.exitCode = 1
 })
