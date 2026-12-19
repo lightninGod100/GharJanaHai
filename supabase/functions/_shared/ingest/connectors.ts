@@ -334,8 +334,34 @@ function parseNoBroker(html: string, access: string, today: string, defaultCateg
   return items
 }
 
+function magicBricksNumericId(hexId: string) {
+  if (!/^[0-9a-f]+$/i.test(hexId) || hexId.length % 2 !== 0) return null
+  let decoded = ''
+  for (let i = 0; i < hexId.length; i += 2) {
+    decoded += String.fromCharCode(Number.parseInt(hexId.slice(i, i + 2), 16))
+  }
+  const match = decoded.match(/^MB(\d{6,12})$/i)
+  return match?.[1] ?? null
+}
+
+function magicBricksHtmlPhotos(html: string) {
+  const byId = new Map<string, string[]>()
+  for (const [raw] of html.matchAll(/https:\/\/img\.staticmb\.com\/mbphoto\/property\/[^\s"'<>\\]+?\.(?:jpg|jpeg|webp)/gi)) {
+    const num = raw.match(/\/(\d{6,12})_\d+_/)?.[1]
+    if (!num) continue
+    const upgraded = raw.replace('Photo_h180_w240', 'Photo_h300_w450').replace(/_180_240(\.\w+)$/i, '_300_450$1')
+    const list = byId.get(num) ?? []
+    if (!list.includes(upgraded) && list.length < 3) {
+      list.push(upgraded)
+      byId.set(num, list)
+    }
+  }
+  return byId
+}
+
 async function parseMagicBricks(html: string, access: string, today: string): Promise<RawCandidate[]> {
   const items: RawCandidate[] = []
+  const htmlPhotos = magicBricksHtmlPhotos(html)
   const entries = jsonScripts(html, (tag) => attr(tag, 'type').toLowerCase() === 'application/ld+json').flatMap(itemListEntries)
   for (const entry of entries) {
     if (!isRecord(entry)) continue
@@ -351,11 +377,13 @@ async function parseMagicBricks(html: string, access: string, today: string): Pr
     const locality = address || titleLocality?.trim() || slugLocality || null
     const offerPrice = isRecord(item.offers) ? item.offers.price : undefined
     const rent = rentAmount(offerPrice) ?? rentAmount(item.price)
-    const externalId = url.split('#', 1)[0]?.match(/[?&]id=([a-z0-9]+)(?=&|$)/i)?.[1] ?? await sha256Hex(path)
-    const photos = (Array.isArray(item.image) ? item.image : [item.image])
+    const hexId = url.split('#', 1)[0]?.match(/[?&]id=([a-z0-9]+)(?=&|$)/i)?.[1] ?? ''
+    const externalId = hexId || await sha256Hex(path)
+    const numericId = magicBricksNumericId(hexId)
+    const ldPhotos = (Array.isArray(item.image) ? item.image : [item.image])
       .map(image => decodeEntities(textValue(isRecord(image) ? image.url : image)))
       .filter(url => isHttpsPhoto(url) && !/logo/i.test(url))
-    const photoUrls = [...new Set(photos)].slice(0, 3)
+    const photoUrls = [...new Set([...(numericId ? (htmlPhotos.get(numericId) ?? []) : []), ...ldPhotos])].slice(0, 3)
     items.push({
       ...(photoUrls.length && { photo_urls: photoUrls }),
       external_id: externalId, canonical_url: 'https://www.magicbricks.com' + path, posted_at: today, access,
@@ -364,6 +392,123 @@ async function parseMagicBricks(html: string, access: string, today: string): Pr
       structured: {
         post_intent: 'rent_offer', category: 'flat', rent_basis: 'flat', locality, society: null,
         charges: [rentCharge(rent)], household: household(null), bhk: bhkFromText(title),
+        pg_sharing: null, available_on: null,
+      },
+    })
+    if (items.length === 30) break
+  }
+  return items
+}
+
+function extractNextFlatResults(html: string): unknown[] {
+  const marker = '\\"results\\":['
+  const pos = html.indexOf(marker)
+  if (pos < 0) return []
+  const chunkStart = html.lastIndexOf('self.__next_f.push([1,"', pos)
+  const chunkEnd = html.indexOf('"])</script>', pos)
+  if (chunkStart < 0 || chunkEnd < 0) return []
+  try {
+    const unescaped = JSON.parse('"' + html.slice(chunkStart + 'self.__next_f.push([1,"'.length, chunkEnd) + '"') as string
+    const rPos = unescaped.indexOf('"results":[')
+    if (rPos < 0) return []
+    let depth = 0
+    let inStr = false
+    let esc = false
+    const start = rPos + '"results":'.length
+    let end = start
+    for (let i = start; i < unescaped.length; i++) {
+      const ch = unescaped[i]
+      if (esc) { esc = false; continue }
+      if (ch === '\\') { esc = true; continue }
+      if (ch === '"') { inStr = !inStr; continue }
+      if (inStr) continue
+      if (ch === '[') depth++
+      else if (ch === ']') {
+        depth--
+        if (depth === 0) { end = i + 1; break }
+      }
+    }
+    const parsed = JSON.parse(unescaped.slice(start, end)) as unknown
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+function nextFlatPhotoUrl(pic: unknown) {
+  if (!isRecord(pic)) return null
+  const fp = textValue(pic.file_path)
+  if (!fp.startsWith('/uploads/') || /placeholder|default|no[-_]?photo|no[-_]?image|logo/i.test(fp)) return null
+  return 'https://v1apinffk.svc.nextflat.in/api' + fp
+}
+
+function parseNextFlat(html: string, access: string, today: string): RawCandidate[] {
+  const items: RawCandidate[] = []
+  for (const row of extractNextFlatResults(html)) {
+    if (!isRecord(row)) continue
+    const uid = textValue(row.uid)
+    if (!/^[a-z0-9_-]{6,40}$/i.test(uid)) continue
+    const rawCat = textValue(row.category).toLowerCase()
+    const category: Category = rawCat === 'whole_flat' ? 'flat' : rawCat === 'pg' ? 'pg' : 'room'
+    const rentBasis: RentBasis = category === 'pg' ? 'bed' : category
+    const config = textValue(row.configuration)
+    const locObj = isRecord(row.locality) ? row.locality : null
+    const locality = textValue(locObj?.name) || textValue(row.sublocality) || null
+    const sublocality = textValue(row.sublocality) || null
+    const rent = rentAmount(row.rent)
+    const deposit = rentAmount(row.security_deposit)
+    const brokerageAmt = rentAmount(row.brokerage_amount)
+    const charges: unknown[] = [rentCharge(rent)]
+    if (deposit !== null) {
+      charges.push({
+        type: 'deposit', state: 'amount', amount_inr: deposit, due: 'signing',
+        multiplier_months: null, multiplier_basis: null, first_payment_at_signing: null,
+      })
+    }
+    if (row.brokerage_applicable === false || brokerageAmt === 0) {
+      charges.push({
+        type: 'brokerage', state: 'zero', amount_inr: null, due: null,
+        multiplier_months: null, multiplier_basis: null, first_payment_at_signing: null,
+      })
+    } else if (brokerageAmt !== null) {
+      charges.push({
+        type: 'brokerage', state: 'amount', amount_inr: brokerageAmt, due: 'signing',
+        multiplier_months: null, multiplier_basis: null, first_payment_at_signing: null,
+      })
+    }
+    const rawFurn = textValue(row.furnishing).toLowerCase()
+    const furnishing = rawFurn === 'full' ? 'furnished' : rawFurn === 'semi' ? 'semi_furnished' : rawFurn === 'unfurnished' ? 'unfurnished' : null
+    const amenities = Array.isArray(row.amenities) ? row.amenities.map(textValue) : []
+    const restrictions = Array.isArray(row.restrictions) ? row.restrictions.map(textValue) : []
+    const hh: Household = {
+      ...household(genderFrom(row.gender)),
+      furnishing,
+      attached_washroom: amenities.includes('attached_washroom') ? true : null,
+      no_smoking: restrictions.some(r => /no[_ -]?smok/i.test(r)) ? true : null,
+      no_alcohol: restrictions.some(r => /no[_ -]?alcohol|no[_ -]?drink/i.test(r)) ? true : null,
+      diet: restrictions.some(r => /veg/i.test(r)) ? 'veg_only' : null,
+    }
+    const photoUrls: string[] = []
+    if (row.has_photos === true) {
+      const candidates = [row.featured_picture, ...(Array.isArray(row.pictures) ? row.pictures : [])]
+      for (const pic of candidates) {
+        const u = nextFlatPhotoUrl(pic)
+        if (u && !photoUrls.includes(u)) photoUrls.push(u)
+        if (photoUrls.length === 3) break
+      }
+    }
+    const posted = textValue(row.created_at) || today
+    const label = [config ? config.toUpperCase() : '', category === 'flat' ? 'Flat' : category === 'pg' ? 'PG' : 'Room', locality ? 'in ' + locality : ''].filter(Boolean).join(' ')
+    items.push({
+      ...(photoUrls.length && { photo_urls: photoUrls }),
+      external_id: uid,
+      canonical_url: 'https://nextflat.in/listing/' + uid,
+      posted_at: Number.isNaN(Date.parse(posted)) ? today : posted,
+      access,
+      raw_text: [label, sublocality, rent === null ? '' : 'Rent: ₹' + rent, textValue(row.description)].filter(Boolean).join('\n'),
+      structured: {
+        post_intent: 'rent_offer', category, rent_basis: rentBasis, locality, society: sublocality,
+        charges, household: hh, bhk: bhkFromText(config) ?? bhkFromText(label),
         pg_sharing: null, available_on: null,
       },
     })
@@ -390,6 +535,10 @@ const portal = {
   magicbricks_pune: {
     url: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune',
     access: 'Public listing on MagicBricks', parse: parseMagicBricks,
+  },
+  nextflat_pune: {
+    url: 'https://nextflat.in/flats/flats-in-pune',
+    access: 'Public listing on NextFlat', parse: parseNextFlat,
   },
 }
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { categories, fetchCatalog, fetchDetail, formatCatalogDate, formatMoney, precisionLabel, PUNE_EXTENT, type Card } from '../discover/catalog'
+import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { photoURL } from '../connect/data'
 
 function useVacancies(category: 'room' | null, limit: number, excludeCommercialPortals = false) {
@@ -26,6 +27,7 @@ function useVacancies(category: 'room' | null, limit: number, excludeCommercialP
       }
       cursor = page.next_cursor
     } while (cursor && cards.length < limit && pages < (category === null ? 6 : 5))
+    cards.sort((a, b) => Number(Boolean(b.thumbnail_key)) - Number(Boolean(a.thumbnail_key)))
     return cards.slice(0,limit)
   } })
 }
@@ -33,11 +35,7 @@ function useVacancies(category: 'room' | null, limit: number, excludeCommercialP
 function Media({card}: {card: Card}) {
   const [failed, setFailed] = useState(false)
   if (card.thumbnail_key && !failed) return <img className="room-view" src={photoURL(card.thumbnail_key)} alt={card.title} onError={() => setFailed(true)}/>
-  return <div className="linen-plate" aria-label={`${categories[card.category]} in ${card.locality}, no photo supplied`}>
-    <svg className="plate-drawing" viewBox="0 0 180 96" fill="none" stroke="currentColor" aria-hidden="true">
-      <path d="M12 84h156M26 84V39l54-24 55 23v46M80 15v69M27 40l53-24 54 23M87 39l36 14v25M34 48l35-16v16L34 62zM34 70l35-15v17l-35 12M142 84V51l15 6v27"/>
-    </svg><span>{card.locality}</span><small>{categories[card.category]}</small>
-  </div>
+  return <NoPhotoBackdrop category={card.category} size="card" />
 }
 
 function ListingCard({card, edge, visible}: {card: Card; edge?: string; visible: boolean}) {

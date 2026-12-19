@@ -35,13 +35,14 @@ export function normText(text: string) {
 }
 
 const forSale = /\b(?:for\s+sale|sale\s+only|resale|selling\s+(?:my|our|a|the|[1-9]\s*bhk)\b|flats?\s+to\s+sell)\b/i
+const commercial = /\b(?:office\s+space|commercial\s+(?:office|space|property)|it\s+park\s+sez|showroom|warehouse|godown|industrial\s+shed|shop\s+for\s+rent)\b/i
 const rental = /\b(?:rent(?:al|ing)?|flat\s*mates?|room\s*mates?|paying\s+guest|pg|sublet|lease|vacan(?:t|cy)|occupancy|move[ -]in)\b/i
 const housing = /\b(?:flat|room|apartment|studio|[0-9]\s*b(?:h)?k)\b/i
 const available = /\b(?:available|availability|deposit|furnished|replacement|immediate|sharing)\b/i
 
 export function isRentalRelevant(text: string) {
   const value = normText(text)
-  return !forSale.test(value) && (rental.test(value) || (housing.test(value) && available.test(value)))
+  return !forSale.test(value) && !commercial.test(value) && (rental.test(value) || (housing.test(value) && available.test(value)))
 }
 
 const scam = /\b(?:army|crpf|transferred|courier|token\s+amount|before\s+(?:the\s+)?visit|verification\s+fee|advance\s+fee)\b/i
@@ -58,7 +59,9 @@ const bhkRent = new RegExp(String.raw`\b([1-9])\s*bhk\b\s*(?:[-:–—]\s*)?(?:r
 
 export function bhkFromText(text: string) {
   const match = text.match(/\b(10|[0-9])\s*bhk\b/i)
-  return match ? Number(match[1]) : null
+  if (match) return Number(match[1])
+  if (/\b(?:1\s*rk|studio)\b/i.test(text)) return 0
+  return null
 }
 
 function multipleRents(text: string) {

@@ -3,6 +3,7 @@ import { lazyMap } from '../components/lazyMap'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Navbar } from '../components/Navbar'
 import { SiteFooter } from '../components/SiteFooter'
+import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { SaveListing } from '../hunt/SaveListing'
@@ -87,9 +88,7 @@ function Gallery({l,modal}:{l:Detail;modal:boolean}){
     window.addEventListener('keydown',key,true)
     return ()=>window.removeEventListener('keydown',key,true)
   },[expanded,gallery.length])
-  const empty=<div className="empty"><span className="emb"><I name="building"/></span><strong>No confirmed photos</strong>
-    <p>{l.kind==='place'?'This PG comes from the OpenStreetMap directory. Visit or call to see the rooms, rent per bed and availability.':'No room photos have been confirmed for this listing. Ask the poster for current photos before arranging a visit.'}</p>
-    {l.kind==='place'&&<small>© OpenStreetMap contributors</small>}</div>
+  const empty=<div className="empty empty-backdrop"><NoPhotoBackdrop category={l.category} size="hero"/></div>
   const img=gallery[active] && <img src={photoURL(gallery[active].detail_key)} alt={'Room photo ? '+l.title}/>
   const count=`${active+1} / ${gallery.length}`
   const thumbs=gallery.map((item,index)=><button key={item.detail_key} type="button" aria-label={`Show room photo ${index+1}`}

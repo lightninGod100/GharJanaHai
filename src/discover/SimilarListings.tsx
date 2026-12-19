@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { photoURL } from '../connect/data'
 import { catalogKey, catalogPath, categories, fetchCatalog, formatMoney, type Card, type Detail, type Extent } from './catalog'
-import { DetailIcon } from './DetailIcon'
+import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { ledger } from './ExploreCard'
 
 const pune: Extent = [73.45, 18.15, 74.44, 19.14]
@@ -39,7 +39,7 @@ function SimilarCard({ card }: { card: Card }) {
       <div className="sim-ph">
         {card.thumbnail_key
           ? <img src={photoURL(card.thumbnail_key)} alt="" loading="lazy" />
-          : <div className="sim-emblem" aria-hidden="true"><DetailIcon name="building" />{category}</div>}
+          : <NoPhotoBackdrop category={card.category} size="card" />}
         <span className="sim-precision">{card.precision === 'exact_society' ? 'Exact society' : 'Approx. area'}</span>
       </div>
       <div className="sim-body">

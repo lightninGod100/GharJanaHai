@@ -168,14 +168,15 @@ svg{flex:none}
 .card:hover,.card.hl{border-color:#c9b89a;box-shadow:var(--soft)}
 .card.sel{border-color:var(--ink);box-shadow:0 0 0 1.5px var(--ink),var(--soft)}
 .ph{position:relative;background:var(--parchment);min-height:212px}
-.ph img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
-.cat-tag{position:absolute;top:10px;left:10px;background:rgba(27,24,20,.86);color:#fff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:99px}
-.heart{position:absolute;top:9px;right:9px;width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.95);display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.18);color:var(--ink);transition:transform .12s}
+.ph img,.ph .ghj-nophoto{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:grid}
+.ph img{display:block}
+.cat-tag{position:absolute;z-index:2;top:10px;left:10px;background:rgba(27,24,20,.86);color:#fff;font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:99px}
+.heart{position:absolute;z-index:2;top:9px;right:9px;width:36px;height:36px;border-radius:50%;background:rgba(255,255,255,.95);display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.18);color:var(--ink);transition:transform .12s}
 .heart:hover{transform:scale(1.08)}
 .heart svg{width:18px;height:18px}
 .heart[aria-pressed="true"]{color:var(--sienna)}
 .heart[aria-pressed="true"] svg path{fill:var(--sienna)}
-.prec{position:absolute;left:10px;bottom:10px;display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.95);font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:99px;color:var(--ink)}
+.prec{position:absolute;z-index:2;left:10px;bottom:10px;display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,.95);font-size:11.5px;font-weight:700;padding:4px 9px;border-radius:99px;color:var(--ink)}
 .prec i{width:8px;height:8px;border-radius:50%;background:var(--green)}
 .prec.approx i{background:transparent;border:1.6px dashed var(--sienna)}
 .body{padding:16px 18px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}

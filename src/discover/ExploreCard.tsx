@@ -5,6 +5,7 @@ import { SaveListing } from '../hunt/SaveListing'
 import { photoURL } from '../connect/data'
 import type { Commute } from '../commute/data'
 import { catalogPath, categories, formatMoney, formatCatalogDate, precisionLabel, type Card } from './catalog'
+import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { Icon } from './ExploreIcon'
 
 export function ledger(card: Card) {
@@ -16,9 +17,9 @@ export function ledger(card: Card) {
     signingLabel: signing.complete ? 'Move-in cash' : 'Known move-in',
   }
 }
-function Visual({card}: {card:Card}) {
+function Visual({card, compact = false}: {card:Card; compact?: boolean}) {
   if (card.thumbnail_key) return <img src={photoURL(card.thumbnail_key)} alt={card.title} loading="lazy"/>
-  return <div className="emblem" aria-label="No photo supplied"><Icon name="building"/><span>{card.kind === 'place' ? 'Directory PG' : card.locality}</span></div>
+  return <NoPhotoBackdrop category={card.category} size={compact ? 'compact' : 'card'} />
 }
 function Heart({card}: {card:Card}) {
   return <div className="heart save-control" onClick={e => e.stopPropagation()}><Icon name="heart"/><SaveListing source={{kind:card.kind,id:card.id}}/></div>
@@ -30,7 +31,7 @@ function detailClick(event: MouseEvent<HTMLAnchorElement>, card: Card, open:(car
 }
 export function MiniCard({card, close,onOpen}: {card:Card; onOpen:(card:Card)=>void; close:()=>void}) {
   const cost = ledger(card)
-  return <div className="mini"><div className="mph"><Visual card={card}/></div><div className="mb">
+  return <div className="mini"><div className="mph"><Visual card={card} compact/></div><div className="mb">
     <button className="x" aria-label="Close preview" onClick={close}>×</button>
     <Link className="mt" to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}>{card.title}</Link><span className="mloc">{card.locality} · {precisionLabel(card)}</span>
     <div className="mcost"><span>{cost.monthlyLabel}<b>{cost.monthly !== null ? formatMoney(cost.monthly) : 'Ask for rent'}</b></span>

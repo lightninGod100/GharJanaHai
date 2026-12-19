@@ -12,12 +12,12 @@ type Config = {
   fetcher?: typeof fetch
 }
 
-type Listing = { id: string; source_url: string; source_origin: 'nobroker' | 'magicbricks' | 'telegram' }
+type Listing = { id: string; source_url: string; source_origin: 'nobroker' | 'magicbricks' | 'telegram' | 'nextflat' }
 type Cleanup = { lease: string; batch: string[][] }
 
 const photoHosts = [
   'telesco.pe', 'cdn-telegram.org', 'nobroker.in', 'magicbricks.com',
-  'staticmb.com', 'cloudfront.net', 'googleapis.com', 'redd.it',
+  'staticmb.com', 'cloudfront.net', 'googleapis.com', 'redd.it', 'svc.nextflat.in',
 ]
 
 const maxBytes = 380_000
@@ -32,7 +32,9 @@ function attribute(tag: string, name: string) {
 }
 
 async function findPhoto(item: Listing, portalPhotos: Map<string, string>, fetcher: typeof fetch) {
-  if (item.source_origin === 'magicbricks') return portalPhotos.get(portalKey(item.source_url)) ?? null
+  if (item.source_origin === 'magicbricks' || item.source_origin === 'nextflat') {
+    return portalPhotos.get(portalKey(item.source_url)) ?? null
+  }
 
   const url = new URL(item.source_url)
   const telegram = item.source_origin === 'telegram'
@@ -213,18 +215,28 @@ export function createEnrichPhotos(config: Config) {
     }
 
     const portalPhotos = new Map<string, string>()
-    let portalSearchFailed = false
+    let magicbricksSearchFailed = false
+    let nextflatSearchFailed = false
     if (items.some(item => item.source_origin === 'magicbricks')) {
       const search = await fetchPortalSearch('magicbricks_pune', {}, fetcher)
-      portalSearchFailed = search.status !== 'ok'
-      if (portalSearchFailed) summary.errors++
+      magicbricksSearchFailed = search.status !== 'ok'
+      if (magicbricksSearchFailed) summary.errors++
+      for (const item of search.items) {
+        if (item.photo_urls?.[0]) portalPhotos.set(portalKey(item.canonical_url), item.photo_urls[0])
+      }
+    }
+    if (items.some(item => item.source_origin === 'nextflat')) {
+      const search = await fetchPortalSearch('nextflat_pune', {}, fetcher)
+      nextflatSearchFailed = search.status !== 'ok'
+      if (nextflatSearchFailed) summary.errors++
       for (const item of search.items) {
         if (item.photo_urls?.[0]) portalPhotos.set(portalKey(item.canonical_url), item.photo_urls[0])
       }
     }
 
     for (const item of items) {
-      if (item.source_origin === 'magicbricks' && portalSearchFailed) continue
+      if (item.source_origin === 'magicbricks' && magicbricksSearchFailed) continue
+      if (item.source_origin === 'nextflat' && nextflatSearchFailed) continue
       summary.processed++
       try {
         const photoUrl = await findPhoto(item, portalPhotos, fetcher)
