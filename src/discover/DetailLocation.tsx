@@ -88,6 +88,10 @@ function DetailMap({listing,hub}:{listing:Detail;hub?:Hub}){
 
 const distance=(m:number)=>m<1000?m+' m':(m/1000).toFixed(1)+' km'
 const minutes=(s:number|null|undefined)=>s==null?'—':Math.max(1,Math.round(s/60))
+const bikeMinutes=(bikeSeconds:number|null|undefined)=>
+  bikeSeconds==null?'—':Math.max(1,Math.round(bikeSeconds/60))+2
+const carMinutes=(bikeSeconds:number|null|undefined,carSeconds:number|null|undefined)=>
+  bikeSeconds!=null?Math.max(1,Math.round((Math.max(1,Math.round(bikeSeconds/60))+2)*1.4)):minutes(carSeconds)
 
 export default function DetailLocation({listing}:{listing:Detail}){
   const hubs=useHubs().data?.hubs??[]
@@ -95,22 +99,23 @@ export default function DetailLocation({listing}:{listing:Detail}){
   const [slug,select]=useState(destination?.kind==='hub'?destination.slug:'')
   const queries=useQueries({queries:hubs.map(h=>commuteQuery([listing],{kind:'hub',slug:h.slug}))})
   const rows=hubs.map((hub,i)=>({hub,context:queries[i]?.data?.[catalogKey(listing)]}))
-    .sort((a,b)=>(a.context?.baseline?.motorbike_seconds??Infinity)-(b.context?.baseline?.motorbike_seconds??Infinity))
+    .sort((a,b)=>(a.context?.baseline?.distance_m??a.context?.baseline?.motorbike_seconds??Infinity)-(b.context?.baseline?.distance_m??b.context?.baseline?.motorbike_seconds??Infinity))
   const selected=rows.find(r=>r.hub.slug===slug)??rows[0]
   const context=selected?.context
   const nearestMetro=(context??rows.find(row=>row.context)?.context)?.nearest_metro
   const approx=listing.precision==='approx_area'
-  const max=Math.max(1,...rows.map(r=>r.context?.baseline?.car_seconds??0))
+  const maxDist=Math.max(1,...rows.map(r=>r.context?.baseline?.distance_m??0))
   return <section className="sec"><div className="sh"><span className="num">03</span><h2>Location &amp; commute</h2><span className="aside">
     {listing.precision==='approx_area'?'Approx. area · ~600 m':'Exact pin · tap a hub to compare'}</span></div>
     <DetailMap listing={listing} hub={selected?.hub}/>
-    <div className="cgrid"><div className="hubs" role="group" aria-label="Choose your IT hub">{rows.map(({hub,context:c})=>
-      <button key={hub.slug} className="hub" aria-pressed={hub===selected?.hub} onClick={()=>select(hub.slug)}>
-      <span className="nm">{hub.name}</span><span className="bar2"><i style={{width:Math.min(100,(c?.baseline?.motorbike_seconds??0)/max*100)+'%'}}/></span>
-      <span className="mins">{minutes(c?.baseline?.motorbike_seconds)} <small>/ {minutes(c?.baseline?.car_seconds)} min</small></span></button>)}</div>
+    <div className="cgrid"><div className="hubs" role="group" aria-label="Choose your IT hub">{rows.map(({hub,context:c})=>{
+      const roadM=c?.baseline?.distance_m
+      return <button key={hub.slug} className="hub" aria-pressed={hub===selected?.hub} onClick={()=>select(hub.slug)}>
+      <span className="nm">{hub.name}</span><span className="bar2"><i style={{width:Math.min(100,(roadM??0)/maxDist*100)+'%'}}/></span>
+      <span className="mins">{roadM!=null?distance(roadM):'—'}</span></button>})}</div>
     <div className="cside">
     <div className="readout"><div className="eyebrow">Your office</div><h3>{selected?.hub.name??'IT hub unavailable'}</h3>
-    <div className="modes">{(['motorbike','car'] as const).map(mode=><div key={mode}><I name={mode==='car'?'car':'bike'}/><b>{minutes(context?.baseline?.[mode==='car'?'car_seconds':'motorbike_seconds'])}<small> min</small></b><span>{mode==='car'?'Car':'Motorbike'}</span></div>)}</div>
+    <div className="modes">{(['motorbike','car'] as const).map(mode=><div key={mode}><I name={mode==='car'?'car':'bike'}/><b>{mode==='car'?carMinutes(context?.baseline?.motorbike_seconds,context?.baseline?.car_seconds):bikeMinutes(context?.baseline?.motorbike_seconds)}<small> min</small></b><span>{mode==='car'?'Car':'Motorbike'}</span></div>)}</div>
     <p className="fine">{context?.baseline?'Locality estimate · Free-flow baseline · Morning, home to office':context?.straight_line_m!=null?distance(context.straight_line_m)+' straight-line distance':'Baseline commute unavailable'} · Peak estimate unavailable</p>
     <p className="cred">Routing: <a href="https://www.geoapify.com/">Geoapify</a> · © OpenStreetMap contributors</p></div>
     <section className="metro-card" aria-label="Nearest metro">
@@ -123,7 +128,7 @@ export default function DetailLocation({listing}:{listing:Detail}){
         <strong>{nearestMetro.name}</strong>
         <b className="metro-dist">{approx?'~':''}{distance(nearestMetro.distance_m)}</b>
       </div>
-      <p className="metro-note">Straight-line from {approx?`approx. ${listing.locality} area`:listing.kind==='place'?'directory pin':'society pin'}</p></>
+      <p className="metro-note">{nearestMetro.distance_kind==='road'?`Road distance from ${listing.locality}`:`Straight-line from ${approx?`approx. ${listing.locality} area`:listing.kind==='place'?'directory pin':'society pin'}`}</p></>
       :<p className="metro-note">Nearest metro unavailable</p>}
     </section></div></div>
     <div className="sh" style={{margin:'32px 0 0'}}><span className="num">04</span><h2>Nearby essentials</h2></div>

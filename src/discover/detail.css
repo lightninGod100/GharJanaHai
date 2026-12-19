@@ -340,7 +340,7 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
 .crumbs{font-size:13px;color:var(--muted)}
 .crumbs b{color:var(--body);font-weight:650}
 .crumbbar .sp{flex:1}
-.fp{max-width:1240px;margin:0 auto;padding:0 40px}
+.fp{max-width:1240px;margin:0 auto;padding:0 40px 44px}
 .sim-sec{margin-top:clamp(27px,4.5vw,54px);padding-top:24px;border-top:1px solid var(--line);overflow-wrap:anywhere}
 .sim-head{margin-bottom:18px}
 .sim-head .eyebrow{color:var(--sienna)}
@@ -359,8 +359,9 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
 .sim-price{margin-top:7px;color:var(--ink);font-size:19px;font-weight:750;font-variant-numeric:tabular-nums}
 .sim-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin-top:3px;color:var(--body);font-size:14px;font-weight:600}
 .sim-foot{display:flex;justify-content:center;margin-top:24px}
-.sim-more{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:9px 18px;border:1px solid var(--sienna);border-radius:999px;color:var(--sienna);background:var(--paper);font-weight:750;text-align:center;text-decoration:none}
-.sim-more:hover{background:var(--sienna-wash)}
+.sim-more{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:9px 18px;border:1px solid var(--sienna);border-radius:999px;color:var(--sienna);background:#ffffff;font-weight:750;text-align:center;text-decoration:none;transition:transform .2s cubic-bezier(.22,1,.36,1),box-shadow .2s ease,background .18s ease}
+.sim-more:hover,.sim-more:focus-visible{background:#ffffff;transform:translateY(-2px) scale(1.06);box-shadow:0 10px 24px -12px rgba(153,81,22,.45)}
+.sim-more:active{transform:scale(1.01)}
 @media(max-width:960px){.sim-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.sim-grid{grid-template-columns:1fr}}
 .fp .head{padding-top:20px}
@@ -484,7 +485,7 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
   .hunt .htxt{display:none}
   .crumbbar{padding:14px 16px 0}
   .crumbs{display:none}
-  .fp{padding:0 16px}
+  .fp{padding:0 16px 36px}
   .fp h1.ttl{font-size:30px}
   .mosaic{height:auto;grid-template-columns:1fr 1fr;grid-template-rows:220px 110px}
   .mosaic .ph:first-child{grid-row:auto;grid-column:1/-1;border-radius:14px}

@@ -1,0 +1,251 @@
+.ghj-foot,
+.ghj-foot *,
+.ghj-foot *::before,
+.ghj-foot *::after {
+  box-sizing: border-box;
+}
+
+.ghj-foot {
+  background: #ffffff;
+  border-top: 1px solid #e5dcc9;
+  color: #1b1814;
+  font-family: 'House', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  font-size: 14px;
+}
+
+.ghj-foot a {
+  text-decoration: none;
+  color: inherit;
+}
+
+.ghj-foot button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+.ghj-foot-inner {
+  max-width: 1200px;
+  margin: 0 auto;
+  padding: 0 clamp(18px, 3vw, 32px);
+}
+
+/* ---------- Brand & top button ---------- */
+.ghj-foot-brand-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #1b1814;
+}
+
+.ghj-foot-brand-link svg {
+  flex: none;
+  color: #995116;
+}
+
+.ghj-foot-top-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 650;
+  color: #1b1814;
+}
+
+.ghj-foot-top-btn:hover {
+  color: #995116;
+}
+
+.ghj-foot-top-btn svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.ghj-foot-copy {
+  color: #655e52;
+  font-size: 12.5px;
+}
+
+/* ---------- Full footer (detail & info pages) ---------- */
+.ghj-foot-full {
+  padding: 52px 0 36px;
+  margin-top: 0;
+}
+
+.ghj-foot-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr));
+  gap: 40px;
+}
+
+.ghj-foot-full .ghj-foot-brand-link {
+  font-size: 21px;
+}
+
+.ghj-foot-full .ghj-foot-brand-link svg {
+  width: 28px;
+  height: 28px;
+}
+
+.ghj-foot .ghj-foot-brand p {
+  max-width: 320px;
+  margin: 14px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: #655e52;
+}
+
+.ghj-foot-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ghj-foot .ghj-foot-col h3 {
+  margin: 0 0 6px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: #995116;
+}
+
+.ghj-foot-col a {
+  font-size: 14px;
+  font-weight: 550;
+  color: #1b1814;
+}
+
+.ghj-foot-col a:hover {
+  color: #995116;
+}
+
+.ghj-foot-col span {
+  font-size: 14px;
+  color: #655e52;
+}
+
+.ghj-foot-bottom {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  margin-top: 44px;
+  padding-top: 20px;
+  border-top: 1px solid #ece4d6;
+  font-size: 12.5px;
+}
+
+.ghj-foot-removal {
+  flex-basis: 100%;
+  margin: 0;
+  color: #655e52;
+  line-height: 1.5;
+}
+
+.ghj-foot-removal a {
+  font-weight: 650;
+  color: #1b1814;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ghj-foot-removal a:hover {
+  color: #995116;
+}
+
+/* ---------- Slim footer bar (workspace & form pages) ---------- */
+.ghj-foot-slim {
+  padding: 16px 0;
+  margin-top: 0;
+}
+
+.ghj-foot-slim-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+}
+
+.ghj-foot-slim-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ghj-foot-slim .ghj-foot-brand-link {
+  font-size: 15px;
+  gap: 7px;
+}
+
+.ghj-foot-slim .ghj-foot-brand-link svg {
+  width: 20px;
+  height: 20px;
+}
+
+.ghj-foot-sep {
+  color: #bfb5a3;
+}
+
+.ghj-foot-slim-links {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  flex-wrap: wrap;
+  font-size: 13px;
+}
+
+.ghj-foot-slim-links a {
+  color: #655e52;
+  font-weight: 550;
+}
+
+.ghj-foot-slim-links a:hover {
+  color: #995116;
+}
+
+/* ---------- Responsive ---------- */
+@media (max-width: 980px) {
+  .ghj-foot-top {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 32px 24px;
+  }
+
+  .ghj-foot-brand {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .ghj-foot-full {
+    padding: 40px 0 32px;
+    margin-top: 0;
+  }
+
+  .ghj-foot-top {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px 18px;
+  }
+
+  .ghj-foot-col:last-child {
+    grid-column: 1 / -1;
+  }
+
+  .ghj-foot-bottom {
+    margin-top: 32px;
+  }
+
+  .ghj-foot-slim-links {
+    gap: 14px;
+  }
+}

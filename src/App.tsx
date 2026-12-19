@@ -2,6 +2,7 @@ import { usePageView } from './analytics/track'
 import { Route, Routes, useLocation } from 'react-router-dom'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { DisclaimerModal } from './components/DisclaimerModal'
+import { SiteFooter } from './components/SiteFooter'
 import { Home } from './home/Home'
 import { Discovery } from './discover/Discovery'
 import { ListingDetail } from './discover/ListingDetail'
@@ -53,6 +54,7 @@ function AppRoutes() {
         <Route path="/support" element={<Support />} />
         <Route path="*" element={<NotFound />} />
       </Routes>
+      <SiteFooter />
     </>
   )
 }

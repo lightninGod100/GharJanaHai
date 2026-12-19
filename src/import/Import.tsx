@@ -39,14 +39,29 @@ export function useImportSources(owner:string) {
 }
 
 export function ImportSources({entries}:{entries:DraftListItem[]}) {
+  const [open, setOpen] = useState(false)
   const drafts = entries.filter(entry => !entry.saved_lead_id)
   if (!drafts?.length) return null
   return <section className="drafts" aria-label="Private import drafts">
-    <b className="drafts-lbl">Private import drafts</b>
-    <div className="draft-list">{drafts.map(entry => <div className="draft-chip" key={entry.id}>
+    <button
+      type="button"
+      className="drafts-toggle"
+      aria-expanded={open}
+      aria-controls="private-import-drafts-list"
+      onClick={() => setOpen(v => !v)}
+    >
+      <span className="drafts-lbl">
+        Private import drafts
+        <span className="drafts-count">{drafts.length}</span>
+      </span>
+      <svg className="drafts-chev" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+        <path d="M5.5 7.75L10 12.25L14.5 7.75" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"/>
+      </svg>
+    </button>
+    {open && <div id="private-import-drafts-list" className="draft-list">{drafts.map(entry => <div className="draft-chip" key={entry.id}>
       <b>{entry.title || sourceNames[entry.input_kind]}</b><span>{entry.status}</span>
       <Link to={`/import/${entry.id}`}>Review →</Link>
-    </div>)}</div>
+    </div>)}</div>}
   </section>
 }
 

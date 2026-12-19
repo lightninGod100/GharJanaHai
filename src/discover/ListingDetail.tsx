@@ -2,6 +2,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary'
 import { lazyMap } from '../components/lazyMap'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Navbar } from '../components/Navbar'
+import { SiteFooter } from '../components/SiteFooter'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useParams } from 'react-router-dom'
 import { SaveListing } from '../hunt/SaveListing'
@@ -133,7 +134,8 @@ function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:bool
     <span className="crumbs">Explore Pune / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':l.title}</b></span><span className="sp"/>{source}{share}{save}</div>
     <main className="fp"><Head l={l}/><div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
     <aside className="rail" aria-label="Receipt and contact">{totals}{contact}</aside></div>
-    <SimilarListings listing={l}/><p className="endnote">{path} · Honest rentals for Pune</p></main></>}</div>
+    <SimilarListings listing={l}/></main>
+    <SiteFooter mode="full" onBackToTop={() => document.getElementById('scroller')?.scrollTo({ top: 0, behavior: 'smooth' })} /></>}</div>
     <footer className="dock"><div className={'dk-tot'+(place?' onq':'')}>{r.summary.map((row,i)=><Fragment key={row.label}>{i===1&&<span className="sepv"/>}<div><small>{row.partial&&<span className="kn">Known · </span>}<span className="ll">{row.label}</span><span className="ls">{i?'Move-in':'Monthly'}</span></small><b className={row.quoted?'':'onq'}><Total row={row}/></b></div></Fragment>)}</div>
     <span className="sp"/><SaveListing source={{kind:l.kind,id:l.id}} variant="savebtn"/>
     {l.source_url?<a className="btn gold" href={l.source_url} {...external}><span className="lbl">Go to original post ↗</span><span className="lbs">View post ↗</span></a>:

@@ -1,0 +1,135 @@
+import { Link, useLocation } from 'react-router-dom'
+import './SiteFooter.css'
+
+type FooterMode = 'none' | 'slim' | 'full'
+
+function getFooterMode(pathname: string): FooterMode {
+  if (
+    pathname === '/' ||
+    pathname === '/explore' ||
+    pathname === '/choose' ||
+    pathname === '/auth/callback' ||
+    pathname === '/curator' ||
+    pathname.startsWith('/curator/') ||
+    pathname.startsWith('/listing/') ||
+    pathname.startsWith('/place/')
+  ) {
+    return 'none'
+  }
+  if (
+    pathname === '/hunt' ||
+    pathname.startsWith('/hunt/') ||
+    pathname === '/import' ||
+    pathname.startsWith('/import/') ||
+    pathname === '/post' ||
+    pathname === '/post-search' ||
+    pathname === '/requests' ||
+    pathname === '/account'
+  ) {
+    return 'slim'
+  }
+  return 'full'
+}
+
+function BrandIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M2 19V9l7-5 7 5v10H9V9l6-5 7 5v10" />
+    </svg>
+  )
+}
+
+function UpArrowIcon() {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 21V3m-7 7 7-7 7 7" />
+    </svg>
+  )
+}
+
+export function SiteFooter({ mode: forcedMode, onBackToTop }: { mode?: 'full' | 'slim'; onBackToTop?: () => void } = {}) {
+  const { pathname } = useLocation()
+  const mode = forcedMode ?? getFooterMode(pathname)
+  if (mode === 'none') return null
+
+  const scrollTop = () => {
+    if (onBackToTop) {
+      onBackToTop()
+      return
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const handleBrandClick = () => window.scrollTo({ top: 0, behavior: 'instant' })
+
+  if (mode === 'slim') {
+    return (
+      <footer className="ghj-foot ghj-foot-slim" aria-label="Site footer">
+        <div className="ghj-foot-inner ghj-foot-slim-row">
+          <div className="ghj-foot-slim-left">
+            <Link to="/" className="ghj-foot-brand-link" onClick={handleBrandClick}>
+              <BrandIcon />
+              <span>GharJanaHai</span>
+            </Link>
+            <span className="ghj-foot-sep" aria-hidden="true">·</span>
+            <span className="ghj-foot-copy">© 2026</span>
+          </div>
+          <nav className="ghj-foot-slim-links" aria-label="Footer links">
+            <Link to="/faq">FAQ</Link>
+            <Link to="/support">Support &amp; removal</Link>
+            <button type="button" className="ghj-foot-top-btn" onClick={scrollTop}>
+              Back to top <UpArrowIcon />
+            </button>
+          </nav>
+        </div>
+      </footer>
+    )
+  }
+
+  return (
+    <footer className="ghj-foot ghj-foot-full" aria-label="Site footer">
+      <div className="ghj-foot-inner">
+        <div className="ghj-foot-top">
+          <div className="ghj-foot-brand">
+            <Link to="/" className="ghj-foot-brand-link" onClick={handleBrandClick}>
+              <BrandIcon />
+              <span>GharJanaHai</span>
+            </Link>
+            <p>Compare monthly rent, move-in cash, and daily commute before you visit. Direct first, brokers kept separate.</p>
+          </div>
+          <nav className="ghj-foot-col" aria-label="Explore">
+            <h3>Explore</h3>
+            <Link to="/explore">Places to rent in Pune</Link>
+            <Link to="/#popular-cities">Popular cities</Link>
+            <Link to="/#flatmates">Find a flatmate</Link>
+            <Link to="/#buddies">House-hunt together</Link>
+          </nav>
+          <nav className="ghj-foot-col" aria-label="Tools">
+            <h3>Tools</h3>
+            <Link to="/import">AI Import</Link>
+            <Link to="/hunt">My Hunt</Link>
+            <Link to="/post">Post a Room</Link>
+            <Link to="/waitlist">For Landlords / PG Owners</Link>
+            <Link to="/#brokers">Connect with brokers</Link>
+          </nav>
+          <div className="ghj-foot-col">
+            <h3>Our promise</h3>
+            <span>Honest cost · Direct first</span>
+            <span>Phone stays private</span>
+            <span>Brokers kept separate</span>
+            <Link to="/faq">FAQ</Link>
+            <Link to="/support">Support &amp; removal</Link>
+          </div>
+        </div>
+        <div className="ghj-foot-bottom">
+          <p className="ghj-foot-removal">
+            We aggregate public links and never book on your behalf — owners or portals can <Link to="/support">request listing removal</Link>.
+          </p>
+          <span className="ghj-foot-copy">© 2026 GharJanaHai</span>
+          <button type="button" className="ghj-foot-top-btn" onClick={scrollTop}>
+            Back to top <UpArrowIcon />
+          </button>
+        </div>
+      </div>
+    </footer>
+  )
+}
