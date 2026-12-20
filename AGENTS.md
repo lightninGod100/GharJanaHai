@@ -4,6 +4,7 @@
 - Use requirement.md for scope and keep public-listing rollout distinct from private tracker coverage.
 - Record root causes, architectural and approach lessons, and reusable principles from real mistakes in LEARNING.md. Keep one-off function patches and minor adapter quirks in their implementation history.
 - Update data/DESIGN-DECISIONS.md at meaningful product or architecture milestones with concise, concrete decisions only—keep it lean and avoid bloat.
+- Team workflow: Codex handles feature and fix implementation; Opus handles testing/QA verification; the orchestrator reviews diffs, applies migrations/deploys, and verifies live. At meaningful feature/fix milestones, Codex also adds a concise entry to `CODEX-EVIDENCE.md` (what changed + verification results; no secrets or personal emails).
 
 ## Test-first rules
 

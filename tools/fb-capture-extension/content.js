@@ -10,16 +10,26 @@
   const STORE = platform === 'facebook' ? 'gjhFbCapture' : 'gjhCapture:' + platform
   const encoder = new TextEncoder()
   const MIN_PHOTO = 200
-  const PERMALINK = /\/groups\/[^/?#]+\/(?:posts|permalink)\/[^/?#]+|\/permalink\.php\?|\/story\.php\?/
+  const groupPostPath = /^\/groups\/([^/]+)\/(?:posts|permalink)\/(\d+|pfbid[a-z0-9]+)\/?$/i
+  const groupPath = /^\/groups\/([^/]+)\/?$/
+  const facebookCards = 'div[role="feed"] > div, div[role="article"], div[role="feed"] [aria-posinset]'
+  const cardBoundary = '[role="article"], div[role="feed"] [aria-posinset]'
+  const messageSelector = '[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]'
+  const scanInterval = 300
 
   const posts = new Map()    // key -> post
   const textIndex = new Map() // text hash -> key
+  const expandedButtons = new WeakSet()
+  const expansionDrafts = new WeakMap()
+  const expansionTimers = new Set()
   let sent = new Set()        // keys already sent to GJH
   let capturing = false
   let sending = false
   let root = null
   let observer = null
-  let scanTimer = 0
+  let throttleTimer = 0
+  let trailingTimer = 0
+  let lastScan = -Infinity
   let saveTimer = 0
 
   // ---------- extraction ----------
@@ -29,38 +39,54 @@
     return (h >>> 0).toString(36)
   }
   const norm = (s) => s.replace(/\s+/g, ' ').trim()
-  const own = (article, el) => el.closest('[role="article"]') === article // not inside a nested comment article
-
-  function permalinkOf(article) {
-    for (const a of article.querySelectorAll('a[href]')) {
-      if (!own(article, a)) continue
-      const href = a.href
-      if (!PERMALINK.test(href)) continue
-      try {
-        const u = new URL(href)
-        if (/\.php$/.test(u.pathname)) {
-          const keep = new URLSearchParams()
-          for (const k of ['story_fbid', 'id']) if (u.searchParams.get(k)) keep.set(k, u.searchParams.get(k))
-          return `https://www.facebook.com${u.pathname}?${keep}`
-        }
-        return `https://www.facebook.com${u.pathname.replace(/\/$/, '')}/`
-      } catch { /* ignore malformed */ }
-    }
-    return ''
+  const own = (container, el) => {
+    const boundary = el.closest(cardBoundary)
+    return !boundary || boundary.contains(container)
   }
 
-  function textOf(article) {
-    const msg = [...article.querySelectorAll('[data-ad-preview="message"], [data-ad-comet-preview="message"]')]
-      .filter((el) => own(article, el))
-    if (msg.length) return norm(msg.map((el) => el.innerText).join('\n'))
-    // Fallback: longest dir=auto block owned by this article (skips comments).
-    let best = ''
-    for (const el of article.querySelectorAll('div[dir="auto"]')) {
-      if (!own(article, el)) continue
-      const t = el.innerText || ''
-      if (t.length > best.length) best = t
+  function permalinkOf(container) {
+    for (const a of container.querySelectorAll('a[href]')) {
+      if (!own(container, a)) continue
+      try {
+        const u = new URL(a.href)
+        if (!/(^|\.)facebook\.com$/i.test(u.hostname)) continue
+        const postId = u.pathname.match(groupPostPath)?.[2]
+        if (postId) return { url: 'https://www.facebook.com' + u.pathname.replace(/\/$/, '') + '/', postId }
+
+        const group = u.pathname.match(groupPath)?.[1]
+        const multiId = u.searchParams.get('multi_permalinks')
+        if (group && /^(?:\d+|pfbid[a-z0-9]+)$/i.test(multiId || '')) {
+          return { url: 'https://www.facebook.com/groups/' + group + '/posts/' + multiId + '/', postId: multiId }
+        }
+
+        if (/^\/(?:permalink|story)\.php$/.test(u.pathname)) {
+          const postId = u.searchParams.get('story_fbid')
+          if (!postId) continue
+          const params = new URLSearchParams({ story_fbid: postId })
+          const id = u.searchParams.get('id')
+          if (id) params.set('id', id)
+          return { url: 'https://www.facebook.com' + u.pathname + '?' + params, postId }
+        }
+      } catch { /* ignore malformed links */ }
     }
-    return norm(best)
+    return { url: '', postId: '' }
+  }
+
+  function textOf(container, hasPermalink) {
+    const messages = [...container.querySelectorAll(messageSelector)].filter(el =>
+      own(container, el) && !el.querySelector(cardBoundary))
+    const message = norm(messages.filter(el => !messages.some(parent => parent !== el && parent.contains(el)))
+      .map(el => el.innerText || '').join('\n'))
+    if (message) return message
+
+    let best = ''
+    for (const el of container.querySelectorAll('div[dir="auto"]')) {
+      if (!own(container, el) || el.querySelector(cardBoundary)) continue
+      const text = el.innerText || ''
+      if (text.length > best.length) best = text
+    }
+    const fallback = norm(best)
+    return hasPermalink || fallback.length >= 20 ? fallback : ''
   }
 
   function photosOf(article) {
@@ -78,15 +104,19 @@
     return out
   }
 
-  function authorOf(article) {
-    const el = article.querySelector('h2 a, h3 a, h4 a, strong a')
+  function authorOf(container) {
+    const el = [...container.querySelectorAll('h2 a, h3 a, h4 a, strong a')].find(el => own(container, el))
     return el ? norm(el.innerText || '') : ''
   }
 
-  function expandSeeMore(article) {
-    for (const b of article.querySelectorAll('div[role="button"]')) {
-      if (article.dataset.gjhExpanded) return false
-      if (own(article, b) && /^see more$/i.test((b.textContent || '').trim())) { article.dataset.gjhExpanded = '1'; b.click(); return true }
+  function expandSeeMore(container, post) {
+    for (const button of container.querySelectorAll('div[role="button"]')) {
+      if (!own(container, button) || !/^see more$/i.test((button.textContent || '').trim())) continue
+      if (expandedButtons.has(button)) return false
+      expandedButtons.add(button)
+      expansionDrafts.set(container, post)
+      button.click()
+      return true
     }
     return false
   }
@@ -97,16 +127,42 @@
     return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null
   }
 
-  function facebookPost(article) {
-    if (article.parentElement?.closest('[role="article"]')) return null
-    if (expandSeeMore(article)) { schedule(500); return null }
-    const url = permalinkOf(article)
-    const postId = url.match(/\/(?:posts|permalink)\/(\d+)/)?.[1] ||
-      (url && new URL(url).searchParams.get('story_fbid')) || ''
-    const epoch = [...article.querySelectorAll('abbr[data-utime]')].find(el => own(article, el))?.dataset.utime
-    const iso = [...article.querySelectorAll('time[datetime]')].find(el => own(article, el))?.dateTime
+  function facebookPost(container) {
+    const { url, postId } = permalinkOf(container)
+    const epoch = [...container.querySelectorAll('abbr[data-utime]')].find(el => own(container, el))?.dataset.utime
+    const iso = [...container.querySelectorAll('time[datetime]')].find(el => own(container, el))?.dateTime
     const postedAt = timestamp(iso) || (/^\d{10}$/.test(epoch || '') ? new Date(Number(epoch) * 1000).toISOString() : null)
-    return { url, postId, postedAt, text: textOf(article), photos: photosOf(article), author: authorOf(article) }
+    return { url, postId, postedAt, text: textOf(container, Boolean(url)), photos: photosOf(container), author: authorOf(container) }
+  }
+
+  function scanFacebook() {
+    const cards = new Set()
+    let expanded = false
+    for (const container of document.querySelectorAll(facebookCards)) {
+      if (container.parentElement?.closest('[role="article"]') || container.matches('[aria-busy="true"]')) continue
+      let ancestor = container.parentElement?.closest(facebookCards)
+      while (ancestor && !cards.has(ancestor)) ancestor = ancestor.parentElement?.closest(facebookCards)
+      if (ancestor) continue
+
+      const post = facebookPost(container)
+      if (!post.text && !post.photos.length) continue
+      cards.add(container)
+
+      // A linkless excerpt and its full text hash differently.
+      const draft = expansionDrafts.get(container)
+      const prefix = draft?.text.replace(/\s*(?:\u2026|\.{3})?\s*(?:see more)?$/i, '')
+      const draftHash = prefix && !draft.url && post.text.startsWith(prefix)
+        ? hash(draft.text.slice(0, 500).toLowerCase()) : ''
+      harvest(post, draftHash)
+      if (expandSeeMore(container, post)) expanded = true
+    }
+    if (expanded) {
+      const timer = setTimeout(() => {
+        expansionTimers.delete(timer)
+        requestScan()
+      }, 500)
+      expansionTimers.add(timer)
+    }
   }
 
   function imagesOf(element, allowed) {
@@ -173,14 +229,13 @@
     })
   }
 
-  function harvest(post) {
+  function harvest(post, draftHash = '') {
     if (!post || (!post.text && !post.photos.length)) return
-    if (platform === 'facebook' && post.text.length < 20 && !post.photos.length) return
     const th = post.text ? hash(post.text.slice(0, 500).toLowerCase()) : ''
     const fallback = th && 'h:' + th
     const key = platform === 'wa_channel' ? (post.postId || fallback) : (post.url || post.postId || fallback)
     if (!key || sent.has(key) || (fallback && sent.has(fallback))) return
-    const existingKey = posts.has(key) ? key : (th && textIndex.get(th)) || ''
+    const existingKey = posts.has(key) ? key : textIndex.get(th) || textIndex.get(draftHash)
     if (existingKey) {
       const existing = posts.get(existingKey)
       const photos = [...new Set([...existing.photos, ...post.photos])]
@@ -203,21 +258,34 @@
 
   function scan() {
     if (!capturing) return
-    if (platform === 'facebook' && !location.pathname.startsWith('/groups/')) return
-    if (platform === 'wa_channel') channelPosts().forEach(harvest)
-    else {
-      const selector = platform === 'facebook' ? 'div[role="article"]'
-        : location.hostname === 'old.reddit.com' ? '.thing.link:not(.promoted):not(.promotedlink)'
+    clearTimeout(throttleTimer)
+    throttleTimer = 0
+    lastScan = performance.now()
+    if (platform === 'facebook') {
+      if (!location.pathname.startsWith('/groups/')) return
+      scanFacebook()
+    } else if (platform === 'wa_channel') {
+      for (const post of channelPosts()) harvest(post)
+    } else {
+      const selector = location.hostname === 'old.reddit.com' ? '.thing.link:not(.promoted):not(.promotedlink)'
         : 'shreddit-post:not([promoted]):not([is-promoted])'
-      const extract = platform === 'facebook' ? facebookPost : redditPost
-      for (const element of document.querySelectorAll(selector)) harvest(extract(element))
+      for (const element of document.querySelectorAll(selector)) harvest(redditPost(element))
     }
     render()
   }
 
-  function schedule(ms = 350) {
-    clearTimeout(scanTimer)
-    scanTimer = setTimeout(scan, ms)
+  function requestScan() {
+    if (!capturing) return
+    const delay = scanInterval - (performance.now() - lastScan)
+    if (delay <= 0) scan()
+    else if (!throttleTimer) throttleTimer = setTimeout(scan, Math.ceil(delay))
+  }
+
+  function schedule() {
+    if (!capturing) return
+    requestScan()
+    clearTimeout(trailingTimer)
+    trailingTimer = setTimeout(scan, 350)
   }
 
   // ---------- persistence ----------
@@ -242,8 +310,6 @@
   }
 
   // ---------- capture control ----------
-  const onScroll = () => schedule(300)
-
   function start() {
     statusMessage = ''
     statusError = false
@@ -251,16 +317,20 @@
     observer = observer || new MutationObserver(records => {
       if (records.some(record => !root?.contains(record.target))) schedule()
     })
-    observer.observe(document.body, { childList: true, subtree: true })
-    window.addEventListener('scroll', onScroll, { passive: true, capture: true })
+    observer.observe(document.body, { childList: true, characterData: true, subtree: true })
+    window.addEventListener('scroll', schedule, { passive: true, capture: true })
     scan()
   }
 
   function pause() {
     capturing = false
     if (observer) observer.disconnect()
-    window.removeEventListener('scroll', onScroll, true)
-    clearTimeout(scanTimer)
+    window.removeEventListener('scroll', schedule, true)
+    clearTimeout(throttleTimer)
+    throttleTimer = 0
+    clearTimeout(trailingTimer)
+    for (const timer of expansionTimers) clearTimeout(timer)
+    expansionTimers.clear()
     render()
   }
 
