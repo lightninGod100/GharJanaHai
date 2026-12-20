@@ -4,6 +4,7 @@ Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Chec
 
 ## 2026-12-21 · Portal photo recovery and Chrome capture
 
+- **Chrome capture photos.** The drain checks up to four captured image URLs and attaches the first room photo that passes moderation and quality checks. Photo failures leave published listings live. TypeScript passed and all 81 focused Vitest tests passed.
 - **NoBroker CDN photo recovery (`4c5755d`).** Sniffed JPEG and WebP magic bytes on CDN responses labeled `text/plain` or `application/octet-stream`. All 34 focused tests passed. Photos were recovered for 3/3 live NoBroker listings, bringing photo coverage to 47/50.
 - **NextFlat detail-page photos (`6421ef8`).** Extracted `/api/uploads/` photo URLs directly from listing pages, removing the page-1 search dependency, and fixed `record_photo_rejection` to accept NextFlat. All 38 focused tests passed. The live run attached photos for 19/30 NextFlat listings with zero queue errors.
 - **Unified Chrome Capture Extension 0.2.0 and async inbox (`e448174`, `58b9473`, `a92dab5`, `14ff178`).** Added capture for Facebook groups, Reddit (`/r/...`) and web channels. Facebook capture uses modern feed selectors, a 300 ms scroll throttle and non-blocking “See more” expansion. `chrome-push` enqueues captures and returns `202 Accepted` immediately. A Vault-backed `pg_cron` job drains the inbox every five minutes. All 38 Vitest tests and 8 Playwright mock-feed tests passed. The live run processed 171/171 Reddit posts and produced 43 live Reddit listings.

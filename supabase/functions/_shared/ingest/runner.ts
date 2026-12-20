@@ -51,6 +51,8 @@ type Stats = {
 type RunStatus = 'ok' | 'partial' | 'failed' | 'blocked'
 type ItemStage = 'duplicate' | 'skipped_prefilter' | 'rejected_intent' | 'extracted' | 'queued' | 'failed' | 'published'
 
+type ItemResult = { stage: ItemStage; listingId?: string }
+
 const encoder = new TextEncoder()
 const kolkata = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', dateStyle: 'short' })
 const maxItems = 15
@@ -186,7 +188,7 @@ export function createIngestProcessor(config: IngestConfig) {
     localities: Locality[],
     stats: Pick<Stats, 'llm_calls' | 'llm_tokens' | 'geocode_calls'>, providerFetch: typeof fetch,
     { skipSourceFetch = false } = {},
-  ): Promise<{ stage: ItemStage } | { defer: string; failed?: boolean }> {
+  ): Promise<ItemResult | { defer: string; failed?: boolean }> {
     const text = candidate.raw_text.slice(0, 12_000)
     const rawText = redactPhones(text).slice(0, 12_000)
     const normalized = normText(text)
@@ -211,12 +213,16 @@ export function createIngestProcessor(config: IngestConfig) {
       raw_text: rawText, norm_text: normalized, text_hash: textHash, phone_hashes: phones,
     }
 
-    async function save(stage: ItemStage, fields: object = {}, ready = false): Promise<{ stage: ItemStage }> {
+    async function save(stage: ItemStage, fields: object = {}, ready = false): Promise<ItemResult> {
       const saved = await rpc('ingest_save_item', { p_item: { ...base, posted_at: postedAt, stage, ...fields } })
       if (!isRecord(saved) || !isStage(saved.stage)) throw new Error('Invalid ingest item response')
       if (ready && saved.stage === 'queued' && typeof saved.id === 'string') {
         const published = await rpc('ingest_auto_publish', { p_item: saved.id }).catch(() => null)
-        if (isRecord(published) && published.state === 'approved') return { stage: 'published' }
+        if (isRecord(published) && published.state === 'approved') {
+          return typeof published.listing_id === 'string'
+            ? { stage: 'published', listingId: published.listing_id }
+            : { stage: 'published' }
+        }
       }
       return { stage: saved.stage }
     }

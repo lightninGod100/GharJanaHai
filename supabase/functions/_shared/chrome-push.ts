@@ -1,7 +1,10 @@
 import { isRecord } from './import-gateway.ts'
 import { createIngestProcessor, matchesSecret, type IngestConfig } from './ingest/runner.ts'
+import { createIngestedPhotoStorage, downloadPhoto } from './ingested-photo.ts'
+import { moderateImage, scoreRoomPhoto } from './photo-guard.ts'
 import { normText, sha256Hex } from './ingest/normalize.ts'
 
+const capturePhotoHosts = ['fbcdn.net', 'redd.it', 'whatsapp.net']
 const maxPosts = 200
 const maxBytes = 2_000_000
 const cors = {
@@ -82,7 +85,7 @@ async function normalizePost(value: unknown) {
     posted_at: postedDate(value.postedAt),
     raw_text: text,
     photos: Array.isArray(value.photos) ? value.photos.slice(0, 20)
-      .flatMap(photo => parseUrl(photo)?.href ?? []) : [],
+      .filter((photo): photo is string => parseUrl(photo) !== null) : [],
   }
 }
 
@@ -110,18 +113,38 @@ async function readPayload(request: Request): Promise<unknown> {
 
 export function createChromePushHandler(config: IngestConfig) {
   const { rpc, loadLocalities, processCandidate, externalFetch } = createIngestProcessor(config)
+  const { attachPhoto } = createIngestedPhotoStorage(config, rpc, config.backendFetch ?? fetch)
   const reply = (data: object, status: number) => Response.json(data, { status, headers: cors })
 
   async function drain(limit: number) {
     const localities = await loadLocalities()
     const items = await rpc('claim_chrome_push_batch', { p_limit: limit }) as InboxItem[]
-    const summary = { drained: items.length, published: 0, queued: 0, duplicate: 0, skipped: 0, errors: 0 }
+    const summary = { drained: items.length, published: 0, photos_attached: 0, queued: 0, duplicate: 0, skipped: 0, errors: 0 }
     const sources = new Map<string, Promise<unknown>>()
     const stats = { llm_calls: 0, llm_tokens: 0, geocode_calls: 0 }
     const signal = AbortSignal.timeout(105_000)
     const providerFetch: typeof fetch = (input, init) => externalFetch(input, {
       ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal,
     })
+
+    async function attachCapturedPhoto(item: InboxItem, listingId: string, openAIKey: string) {
+      for (const url of item.photos.slice(0, 4)) {
+        if (signal.aborted) break
+        try {
+          const photo = await downloadPhoto(url, providerFetch, capturePhotoHosts)
+          if (!photo) continue
+          const moderation = await moderateImage(photo.bytes, photo.mime, openAIKey, providerFetch)
+          if (!moderation.safe) continue
+          const score = await scoreRoomPhoto(photo.bytes, photo.mime, openAIKey, providerFetch)
+          if (!score.is_real_room || score.is_flyer_or_screenshot || score.quality_score < 3) continue
+          await attachPhoto(listingId, item.platform, url, photo, score.quality_score)
+          summary.photos_attached++
+          return
+        } catch {
+          console.warn('Chrome push photo attempt failed', { listingId, platform: item.platform })
+        }
+      }
+    }
 
     async function processItem(item: InboxItem) {
       let state = 'pending'
@@ -155,6 +178,9 @@ export function createChromePushHandler(config: IngestConfig) {
           error = null
           const stage = outcome.stage
           count = stage === 'published' || stage === 'queued' || stage === 'duplicate' ? stage : 'skipped'
+          if (stage === 'published' && outcome.listingId && item.photos.length && config.openAIKey) {
+            await attachCapturedPhoto(item, outcome.listingId, config.openAIKey)
+          }
         }
       } catch {
         if (signal.aborted) error = 'Drain time budget exceeded'
