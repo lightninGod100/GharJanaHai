@@ -2,14 +2,15 @@
 //
 //   node --experimental-strip-types scripts/sync-reddit-photos.ts --dry-run --limit=3
 //   node --experimental-strip-types scripts/sync-reddit-photos.ts --dry-run --source=magicbricks --limit=3
+//   node --experimental-strip-types scripts/sync-reddit-photos.ts --check-magicbricks-availability --limit=50
+//   node --experimental-strip-types scripts/sync-reddit-photos.ts --report-magicbricks-review --limit=100
 //   SUPABASE_URL=... SUPABASE_SERVICE_ROLE_KEY=... node --experimental-strip-types scripts/sync-reddit-photos.ts --limit=20
 //
 // Candidates are read through the linked Supabase CLI (read-only). Writes reuse the enrich-photos
 // pipeline exactly: bucket `tenant-listing-photos`, keys `<listing>/<uuid>/{thumb,detail}-<sha256>.<ext>`,
 // then `public.attach_ingested_photo` (source_origin 'reddit' | 'magicbricks', state 'attached', moderation 'approved').
 // --source=all|reddit|magicbricks (default all); with `all`, --limit is shared (each source gets at least half).
-// MagicBricks: only photos of the listed property itself are used (its `.mb-ldp__dtls__photo` gallery, or failing
-// that, files prefixed by the decoded property id), never the "similar properties" photos on the same page.
+// MagicBricks requires the same final detail-page ID and an exact property ID prefix on every image.
 //
 // Safety: on any CAPTCHA, human-verification, login wall or block page the run stops immediately.
 // It never tries to solve or bypass an anti-bot challenge.
@@ -17,17 +18,24 @@ import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { chromium, type Browser, type Page } from '@playwright/test'
+import { isMagicBricksPropertyPhoto, magicBricksPropertyId } from '../supabase/functions/_shared/ingest/magicbricks.ts'
 
 type Source = 'reddit' | 'magicbricks'
 type Candidate = { id: string; source_url: string; source: Source }
 type Photo = { bytes: Uint8Array<ArrayBuffer>; mime: 'image/jpeg' | 'image/webp'; url: string }
 
 const args = process.argv.slice(2)
-const dryRun = args.includes('--dry-run')
+const reportReview = args.includes('--report-magicbricks-review')
+const checkAvailability = reportReview || args.includes('--check-magicbricks-availability')
+const dryRun = checkAvailability || args.includes('--dry-run')
 const headed = args.includes('--headed')
 const limitArg = args.find(arg => arg.startsWith('--limit='))?.split('=')[1]
 const limit = Math.min(100, Math.max(1, Number.parseInt(limitArg ?? '20', 10) || 20))
-const sourceArg = args.find(arg => arg.startsWith('--source='))?.split('=')[1] ?? 'all'
+const requestedSource = args.find(arg => arg.startsWith('--source='))?.split('=')[1]
+if (checkAvailability && requestedSource && requestedSource !== 'magicbricks') {
+  throw new Error('--check-magicbricks-availability only supports --source=magicbricks')
+}
+const sourceArg = requestedSource ?? (checkAvailability ? 'magicbricks' : 'all')
 if (!['all', 'reddit', 'magicbricks'].includes(sourceArg)) throw new Error('--source must be all, reddit or magicbricks')
 const sources = (sourceArg === 'all' ? ['reddit', 'magicbricks'] : [sourceArg]) as Source[]
 
@@ -61,8 +69,13 @@ function query<T>(sql: string): T[] {
   const output = execFileSync(process.execPath, [cli, 'db', 'query', '--remote', '--read-only', '--output-format', 'json', sql], {
     encoding: 'utf8', timeout: 60_000, stdio: ['ignore', 'pipe', 'pipe'],
   })
-  const json = output.slice(output.indexOf('{'))
-  return (JSON.parse(json) as { rows: T[] }).rows
+  // Scheduled and interactive CLI runs can return a bare array or a rows envelope.
+  const payload: unknown = JSON.parse(output)
+  if (Array.isArray(payload)) return payload as T[]
+  if (payload && typeof payload === 'object' && 'rows' in payload && Array.isArray(payload.rows)) {
+    return payload.rows as T[]
+  }
+  throw new Error('Supabase CLI did not return query rows.')
 }
 
 const livePune = (source: Source, extra = '') => `
@@ -73,8 +86,9 @@ const livePune = (source: Source, extra = '') => `
   join private.cities c on c.id = loc.city_id and c.slug = 'pune'
   where cp.source_url ~* '${sourceUrlPatterns[source]}'
     and l.state = 'published' and not l.is_demo
+    ${reportReview ? 'and not l.is_test and cp.revoked_at is null and cp.verified_at is not null' : ''}
     and (l.expires_at is null or l.expires_at > now())
-    and not exists (select 1 from private.room_photos p where p.listing_id = l.id and p.state = 'attached')
+    ${checkAvailability ? '' : "and not exists (select 1 from private.room_photos p where p.listing_id = l.id and p.state = 'attached')"}
     ${extra}
   order by l.id, cp.source_url`
 
@@ -153,27 +167,16 @@ async function extractPhotoUrls(page: Page) {
   return groupPhotos(urls)
 }
 
-// MagicBricks detail URLs end in `&id=<hex>`, the hex of e.g. `MB73954535`; photo files start with `73954535_`.
-function magicbricksPropertyId(sourceUrl: string) {
-  const hex = /[?&]id=([0-9a-f]{6,40})(?:$|[&#])/i.exec(sourceUrl)?.[1]
-  if (!hex || hex.length % 2) return null
-  const decoded = Buffer.from(hex, 'hex').toString('latin1')
-  return /^[A-Z]{0,4}(\d{5,})$/.exec(decoded)?.[1] ?? null
-}
-
 const magicbricksSizeRank = ['Photo_h470_w1080', 'Photo_h600_w900', 'Photo_h300_w450', 'Photo_h310_w462']
 
 // Groups img.staticmb.com property photo variants by image file id; returns per image the variant URLs, preferred first.
-function groupMagicbricksPhotos(urls: string[], propertyId: string | null) {
+function groupMagicbricksPhotos(urls: string[], propertyId: string) {
   const groups = new Map<string, Set<string>>()
   for (const raw of urls) {
-    const url = URL.canParse(raw.replaceAll('&amp;', '&')) ? new URL(raw.replaceAll('&amp;', '&')) : null
-    if (!url || url.protocol !== 'https:' || url.hostname !== 'img.staticmb.com') continue
-    if (!url.pathname.startsWith('/mbphoto/property/')) continue
+    const value = raw.replaceAll('&amp;', '&')
+    if (!isMagicBricksPropertyPhoto(value, propertyId)) continue
+    const url = new URL(value)
     const file = url.pathname.split('/').pop() ?? ''
-    // Only the file name is tested: the path's random hash segment can contain words like "map" or "icon".
-    if (/logo|icon|avatar|profile|floor.?plan|layout|sprite|watermark|map/i.test(file)) continue
-    if ((propertyId && !file.startsWith(propertyId + '_')) || !/\.(jpe?g|webp)$/i.test(file)) continue
     const id = file.replace(/_\d+_\d+\.\w+$/, '')
     const variants = groups.get(id) ?? new Set<string>()
     variants.add(url.href)
@@ -209,10 +212,7 @@ async function extractMagicbricksPhotoUrls(page: Page, propertyId: string) {
     const galleryRoot = document.querySelector('.mb-ldp__dtls__photo')
     return { gallery: galleryRoot ? collect(galleryRoot) : [], page: collect(document.documentElement) }
   })
-  // The detail gallery belongs to this listing (its file names are not always prefixed by the id); the rest of the
-  // page also shows other properties, so outside the gallery only files prefixed by this property's id count.
-  const fromGallery = groupMagicbricksPhotos(gallery, null)
-  return fromGallery.length ? fromGallery : groupMagicbricksPhotos(all, propertyId)
+  return groupMagicbricksPhotos([...gallery, ...all], propertyId)
 }
 
 function jpegSize(bytes: Uint8Array, view: DataView) {
@@ -250,7 +250,7 @@ function webpSize(bytes: Uint8Array, view: DataView) {
 }
 
 // Same acceptance rules as enrich-photos: JPEG/WebP only (bucket rejects PNG), 6 kB–380 kB, room-like aspect.
-async function download(url: string): Promise<Photo | null> {
+async function download(url: string, source: Source): Promise<Photo | null> {
   const response = await fetch(url, {
     headers: { 'User-Agent': userAgent, Accept: 'image/webp,image/jpeg,image/*;q=0.8' },
     redirect: 'manual', signal: AbortSignal.timeout(10_000),
@@ -284,14 +284,17 @@ async function download(url: string): Promise<Photo | null> {
   const size = mime === 'image/jpeg' ? jpegSize(bytes, view) : webpSize(bytes, view)
   if (!size) return null
   const [width, height] = size
-  if (width < 280 || height < 180 || height / width < 0.4 || height / width > 2.1) return null
+  // MagicBricks preserves portrait proportions even in its 900x600 rendition.
+  const minWidth = source === 'magicbricks' ? 260 : 280
+  const maxRatio = source === 'magicbricks' ? 2.3 : 2.1
+  if (width < minWidth || height < 180 || height / width < 0.4 || height / width > maxRatio) return null
   return { bytes, mime, url }
 }
 
-async function firstUsable(variants: string[]) {
+async function firstUsable(variants: string[], source: Source) {
   // Largest variant first; full-size i.redd.it is often over the bucket limit, so fall back to smaller previews.
   for (const url of variants) {
-    const photo = await download(url)
+    const photo = await download(url, source)
     if (photo) return photo
   }
   return null
@@ -306,6 +309,15 @@ function supabaseClient() {
     ...(!serviceKey.startsWith('sb_secret_') && { Authorization: 'Bearer ' + serviceKey }),
   }
   const storageUrl = url + '/storage/v1/object/' + bucket
+
+  async function report(observations: { listing_id: string; reason: string; source_url: string; final_url: string }[]) {
+    const response = await fetch(url + '/rest/v1/rpc/record_listing_review_observations', {
+      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_observations: observations }), signal: AbortSignal.timeout(15_000),
+    })
+    if (!response.ok) throw new Error('Could not save listing review observations: HTTP ' + response.status)
+    return await response.json() as number
+  }
 
   async function attach(listing: string, photo: Photo, source: Source) {
     const hash = createHash('sha256').update(photo.bytes).digest('hex')
@@ -340,15 +352,17 @@ function supabaseClient() {
       throw error
     }
   }
-  return { attach }
+  return { attach, report }
 }
 
 async function main() {
   const client = dryRun ? null : supabaseClient()
+  const reviewClient = reportReview && !args.includes('--dry-run') ? supabaseClient() : null
+  const observations: Parameters<ReturnType<typeof supabaseClient>['report']>[0] = []
   const summary = { checked: 0, found_photos: 0, attached: 0, text_only: 0, blocked: 0, errors: 0 }
   const items = candidates()
   const counts = sources.map(source => `${items.filter(item => item.source === source).length} ${sourceNames[source]}`).join(' + ')
-  console.log(`${dryRun ? '[dry-run] ' : ''}${counts} live Pune listing(s) without an attached photo (limit ${limit}).`)
+  console.log(`${reviewClient ? '[review] ' : dryRun ? '[dry-run] ' : ''}${counts} live Pune listing(s)${checkAvailability ? ' to check for availability' : ' without an attached photo'} (limit ${limit}).`)
   if (!items.length) return console.log(JSON.stringify(summary))
 
   let browser: Browser | null = null
@@ -365,11 +379,42 @@ async function main() {
         const target = new URL(item.source_url)
         if (target.protocol !== 'https:' || !hostPatterns[item.source].test(target.hostname)) throw new Error('Unexpected source URL')
         if (item.source === 'reddit') target.hostname = 'www.reddit.com'
-        const propertyId = item.source === 'magicbricks' ? magicbricksPropertyId(item.source_url) : null
-        if (item.source === 'magicbricks' && !propertyId) throw new Error('Cannot read MagicBricks property id from source URL')
+        const propertyId = item.source === 'magicbricks' ? magicBricksPropertyId(item.source_url) : null
+        if (item.source === 'magicbricks' && !propertyId) {
+          console.log(`${label} unverified: missing exact property ID`)
+          continue
+        }
+        if (checkAvailability && index) await sleep(1500)
         const response = await page.goto(target.href, { waitUntil: 'domcontentloaded', timeout: 30_000 })
         await page.waitForLoadState('networkidle', { timeout: 8_000 }).catch(() => {})
         await assertNotBlocked(page, response?.status(), item.source)
+        if (propertyId) {
+          const sameProperty = magicBricksPropertyId(page.url()) === propertyId
+          const status = response?.status()
+          if (checkAvailability) {
+            const title = await page.title()
+            const heading = await page.locator('h1').first().textContent({ timeout: 1000 }).catch(() => '') ?? ''
+            const unavailable = sameProperty && await page.getByText(
+              /^(?:(?:(?:this|the) )?(?:property|listing) )?(?:(?:is )?no longer available|has expired|has been removed)[.!]?$/i,
+            ).filter({ visible: true }).count()
+            const outcome = status === 404 || status === 410 ? 'removed_candidate'
+              : status !== 200 ? 'unverified_http_status'
+              : !sameProperty ? 'different_destination'
+              : unavailable ? 'removed_candidate'
+              : /\bfor sale\b/i.test(title + ' ' + heading) ? 'sale_candidate'
+              : /\bfor rent\b|\brent\b.*\/month/i.test(title + ' ' + heading) ? 'rental_detail_seen'
+              : 'unverified_rental_status'
+            console.log(`${label} ${outcome} HTTP ${status ?? 'unknown'} ${page.url()}`)
+            if (reviewClient && !outcome.startsWith('unverified_')) observations.push({
+              listing_id: item.id, source_url: item.source_url, reason: outcome, final_url: page.url(),
+            })
+            continue
+          }
+          if (!sameProperty || status !== 200) {
+            console.log(`${label} unverified: final page is not the requested MagicBricks property detail (HTTP ${status ?? 'unknown'})`)
+            continue
+          }
+        }
         if (response && response.status() >= 400) {
           console.log(`${label} HTTP ${response.status()} → text_only  ${target.href}`)
           summary.text_only++
@@ -389,7 +434,7 @@ async function main() {
         // attach_ingested_photo keeps a single attached photo per listing, so attach the first usable one.
         let photo: Photo | null = null
         for (const variants of images) {
-          photo = await firstUsable(variants)
+          photo = await firstUsable(variants, item.source)
           if (photo) break
         }
         if (!photo) {
@@ -420,7 +465,11 @@ async function main() {
   } finally {
     await browser?.close()
   }
+  if (reviewClient && observations.length) {
+    console.log('Saved review observations: ' + await reviewClient.report(observations))
+  }
   console.log('Summary ' + JSON.stringify(summary))
+  if (summary.errors || summary.blocked) process.exitCode = 1
 }
 
 main().catch((error: unknown) => {

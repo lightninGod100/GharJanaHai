@@ -2,6 +2,20 @@
 
 Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Check the participant kit for the required submission format. [Official event page](https://www.geeksforgeeks.org/build-with-codex)
 
+## 2026-12-20 · MagicBricks listing identity and availability
+
+The user reported a ₹35,000 Wanowrie rental whose source link opened Aura Solis units for sale. The saved ingest record traced ₹35,000 to the rental search result observed on 16 Dec. The exact rental URL for `MB86446337` now redirects to project `MB50224535`.
+
+- **Implemented.** The [cloud enrichment function](supabase/functions/_shared/enrich-photos.ts) matches photos by decoded MagicBricks property ID, and the [local photo sync](scripts/sync-reddit-photos.ts) checks both the final detail URL and the image filename against that ID. Search misses remain eligible for retry. Explore and listing details label MagicBricks availability as unverified and identify the price as asking rent in the detail view.
+- **Observed in the read-only run.** All 31 published MagicBricks cards were checked. Two original URLs redirected to project pages, including the Wanowrie rental. The other 29 returned matching rental detail pages. The five-card photo dry run skipped both redirects and found no matching images for the other three. An inspection of existing image URLs flagged six previously attached photos whose filenames did not establish the property ID. Their provenance remains unverified.
+- **Verified.** Opus 5.5 High independently reviewed both attachment paths and found that a project redirect cannot pass the new identity checks. Codex addressed its URL suffix, browser compatibility and explicit removal notice findings. Missing IDs and matched images that fail validation are now skipped by future cloud batches after rejection is recorded. Eligible search misses still have no separate retry backoff. The focused ingest suite passed 50/50, the targeted Playwright detail suite passed 6/6, and the exact Wanowrie detail labels were verified at 390 px and 1440 px. Lint and build passed. The full Vitest run had 12 failed tests and a setup timeout across hosted fixtures and local test services. The independent run also exercised hosted integration fixtures, so those runs may have created temporary test data.
+- **Rollout status.** The code is local. The availability audit only logs observations. It does not change listing status, expiration or price, and the cloud functions and UI have not been deployed.
+
+```powershell
+node --experimental-strip-types scripts/sync-reddit-photos.ts --check-magicbricks-availability --limit=50
+node --experimental-strip-types scripts/sync-reddit-photos.ts --dry-run --source=magicbricks --limit=10
+```
+
 ## 2026-12-07 · Pune MVP requirements review
 
 **Prompt excerpt from the project chat**

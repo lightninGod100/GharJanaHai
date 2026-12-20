@@ -4,3 +4,15 @@
 .dev-button svg{display:block;width:15px;height:15px}
 .dev-unpublish [role="alert"]{flex-basis:100%;color:#863c2f;font-size:12px}
 .detail-dev-actions{margin-top:12px}
+.dev-button[aria-pressed="true"]{background:#863c2f;color:#fff;border-color:#863c2f}
+.dev-review-list{width:min(100%,980px);min-height:0;overflow:auto;margin-inline:auto;padding:20px 16px 40px}
+.dev-review-list h1{margin:0 0 16px}
+.dev-review-card{padding:14px 0;border-bottom:1px solid var(--seam)}
+.dev-review-card h3,.dev-review-card p{margin:0 0 8px}
+.dev-review-card a{text-decoration:underline;text-underline-offset:2px}
+.dev-review-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.dev-review-section{margin-bottom:24px}
+.dev-review-section h2{display:inline;font-size:1.1rem;margin:0 8px 0 0}
+.dev-review-section>p{margin:8px 0;color:var(--muted)}
+.dev-review-count{font-size:.85rem;font-weight:700}
+.dev-review-note{white-space:pre-wrap;overflow-wrap:anywhere}

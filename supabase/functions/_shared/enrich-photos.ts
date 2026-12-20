@@ -1,11 +1,13 @@
 import { timingSafeEqual } from 'node:crypto'
 import { locations, provider, record, rows } from './commute-matrix.ts'
 import { fetchPortalSearch } from './ingest/connectors.ts'
+import { isMagicBricksPropertyPhoto, magicBricksPropertyId } from './ingest/magicbricks.ts'
 import { moderateImage, scoreRoomPhoto } from './photo-guard.ts'
 
 type Config = {
   url: string
   serviceKey: string
+  anonKey?: string
   ingestSecret: string
   openAIKey: string
   geoapifyKey?: string
@@ -31,32 +33,54 @@ function attribute(tag: string, name: string) {
   return ''
 }
 
-async function findPhoto(item: Listing, portalPhotos: Map<string, string>, fetcher: typeof fetch) {
-  if (item.source_origin === 'magicbricks' || item.source_origin === 'nextflat') {
-    return portalPhotos.get(portalKey(item.source_url)) ?? null
+function noBrokerPhotos(html: string, url: URL) {
+  const propertyId = url.pathname.match(/\/([a-f0-9]{32})\/detail\/?$/i)?.[1]?.toLowerCase()
+  if (!propertyId) return []
+  const cover = [...html.matchAll(/<meta\b[^>]*>/gi)].find(([tag]) => attribute(tag, 'property').toLowerCase() === 'og:image')?.[0]
+  const gallery = html.match(/https:\/\/images\.nobroker\.in\/images\/[a-f0-9]{32}\/[a-z0-9_.-]+\.(?:jpe?g|webp)/gi) ?? []
+  const photos = new Map<string, string>()
+  for (const value of [cover ? attribute(cover, 'content') : '', ...gallery]) {
+    if (!URL.canParse(value)) continue
+    const image = new URL(value)
+    const prefix = `/images/${propertyId}/${propertyId}_`
+    if (image.origin !== 'https://images.nobroker.in' || image.username || image.password || !image.pathname.startsWith(prefix)) continue
+    const name = image.pathname.slice(prefix.length)
+    if (!/^[a-z0-9_.-]+\.(jpe?g|webp)$/i.test(name)) continue
+    const key = name.replace(/_(?:large|medium|small)(?=\.)/i, '')
+    if (!photos.has(key)) photos.set(key, image.href)
+    if (photos.size === 4) break
+  }
+  return [...photos.values()]
+}
+
+async function findPhotos(item: Listing, portalPhotos: Map<string, string>, fetcher: typeof fetch): Promise<string[]> {
+  if (item.source_origin === 'magicbricks') {
+    const propertyId = magicBricksPropertyId(item.source_url)
+    const photo = propertyId && portalPhotos.get('magicbricks:' + propertyId)
+    return photo && propertyId && isMagicBricksPropertyPhoto(photo, propertyId) ? [photo] : []
+  }
+  if (item.source_origin === 'nextflat') {
+    const photo = portalPhotos.get(portalKey(item.source_url))
+    return photo ? [photo] : []
   }
 
   const url = new URL(item.source_url)
   const telegram = item.source_origin === 'telegram'
   const validHost = telegram ? url.hostname === 't.me' : /^(?:[\w-]+\.)*nobroker\.in$/.test(url.hostname)
-  if (!validHost || url.protocol !== 'https:' || url.port || url.username || url.password) return null
+  if (!validHost || url.protocol !== 'https:' || url.port || url.username || url.password) return []
   if (telegram) url.searchParams.set('embed', '1')
   const response = await fetcher(url.href, {
     headers: browserHeaders, redirect: 'error', signal: AbortSignal.timeout(8_000),
   })
   if (!response.ok) throw new Error('Listing page request failed')
   const html = await response.text()
-  for (const [tag] of html.matchAll(telegram ? /<[\w-]+\b[^>]*>/gi : /<meta\b[^>]*>/gi)) {
-    if (telegram) {
-      if (!attribute(tag, 'class').split(/\s+/).includes('tgme_widget_message_photo_wrap')) continue
-      const photo = attribute(tag, 'style').match(/background-image\s*:\s*url\(\s*(['"]?)(https:\/\/[^\s'"<>]+?)\1\s*\)/i)?.[2]
-      if (photo) return photo.replaceAll('&amp;', '&')
-    } else if (attribute(tag, 'property').toLowerCase() === 'og:image') {
-      const photo = attribute(tag, 'content')
-      if (photo && !/logo|default|placeholder|no_image|assets\/images/i.test(photo)) return photo.replaceAll('&amp;', '&')
-    }
+  if (!telegram) return noBrokerPhotos(html, url)
+  for (const [tag] of html.matchAll(/<[\w-]+\b[^>]*>/gi)) {
+    if (!attribute(tag, 'class').split(/\s+/).includes('tgme_widget_message_photo_wrap')) continue
+    const photo = attribute(tag, 'style').match(/background-image\s*:\s*url\(\s*(['"]?)(https:\/\/[^\s'"<>]+?)\1\s*\)/i)?.[2]
+    if (photo) return [photo.replaceAll('&amp;', '&')]
   }
-  return null
+  return []
 }
 
 function jpegSize(bytes: Uint8Array, view: DataView) {
@@ -103,8 +127,8 @@ async function downloadPhoto(photoUrl: string, fetcher: typeof fetch) {
   const response = await fetcher(url.href, { redirect: 'error', signal: AbortSignal.timeout(8_000) })
   if (!response.ok) throw new Error('Image request failed')
   const header = response.headers.get('Content-Type')?.split(';')[0]?.trim().toLowerCase()
-  const mime = header === 'image/jpg' ? 'image/jpeg' : header
-  if ((mime !== 'image/jpeg' && mime !== 'image/webp') || !response.body) {
+  const supportedType = !header || ['image/jpeg', 'image/jpg', 'image/webp', 'text/plain', 'application/octet-stream'].includes(header)
+  if (!supportedType || !response.body) {
     await response.body?.cancel()
     return null
   }
@@ -125,11 +149,12 @@ async function downloadPhoto(photoUrl: string, fetcher: typeof fetch) {
   if (length < 6000) return null
   const bytes = buffer.subarray(0, length)
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
-  const size = mime === 'image/jpeg' ? jpegSize(bytes, view) : webpSize(bytes, view)
+  const jpeg = jpegSize(bytes, view)
+  const size = jpeg ?? webpSize(bytes, view)
   if (!size) return null
   const [width, height] = size
   if (width < 280 || height < 180 || height / width < 0.4 || height / width > 2.1) return null
-  return { bytes, mime }
+  return { bytes, mime: jpeg ? 'image/jpeg' as const : 'image/webp' as const }
 }
 
 export function createEnrichPhotos(config: Config) {
@@ -142,9 +167,9 @@ export function createEnrichPhotos(config: Config) {
   }
   const storageUrl = config.url + '/storage/v1/object/tenant-listing-photos'
 
-  async function rpc<T>(name: string, args = {}) {
+  async function rpc<T>(name: string, args = {}, requestHeaders = headers) {
     const response = await fetcher(config.url + '/rest/v1/rpc/' + name, {
-      method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' },
+      method: 'POST', headers: { ...requestHeaders, 'Content-Type': 'application/json' },
       body: JSON.stringify(args), signal: AbortSignal.timeout(8_000),
     })
     if (!response.ok) throw new Error(name + ' failed')
@@ -166,6 +191,11 @@ export function createEnrichPhotos(config: Config) {
     }
 
     const body = await request.json().catch(() => null)
+    const retryIds: unknown = body?.action === 'retry_nobroker_photos' ? body.listing_ids : undefined
+    if (body?.action === 'retry_nobroker_photos' && (
+      !Array.isArray(retryIds) || retryIds.length < 1 || retryIds.length > 3 ||
+      !retryIds.every(id => typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))
+    )) return Response.json({ error: 'Provide one to three listing IDs' }, { status: 400 })
     if (body?.action === 'refresh_commutes') {
       if (!config.geoapifyKey) return Response.json({ error: 'Geoapify is unavailable' }, { status: 503 })
       try {
@@ -192,7 +222,7 @@ export function createEnrichPhotos(config: Config) {
     }
 
     const summary = { cleaned: 0, processed: 0, attached: 0, flagged_nsfw: 0, rejected_quality: 0, skipped: 0, errors: 0 }
-    try {
+    if (!Array.isArray(retryIds)) try {
       const { lease, batch } = await rpc<Cleanup>('claim_expired_photo_cleanup')
       if (batch.length) {
         const deleted = await removeObjects(batch.flat()).catch(() => null)
@@ -208,7 +238,19 @@ export function createEnrichPhotos(config: Config) {
     const limit = Number.isFinite(body?.limit) ? Math.min(20, Math.max(1, Math.trunc(body.limit))) : 12
     let items: Listing[]
     try {
-      items = await rpc<Listing[]>('listings_needing_photos', { p_limit: limit })
+      if (Array.isArray(retryIds)) {
+        if (!config.anonKey) return Response.json({ error: 'Public catalog key is unavailable' }, { status: 503 })
+        items = []
+        for (const id of new Set<string>(retryIds)) {
+          const detail = await rpc<unknown>('listing_detail', { p_ref: { kind: 'vacancy', id } }, { apikey: config.anonKey })
+          if (record(detail) && detail.is_demo === false && detail.thumbnail_key === null &&
+            typeof detail.source_url === 'string' && /^https:\/\/(?:www\.)?nobroker\.in\/property\//i.test(detail.source_url)) {
+            items.push({ id, source_url: detail.source_url, source_origin: 'nobroker' })
+          }
+        }
+      } else {
+        items = await rpc<Listing[]>('listings_needing_photos', { p_limit: limit })
+      }
     } catch {
       summary.errors++
       return Response.json(summary)
@@ -222,7 +264,8 @@ export function createEnrichPhotos(config: Config) {
       magicbricksSearchFailed = search.status !== 'ok'
       if (magicbricksSearchFailed) summary.errors++
       for (const item of search.items) {
-        if (item.photo_urls?.[0]) portalPhotos.set(portalKey(item.canonical_url), item.photo_urls[0])
+        const propertyId = magicBricksPropertyId(item.canonical_url)
+        if (propertyId && item.photo_urls?.[0]) portalPhotos.set('magicbricks:' + propertyId, item.photo_urls[0])
       }
     }
     if (items.some(item => item.source_origin === 'nextflat')) {
@@ -239,36 +282,50 @@ export function createEnrichPhotos(config: Config) {
       if (item.source_origin === 'nextflat' && nextflatSearchFailed) continue
       summary.processed++
       try {
-        const photoUrl = await findPhoto(item, portalPhotos, fetcher)
-        const photo = photoUrl && await downloadPhoto(photoUrl, fetcher)
-        if (!photoUrl || !photo) {
-          await rpc('record_photo_rejection', {
+        const photoUrls = await findPhotos(item, portalPhotos, fetcher)
+        let rejection: { status: 'no_photo_found' | 'rejected_quality' | 'flagged_nsfw'; url: string } = {
+          status: 'no_photo_found', url: photoUrls[0] ?? '',
+        }
+        let approved: { photo: NonNullable<Awaited<ReturnType<typeof downloadPhoto>>>; url: string; score: number } | null = null
+        let downloadFailed = false
+        for (const url of photoUrls) {
+          const photo = await downloadPhoto(url, fetcher).catch(error => {
+            if (item.source_origin !== 'nobroker') throw error
+            downloadFailed = true
+            return null
+          })
+          if (!photo) continue
+          const moderation = await moderateImage(photo.bytes, photo.mime, config.openAIKey, fetcher)
+          if (moderation.flaggedCategories.includes('moderation_unavailable')) throw new Error('Photo moderation unavailable')
+          if (!moderation.safe) {
+            rejection = { status: 'flagged_nsfw', url }
+            break
+          }
+          const score = await scoreRoomPhoto(photo.bytes, photo.mime, config.openAIKey, fetcher)
+          if (!score.is_real_room || score.is_flyer_or_screenshot || score.quality_score < 3) {
+            rejection = { status: 'rejected_quality', url }
+            continue
+          }
+          approved = { photo, url, score: score.quality_score }
+          break
+        }
+        if (!approved) {
+          if (downloadFailed && rejection.status !== 'flagged_nsfw') {
+            summary.errors++
+            continue
+          }
+          // Search coverage is partial, and a missing rendition can be temporary.
+          // Missing IDs and matched photos that fail validation can be ruled out without relying on search coverage.
+          if (item.source_origin !== 'magicbricks' || rejection.url || !magicBricksPropertyId(item.source_url)) await rpc('record_photo_rejection', {
             p_listing: item.id, p_source_origin: item.source_origin,
-            p_status: 'no_photo_found', p_source_image_url: photoUrl ?? '',
+            p_status: rejection.status, p_source_image_url: rejection.url,
           }).catch(() => { summary.errors++ })
-          summary.skipped++
+          summary[rejection.status === 'no_photo_found' ? 'skipped' : rejection.status]++
           continue
         }
 
-        const { bytes, mime } = photo
-        const args = { p_listing: item.id, p_source_origin: item.source_origin, p_source_image_url: photoUrl }
-        const moderation = await moderateImage(bytes, mime, config.openAIKey, fetcher)
-        if (moderation.flaggedCategories.includes('moderation_unavailable')) {
-          summary.errors++
-          continue
-        }
-        if (!moderation.safe) {
-          await rpc('record_photo_rejection', { ...args, p_status: 'flagged_nsfw' })
-          summary.flagged_nsfw++
-          continue
-        }
-
-        const score = await scoreRoomPhoto(bytes, mime, config.openAIKey, fetcher)
-        if (!score.is_real_room || score.is_flyer_or_screenshot || score.quality_score < 3) {
-          await rpc('record_photo_rejection', { ...args, p_status: 'rejected_quality' })
-          summary.rejected_quality++
-          continue
-        }
+        const { bytes, mime } = approved.photo
+        const args = { p_listing: item.id, p_source_origin: item.source_origin, p_source_image_url: approved.url }
 
         const digest = await crypto.subtle.digest('SHA-256', bytes)
         const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
@@ -292,7 +349,7 @@ export function createEnrichPhotos(config: Config) {
         }
         const attached = await rpc<{ attached: boolean }>('attach_ingested_photo', {
           ...args, p_thumbnail_key: thumbKey, p_detail_key: detailKey,
-          p_thumbnail_hash: hash, p_detail_hash: hash, p_quality_score: score.quality_score,
+          p_thumbnail_hash: hash, p_detail_hash: hash, p_quality_score: approved.score,
         })
         if (!attached.attached) throw new Error('Photo attachment failed')
         summary.attached++

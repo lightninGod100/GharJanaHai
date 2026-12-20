@@ -1,7 +1,7 @@
 import { useState,type ReactNode } from 'react'
 import { useMutation,useQuery,useQueryClient } from '@tanstack/react-query'
 import { Link, NavLink } from 'react-router-dom'
-import { claimShare,decideShare,getQueue,getReports,isCurator,listingAction,resolveReport,type QueueItem } from './data'
+import { claimShare,decideShare,getIncompleteIngest,getQueue,getReports,isCurator,listingAction,resolveReport,type QueueItem } from './data'
 import './curation.css'
 
 export function CuratorOnly({owner,children}:{owner:string;children:ReactNode}) {
@@ -19,6 +19,7 @@ export function CuratorQueue({owner}:{owner:string}) {
   const cache=useQueryClient()
   const key=['hunt',owner,'curation']
   const queue=useQuery({queryKey:key,queryFn:({signal})=>getQueue(signal),retry:false})
+  const incomplete=useQuery({queryKey:['hunt',owner,'incomplete-ingest'],queryFn:({signal})=>getIncompleteIngest(signal),retry:false})
   async function refresh() {
     await Promise.all([cache.invalidateQueries({queryKey:key}),cache.invalidateQueries({queryKey:['public-catalog']}),
       cache.invalidateQueries({queryKey:['public-listing']})])
@@ -29,6 +30,18 @@ export function CuratorQueue({owner}:{owner:string}) {
     {queue.error && <p role="alert">{queue.error.message}</p>}
     {queue.data?.length===0 && <p>No submissions yet.</p>}
     {queue.data?.map(item=><QueueCard key={item.id} item={item} refresh={refresh}/>)}
+    <section className="hunt-panel" aria-labelledby="incomplete-intake">
+      <h2 id="incomplete-intake">Incomplete imports</h2>
+      {incomplete.isPending && <p role="status">Loading incomplete imports…</p>}
+      {incomplete.isError && <p role="alert">Could not load incomplete imports. <button className="hunt-secondary" onClick={()=>void incomplete.refetch()}>Try again</button></p>}
+      {incomplete.data?.length===0 && <p>No incomplete imports.</p>}
+      <ul>{incomplete.data?.map(item=><li key={item.id}>
+        <strong>{item.source}</strong>
+        <p>{item.flags.map(flag=>flag.replaceAll('_',' ')).join(', ') || 'Extraction needs review'}</p>
+        {item.excerpt&&<p>{item.excerpt}</p>}
+        {item.canonical_url&&<a href={item.canonical_url} target="_blank" rel="noopener noreferrer">Open original</a>}
+      </li>)}</ul>
+    </section>
     <ListingReports owner={owner}/>
   </div>
 }

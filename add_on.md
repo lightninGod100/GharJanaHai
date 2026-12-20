@@ -52,4 +52,14 @@ Ideas intentionally kept out of the MVP scope, recorded cleanly so we can build 
 - **In Postgres (₹0, anytime):** Reuse `private.usage_daily` to add per-user daily caps on room posts, flat searches, intro requests, and support tickets, plus a per-session burst cap on `track_event`.
 - **With custom domain (Cloudflare Free):** Enable Cloudflare **Bot Fight Mode**, add a free **Rate Limiting Rule** (e.g. 60 req/min per IP), and optionally add Turnstile on public support/waitlist forms.
 
+---
+
+## 4. Recheck the Full Integration Suite Before a Broader Release
+
+Deferred while other work proceeds. The 50 focused MagicBricks ingest tests and six listing-detail browser tests passed. The full suite reported 12 failed tests and four skipped after a setup timeout. An unchanged checkout was not tested, so the baseline is unconfirmed.
+
+- Start the local import test service and configure the waitlist test binding before rerunning those suites.
+- Investigate the hosted Supabase catalog, saved-listing, and homepage fixture failures. Rerun the commute suite after its setup request succeeds.
+- Compare failures against an unchanged checkout using the same environment before classifying them as regressions. See the [Codex evidence pack](CODEX-EVIDENCE.md#2026-12-20--magicbricks-listing-identity-and-availability) for the original verification results.
+
 

@@ -3,6 +3,7 @@ import { createEnrichPhotos } from '../../supabase/functions/_shared/enrich-phot
 import { expect, it, vi } from 'vitest'
 import { moderateImage, scoreRoomPhoto } from '../../supabase/functions/_shared/photo-guard'
 import { fetchPortalSearch, fetchTelegramChannel } from '../../supabase/functions/_shared/ingest/connectors'
+import { magicBricksPropertyId } from '../../supabase/functions/_shared/ingest/magicbricks'
 
 const bytes = new Uint8Array([1, 2, 3])
 const mime = 'image/jpeg'
@@ -48,16 +49,31 @@ it('extracts HTTPS photo URLs from the Telegram message', async () => {
   expect(result.items[0]?.photo_urls).toEqual(['https://cdn.example/room.jpg?a=1&b=2'])
 })
 
-it('extracts up to three non-logo MagicBricks photos', async () => {
-  const photos = ['a', 'b', 'c', 'd'].map(name => 'https://cdn.example/' + name + '.jpg')
+it('only extracts MagicBricks photos with the exact property ID', async () => {
+  const photos = [1, 2, 3, 4].map(index => `https://img.staticmb.com/mbphoto/property/86446337_${index}_room.jpg`)
+  const unrelated = 'https://img.staticmb.com/mbphoto/property/50224535_1_project.jpg'
   const fixture = { '@type': 'ItemList', itemListElement: [
-    { url: 'https://www.magicbricks.com/propertyDetails/room?id=123',
-      image: ['https://cdn.example/logo.png', ...photos] },
-    { url: 'https://www.magicbricks.com/propertyDetails/flat?id=124', image: { url: photos[0] } },
+    { url: 'https://www.magicbricks.com/propertyDetails/room?id=4d423836343436333337',
+      image: [unrelated, ...photos] },
+    { url: 'https://www.magicbricks.com/propertyDetails/flat?id=4d423836373736323831', image: { url: photos[0] } },
   ] }
   const result = await fetchPortalSearch('magicbricks_pune', {}, async () =>
     new Response(`<script type="application/ld+json">${JSON.stringify(fixture)}</script>`))
-  expect(result.items.map(item => item.photo_urls)).toEqual([photos.slice(0, 3), [photos[0]]])
+  expect(result.items.map(item => item.photo_urls)).toEqual([photos.slice(0, 3), undefined])
+})
+
+it('recognizes rental detail URL formats and rejects project and ambiguous IDs', () => {
+  const base = 'https://www.magicbricks.com/propertyDetails/Wanowrie'
+  const id = '4d423836343436333337'
+  for (const suffix of ['&id=', '?id=', '%26id%3D']) {
+    expect(magicBricksPropertyId(base + suffix + id)).toBe('86446337')
+  }
+  for (const suffix of ['/', '&from=search', '%26from%3Dsearch']) {
+    expect(magicBricksPropertyId(base + '&id=' + id + suffix)).toBe('86446337')
+  }
+  expect(magicBricksPropertyId(base + '&id=invalid&id=' + id)).toBeNull()
+  expect(magicBricksPropertyId(base + '&id=' + id + '?id=4d423836373736323831')).toBeNull()
+  expect(magicBricksPropertyId('https://www.magicbricks.com/aura-solis-pdpid-' + id)).toBeNull()
 })
 
 it('fails closed when the moderation key is missing', async () => {
@@ -70,28 +86,47 @@ it('fails closed when the moderation key is missing', async () => {
 
 const ingestSecret = 'x'.repeat(32)
 
+const noBrokerId = '8aa9b1409c4ba768019c4c8a93b06194'
+const noBrokerPhotos = `https://images.nobroker.in/images/${noBrokerId}/${noBrokerId}_`
+
 async function enrichFixture({
-  flagged = false, flyer = false, unavailable = false, photo = 'https://cdn.nobroker.in/room.jpg',
-}: { flagged?: boolean; flyer?: boolean; unavailable?: boolean; photo?: string | null } = {}) {
-  const source = 'https://www.nobroker.in/property/pune/room/detail'
+  flagged = false, flyer = false, unavailable = false, invalidCover = false, photo = noBrokerPhotos + '1_large.jpg', gallery = [],
+  retry = false, contentType = 'image/jpg', photoBody,
+}: {
+  flagged?: boolean; flyer?: boolean; unavailable?: boolean; invalidCover?: boolean
+  photo?: string | null; gallery?: string[]; retry?: boolean
+  contentType?: string | null; photoBody?: BodyInit
+} = {}) {
+  const source = `https://www.nobroker.in/property/pune/room/${noBrokerId}/detail`
   const listing = '00000000-0000-4000-8000-000000000001'
   const jpeg = new Uint8Array(6000)
   jpeg.set([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 1, 44, 1, 144, 1, 1, 0x11, 0])
   jpeg.set([0xff, 0xd9], jpeg.length - 2)
+  let scored = 0
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input)
+    if (url.endsWith('/listing_detail')) {
+      expect(JSON.parse(String(init?.body))).toEqual({ p_ref: { kind: 'vacancy', id: listing } })
+      expect(new Headers(init?.headers).get('apikey')).toBe('anon')
+      return Response.json({ source_url: source, is_demo: false, thumbnail_key: null })
+    }
     if (url.endsWith('/claim_expired_photo_cleanup')) return Response.json({ batch: [] })
     if (url.endsWith('/listings_needing_photos')) {
       return Response.json([{ id: listing, source_url: source, source_origin: 'nobroker' }])
     }
-    if (url === source) return new Response(photo ? `<meta content="${photo}" property="og:image">` : '')
-    if (url === photo) return new Response(jpeg, { headers: { 'Content-Type': 'image/jpg' } })
+    if (url === source) return new Response((photo ? `<meta content="${photo}" property="og:image">` : '') + gallery.map(url => `<img src="${url}">`).join(''))
+    if (url === photo || gallery.includes(url)) {
+      const body = url === photo && invalidCover ? bytes : photoBody ?? jpeg
+      return new Response(body, { headers: contentType === null ? {} : { 'Content-Type': contentType } })
+    }
     if (url.endsWith('/moderations')) {
       if (unavailable) return new Response(null, { status: 503 })
       return Response.json({ results: [{ flagged, categories: { sexual: flagged } }] })
     }
     if (url.endsWith('/chat/completions')) {
-      const score = { is_real_room: !flyer, is_flyer_or_screenshot: flyer, quality_score: 4, subject: 'room' }
+      scored++
+      const rejected = flyer && scored === 1
+      const score = { is_real_room: !rejected, is_flyer_or_screenshot: rejected, quality_score: 4, subject: 'room' }
       return Response.json({ choices: [{ message: { content: JSON.stringify(score) } }] })
     }
     if (url.includes('/storage/v1/object/')) return Response.json({})
@@ -100,10 +135,11 @@ async function enrichFixture({
     throw new Error(`Unexpected fetch ${url} ${init?.method}`)
   })
   const handler = createEnrichPhotos({
-    url: 'https://supabase.example', serviceKey: 'service', ingestSecret, openAIKey: 'key', fetcher,
+    url: 'https://supabase.example', serviceKey: 'service', anonKey: 'anon', ingestSecret, openAIKey: 'key', fetcher,
   })
   const response = await handler(new Request('https://edge.example', {
     method: 'POST', headers: { 'x-ingest-secret': ingestSecret },
+    ...(retry && { body: JSON.stringify({ action: 'retry_nobroker_photos', listing_ids: [listing, listing] }) }),
   }))
   expect(response.status).toBe(200)
   const calls = fetcher.mock.calls
@@ -115,9 +151,27 @@ async function enrichFixture({
     scoring: calls.find(([url]) => String(url).endsWith('/chat/completions')),
     attach: calls.find(([url]) => String(url).endsWith('/attach_ingested_photo')),
     rejection: calls.find(([url]) => String(url).endsWith('/record_photo_rejection')),
+    listingCalls: calls.map(([url]) => String(url)).filter(url => /\/(listing_detail|listings_needing_photos|claim_expired_photo_cleanup)$/.test(url)),
     photo, listing,
   }
 }
+
+it.each([{ flyer: true }, { invalidCover: true }])('tries the same NoBroker gallery after a cover failure (%j)', async failure => {
+  const otherListing = 'https://images.nobroker.in/images/ff8081815faaa8e4015fb488856f5903/ff8081815faaa8e4015fb488856f5903_2_medium.jpg'
+  const room = noBrokerPhotos + '3_medium.jpg'
+  const { summary, attach, rejection } = await enrichFixture({
+    ...failure, gallery: [otherListing, noBrokerPhotos + '1_medium.jpg', room],
+  })
+  expect(summary).toMatchObject({ attached: 1, rejected_quality: 0, errors: 0 })
+  expect(JSON.parse(String(attach?.[1]?.body)).p_source_image_url).toBe(room)
+  expect(rejection).toBeUndefined()
+})
+
+it('can retry one existing NoBroker listing without processing the normal batch', async () => {
+  const { summary, listingCalls } = await enrichFixture({ retry: true })
+  expect(summary).toMatchObject({ processed: 1, attached: 1, errors: 0 })
+  expect(listingCalls).toEqual(['https://supabase.example/rest/v1/rpc/listing_detail'])
+})
 
 it('attaches a room photo and uploads both variants as image/jpeg', async () => {
   const { summary, uploads, moderation, attach, rejection, photo } = await enrichFixture()
@@ -130,6 +184,47 @@ it('attaches a room photo and uploads both variants as image/jpeg', async () => 
   }
   expect(JSON.parse(String(attach?.[1]?.body))).toMatchObject({ p_quality_score: 4, p_source_image_url: photo })
   expect(rejection).toBeUndefined()
+})
+
+it.each(['text/plain; charset=utf-8', 'application/octet-stream', null])(
+  'uploads a JPEG as image/jpeg when served with Content-Type %s', async contentType => {
+    const { summary, uploads } = await enrichFixture({ contentType })
+    expect(summary).toMatchObject({ attached: 1, errors: 0 })
+    expect(uploads).toHaveLength(2)
+    for (const [, init] of uploads) {
+      expect(new Headers(init?.headers).get('Content-Type')).toBe('image/jpeg')
+    }
+  },
+)
+
+it('uploads a WebP as image/webp when served as application/octet-stream', async () => {
+  const webp = new Uint8Array(6000)
+  const view = new DataView(webp.buffer)
+  webp.set(new TextEncoder().encode('RIFF'))
+  view.setUint32(4, webp.length - 8, true)
+  webp.set(new TextEncoder().encode('WEBPVP8L'), 8)
+  view.setUint32(16, webp.length - 20, true)
+  webp[20] = 0x2f
+  view.setUint32(21, 399 | (299 << 14), true)
+  const { summary, uploads } = await enrichFixture({ contentType: 'application/octet-stream', photoBody: webp })
+  expect(summary).toMatchObject({ attached: 1, errors: 0 })
+  expect(uploads).toHaveLength(2)
+  for (const [, init] of uploads) {
+    expect(new Headers(init?.headers).get('Content-Type')).toBe('image/webp')
+  }
+})
+
+it.each([
+  ['text/plain', 'Image unavailable. '.repeat(400)] as const,
+  ['text/html', '<html>' + 'Image unavailable. '.repeat(400) + '</html>'] as const,
+  ...['text/html', 'application/xml', 'application/json', 'image/svg+xml', 'image/gif', 'image/png']
+    .map(contentType => [contentType, undefined] as const),
+])('rejects a photo response with Content-Type %s', async (contentType, photoBody) => {
+  const { summary, moderation, uploads, rejection } = await enrichFixture({ contentType, photoBody })
+  expect(summary).toMatchObject({ skipped: 1, attached: 0, errors: 0 })
+  expect(moderation).toBeUndefined()
+  expect(uploads).toHaveLength(0)
+  expect(JSON.parse(String(rejection?.[1]?.body))).toMatchObject({ p_status: 'no_photo_found' })
 })
 
 it('records an NSFW rejection without uploading the photo', async () => {
@@ -164,7 +259,7 @@ it.each([null, 'https://cdn.nobroker.in.example/room.jpg'])(
     expect(summary).toMatchObject({ skipped: 1, errors: 0, attached: 0 })
     expect(download).toBeUndefined()
     expect(JSON.parse(String(rejection?.[1]?.body))).toEqual({
-      p_listing: listing, p_status: 'no_photo_found', p_source_origin: 'nobroker', p_source_image_url: photo ?? '',
+      p_listing: listing, p_status: 'no_photo_found', p_source_origin: 'nobroker', p_source_image_url: '',
     })
   },
 )

@@ -30,6 +30,20 @@ const magicBricks = '<script type="application/ld+json">' + JSON.stringify({
 }) + '</script>'
 
 describe('pull connectors', () => {
+  it('fetches a numbered NextFlat page and keeps only dated listings within the backfill window', async () => {
+    const results = [
+      { uid: 'recent-flat', created_at: '2026-12-04T12:00:00Z' },
+      { uid: 'older-flat', created_at: '2026-11-15T12:00:00Z' },
+      { uid: 'undated-flat' },
+    ]
+    const html = '<script>self.__next_f.push([1,' + JSON.stringify(JSON.stringify({ results })) + '])</script>'
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(html))
+    const opts = { page: 3, postedSince: '2026-11-20T00:00:00Z' }
+    const result = await fetchPortalSearch('nextflat_pune', {}, fetcher, opts)
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith('https://nextflat.in/flats/flats-in-pune/page/3', expect.any(Object))
+    expect(result).toMatchObject({ status: 'ok', items: [{ external_id: 'recent-flat' }], olderPage: false })
+  })
+
   it('extracts BHK from a MagicBricks URL when the listing snippet omits it', async () => {
     const result = await fetchPortalSearch('magicbricks_pune', {}, async () => new Response(magicBricks))
     expect(result).toMatchObject({
@@ -179,7 +193,7 @@ describe('pull connectors', () => {
       status: 'ok',
       items: [
         {
-          external_id: 'Ab123', canonical_url: prefix + firstPath,
+          external_id: 'Ab123', canonical_url: prefix + firstPath + '&id=Ab123',
           structured: {
             category: 'flat', rent_basis: 'flat', bhk: 2, locality: 'Shivajinagar',
             charges: [{ type: 'rent', amount_inr: 25000 }],

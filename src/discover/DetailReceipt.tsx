@@ -1,6 +1,7 @@
 import { calculateCosts, chargeAmount, type ChargeType } from '../domain/costs'
 import { formatMoney, formatCatalogDate, type Detail } from './catalog'
 import { DetailIcon as I } from './DetailIcon'
+import { isMagicBricksDetailUrl } from '../../supabase/functions/_shared/ingest/magicbricks'
 
 const labels:Record<ChargeType,string>={rent:'Rent',maintenance:'Maintenance',deposit:'Deposit',setup:'One-time setup',brokerage:'Brokerage'}
 export function receiptFor(l:Detail){
@@ -62,5 +63,5 @@ export function HomeReceipt({listing:l,receipt:r}:{listing:Detail;receipt:Receip
     <div className="rtots">{r.summary.map(row=><div className="rrow" key={row.label}><div className="rn">{row.label}</div><i className="lead"/>
     <div className={'rv'+(row.quoted?'':' onq')}><Total row={row}/></div></div>)}</div>
     <div className={'rnote '+(r.state||'onq')}><I name="info"/>{r.status}</div><div className="rsign"><span>{l.kind==='place'?'Directory entry':'As stated by the poster'}</span>
-    <span>{l.last_confirmed_at?'Checked '+formatCatalogDate(l.last_confirmed_at):'Unverified'}</span></div></div></div></div></section>
+    <span>{!isMagicBricksDetailUrl(l.source_url)&&l.last_confirmed_at?'Checked '+formatCatalogDate(l.last_confirmed_at):'Unverified'}</span></div></div></div></div></section>
 }

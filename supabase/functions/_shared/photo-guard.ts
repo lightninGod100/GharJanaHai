@@ -6,7 +6,7 @@
   return 'data:' + mime + ';base64,' + chunks.join('')
 }
 
-export async function moderateImage(bytes: Uint8Array, mime: string, openAIKey: string, fetcher: typeof fetch = fetch) {
+async function moderate(input: unknown, openAIKey: string, fetcher: typeof fetch) {
   const unavailable = { safe: false, flaggedCategories: ['moderation_unavailable'] }
   if (!openAIKey) return unavailable
   try {
@@ -16,7 +16,7 @@ export async function moderateImage(bytes: Uint8Array, mime: string, openAIKey: 
       signal: AbortSignal.timeout(10_000),
       body: JSON.stringify({
         model: 'omni-moderation-latest',
-        input: [{ type: 'image_url', image_url: { url: toDataUrl(bytes, mime) } }],
+        input,
       }),
     })
     if (!response.ok) return unavailable
@@ -29,6 +29,14 @@ export async function moderateImage(bytes: Uint8Array, mime: string, openAIKey: 
   } catch {
     return unavailable
   }
+}
+
+export function moderateImage(bytes: Uint8Array, mime: string, openAIKey: string, fetcher: typeof fetch = fetch) {
+  return moderate([{ type: 'image_url', image_url: { url: toDataUrl(bytes, mime) } }], openAIKey, fetcher)
+}
+
+export function moderateListingText(text: string, openAIKey: string, fetcher: typeof fetch = fetch) {
+  return moderate(text, openAIKey, fetcher)
 }
 
 export async function scoreRoomPhoto(bytes: Uint8Array, mime: string, openAIKey: string, fetcher: typeof fetch = fetch) {

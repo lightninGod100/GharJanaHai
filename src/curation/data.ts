@@ -12,6 +12,7 @@ export type QueueItem=ShareStatus & {
 }
 export type ReportKind='claim'|'taken'|'remove'
 export type ListingReport={id:string;listing_id:string;kind:ReportKind;title:string;reason:string|null}
+export type IncompleteIngest={id:string;source:string;canonical_url:string|null;flags:string[];seen_at:string;excerpt:string|null}
 export type Location={id:string;name:string;point:[number,number]|null}
 export type PgPlace={id:string;title:string;locality_id:string;point:[number,number]}
 
@@ -25,6 +26,7 @@ async function call<T>(name:string,args:Record<string,unknown>,signal?:AbortSign
 }
 export const isCurator=(signal?:AbortSignal)=>call<boolean>('curation_role',{},signal)
 export const getQueue=(signal?:AbortSignal)=>call<QueueItem[]>('list_curation',{},signal)
+export const getIncompleteIngest=(signal?:AbortSignal)=>call<IncompleteIngest[]>('curator_incomplete_ingest',{},signal)
 export const getShare=(lead:string,signal?:AbortSignal)=>call<ShareStatus|null>('share_status',{p_lead:lead},signal)
 export const curationLocalities=(signal?:AbortSignal)=>call<Location[]>('tenant_localities',{},signal)
 export const pgPlaces=(locality:string,signal?:AbortSignal)=>call<PgPlace[]>('curation_pg_places',{p_locality:locality},signal)

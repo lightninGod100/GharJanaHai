@@ -17,6 +17,7 @@ import { DetailIcon as I } from './DetailIcon'
 import { HomeReceipt, receiptFor, Total, TotalCard } from './DetailReceipt'
 import { useListingEngagement } from '../analytics/useListingEngagement'
 import { SimilarListings } from './SimilarListings'
+import { isMagicBricksDetailUrl } from '../../supabase/functions/_shared/ingest/magicbricks'
 import './detail.css'
 
 const DetailLocation=lazyMap(()=>import('./DetailLocation'), <p>Loading location…</p>)
@@ -34,12 +35,13 @@ function Head({l}:{l:Detail}){
     at>0?[l.title.slice(0,at+3),l.title.slice(at+4)]:
     l.title.endsWith(suffix)?[l.title.slice(0,-suffix.length),l.locality]:l.locality&&l.title.toLowerCase().endsWith(' '+l.locality.toLowerCase())?[l.title.slice(0,-l.locality.length).trimEnd(),l.locality]:[l.title,l.locality]
   const place=l.kind==='place',approx=l.precision==='approx_area'
+  const magicBricks=isMagicBricksDetailUrl(l.source_url)
   return <div className="head"><div className="pills"><span className="pill cat">{categories[l.category]}</span>
     <span className={'pill '+(approx?'approx':'')}><i/>{approx?'Approx. area (~600 m)':place?'Exact location':'Exact society'}</span>
-    {place?<span className="pill dir">OpenStreetMap directory · Call to verify</span>:<span className="pill fresh"><i/>{l.last_confirmed_at?'Confirmed '+relative(l.last_confirmed_at):'Freshness unconfirmed'}</span>}
-    {l.is_broker&&<span className="pill broker">Broker listing</span>}{l.source_url&&<span className="pill src">Social media source</span>}
+    {place?<span className="pill dir">OpenStreetMap directory · Call to verify</span>:<span className="pill fresh"><i/>{magicBricks?'Availability unverified':l.last_confirmed_at?'Confirmed '+relative(l.last_confirmed_at):'Freshness unconfirmed'}</span>}
+    {l.is_broker&&<span className="pill broker">Broker listing</span>}{l.source_url&&<span className="pill src">{magicBricks?'MagicBricks':'Social media source'}</span>}
     {l.is_demo&&<span className="pill">Demo listing</span>}</div><h1 className="ttl"><span>{first}</span> <span className="t2">{second}</span></h1>
-    <div className="sub"><span><I name="pin"/><span><b>{l.locality}</b>, Pune</span></span><span>{place?'OpenStreetMap directory entry':l.poster_name?'Posted by '+l.poster_name:l.source_url?'From a social media post':l.contact_kind==='tenant_request'?'Posted by a tenant':'Poster listing'}</span></div></div>
+    <div className="sub"><span><I name="pin"/><span><b>{l.locality}</b>, Pune</span></span><span>{place?'OpenStreetMap directory entry':magicBricks?'Asking rent from MagicBricks':l.poster_name?'Posted by '+l.poster_name:l.source_url?'From a social media post':l.contact_kind==='tenant_request'?'Posted by a tenant':'Poster listing'}</span></div></div>
 }
 function EngagementStrip({l,confirmed}:{l:Detail;confirmed:boolean}){
   const { liveViewers, totalViews } = useListingEngagement(l.kind, confirmed ? l.id : undefined)
@@ -50,7 +52,8 @@ function EngagementStrip({l,confirmed}:{l:Detail;confirmed:boolean}){
   </div>
 }
 function Freshness({l}:{l:Detail}){
-  return <div className="fresh3">{[['Posted',l.posted_at],['Bumped',l.bumped_at],['Last confirmed',l.last_confirmed_at]].map(([label,date])=>
+  const magicBricks=isMagicBricksDetailUrl(l.source_url)
+  return <div className="fresh3">{[[magicBricks?'First seen':'Posted',l.posted_at],['Bumped',l.bumped_at],['Last confirmed',magicBricks?null:l.last_confirmed_at]].map(([label,date])=>
     <div key={label}><div className="eyebrow">{label}</div>{date?<><div className="v">{formatCatalogDate(date)} <small>· {new Date(date).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})}</small></div>
     <div className={'rel '+(Date.now()-Date.parse(date)<86400000?'hot':'')}><i/>{relative(date)}</div></>:<div className="v nc">{label==='Posted'&&l.kind==='place'?'Not posted · directory entry':label==='Bumped'?'Not bumped yet':'Not confirmed'}</div>}</div>)}</div>
 }
@@ -128,7 +131,7 @@ function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:bool
   const totals=<TotalCard receipt={r}/>
   const report=l.kind==='vacancy'&&<PublicActions id={l.id} thirdParty={false} view="report"/>
   const contact=<div className="contact" id="contact"><h3>{place?'Verify this directory PG':l.source_url?'Contact the original poster':l.contact_kind==='poster_permission'?(l.is_broker?'Broker desk contact':'Poster contact'):'Request a private intro'}</h3>
-    <p className="lt">{place?'Visit or call to confirm rent per bed, vacancy and house rules.':l.source_url?'Open the original social media post for contact details and current availability.':l.contact_kind==='tenant_request'?'The tenant reviews your request before sharing contact details.':'Contact details are shared with the poster’s permission.'}</p>
+    <p className="lt">{place?'Visit or call to confirm rent per bed, vacancy and house rules.':l.source_url?'Open the original listing for contact details and current availability.':l.contact_kind==='tenant_request'?'The tenant reviews your request before sharing contact details.':'Contact details are shared with the poster’s permission.'}</p>
     {href?<a className="btn gold" href={href} {...external}><I name={place?'pin':'ext'}/>{sourceLabel} ↗</a>:l.contact_kind==='tenant_request'?<Contact id={l.id}/>:l.contact_kind==='poster_permission'&&!l.is_demo?<PublicActions id={l.id} thirdParty view="contact"/>:<p>Contact unavailable</p>}
     <p className="guard"><I name="lock"/><span>GharJanaHai never collects tokens or deposits. Pay only after you've seen the home.</span></p></div>
   const sections=<><EngagementStrip l={l} confirmed={confirmed}/><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><ErrorBoundary variant="inline" message="Map couldn't load right now."><DetailLocation listing={l}/></ErrorBoundary></>

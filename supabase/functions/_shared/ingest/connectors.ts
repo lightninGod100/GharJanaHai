@@ -1,5 +1,6 @@
 import { isRecord } from '../import-gateway.ts'
 import { bhkFromText, sha256Hex } from './normalize.ts'
+import { isMagicBricksPropertyPhoto, magicBricksPropertyId } from './magicbricks.ts'
 
 export type Category = 'room' | 'pg' | 'flat'
 export type RentBasis = 'room' | 'bed' | 'flat'
@@ -31,6 +32,7 @@ export type RawCandidate = {
   external_id: string
   canonical_url: string
   posted_at: string
+  source_dated?: boolean
   raw_text: string
   access: string
   photo_urls?: string[]
@@ -46,6 +48,14 @@ type ConnectorResult = {
   error?: string
   items: RawCandidate[]
   nextCursor?: Cursor
+  olderPage?: boolean
+}
+
+export type NextFlatBackfill = { page: number; postedSince: string }
+
+export function isNextFlatBackfill(value: unknown): value is NextFlatBackfill {
+  return isRecord(value) && typeof value.page === 'number' && Number.isInteger(value.page) && value.page >= 1 && value.page <= 25 &&
+    typeof value.postedSince === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value.postedSince) && Number.isFinite(Date.parse(value.postedSince))
 }
 
 const recentMs = 13 * 24 * 60 * 60 * 1000
@@ -164,7 +174,7 @@ export async function fetchTelegramChannel(
         items.set(id, {
           ...(photos.length && { photo_urls: photos }),
           external_id: String(id), canonical_url: 'https://t.me/' + channel + '/' + id,
-          posted_at: new Date(instant).toISOString(), raw_text: rawText, access,
+          posted_at: new Date(instant).toISOString(), source_dated: true, raw_text: rawText, access,
         })
       }
       if (!Number.isFinite(minId) || minId <= lastId || oldest < cutoff || before === minId) break
@@ -334,16 +344,6 @@ function parseNoBroker(html: string, access: string, today: string, defaultCateg
   return items
 }
 
-function magicBricksNumericId(hexId: string) {
-  if (!/^[0-9a-f]+$/i.test(hexId) || hexId.length % 2 !== 0) return null
-  let decoded = ''
-  for (let i = 0; i < hexId.length; i += 2) {
-    decoded += String.fromCharCode(Number.parseInt(hexId.slice(i, i + 2), 16))
-  }
-  const match = decoded.match(/^MB(\d{6,12})$/i)
-  return match?.[1] ?? null
-}
-
 function magicBricksHtmlPhotos(html: string) {
   const byId = new Map<string, string[]>()
   for (const [raw] of html.matchAll(/https:\/\/img\.staticmb\.com\/mbphoto\/property\/[^\s"'<>\\]+?\.(?:jpg|jpeg|webp)/gi)) {
@@ -377,16 +377,17 @@ async function parseMagicBricks(html: string, access: string, today: string): Pr
     const locality = address || titleLocality?.trim() || slugLocality || null
     const offerPrice = isRecord(item.offers) ? item.offers.price : undefined
     const rent = rentAmount(offerPrice) ?? rentAmount(item.price)
-    const hexId = url.split('#', 1)[0]?.match(/[?&]id=([a-z0-9]+)(?=&|$)/i)?.[1] ?? ''
+    const hexId = url.split('#', 1)[0]?.match(/(?:[?&]id=|%26id%3d)([a-z0-9]+)(?=&|$)/i)?.[1] ?? ''
     const externalId = hexId || await sha256Hex(path)
-    const numericId = magicBricksNumericId(hexId)
+    const canonicalPath = hexId && !/(?:&id=|%26id%3d)/i.test(path) ? path + '&id=' + hexId : path
+    const numericId = magicBricksPropertyId(url)
     const ldPhotos = (Array.isArray(item.image) ? item.image : [item.image])
       .map(image => decodeEntities(textValue(isRecord(image) ? image.url : image)))
-      .filter(url => isHttpsPhoto(url) && !/logo/i.test(url))
-    const photoUrls = [...new Set([...(numericId ? (htmlPhotos.get(numericId) ?? []) : []), ...ldPhotos])].slice(0, 3)
+    const photoUrls = numericId ? [...new Set([...(htmlPhotos.get(numericId) ?? []), ...ldPhotos])]
+      .filter(photo => isMagicBricksPropertyPhoto(photo, numericId)).slice(0, 3) : []
     items.push({
       ...(photoUrls.length && { photo_urls: photoUrls }),
-      external_id: externalId, canonical_url: 'https://www.magicbricks.com' + path, posted_at: today, access,
+      external_id: externalId, canonical_url: 'https://www.magicbricks.com' + canonicalPath, posted_at: today, access,
       raw_text: [title || 'Flat for rent', locality, rent === null ? '' : 'Rent: \u20b9' + rent, textValue(item.description)]
         .filter(Boolean).join('\n'),
       structured: {
@@ -442,9 +443,9 @@ function nextFlatPhotoUrl(pic: unknown) {
   return 'https://v1apinffk.svc.nextflat.in/api' + fp
 }
 
-function parseNextFlat(html: string, access: string, today: string): RawCandidate[] {
+function parseNextFlat(html: string, access: string, today: string, datedRows?: unknown[]): RawCandidate[] {
   const items: RawCandidate[] = []
-  for (const row of extractNextFlatResults(html)) {
+  for (const row of datedRows ?? extractNextFlatResults(html)) {
     if (!isRecord(row)) continue
     const uid = textValue(row.uid)
     if (!/^[a-z0-9_-]{6,40}$/i.test(uid)) continue
@@ -497,13 +498,14 @@ function parseNextFlat(html: string, access: string, today: string): RawCandidat
         if (photoUrls.length === 3) break
       }
     }
-    const posted = textValue(row.created_at) || today
+    const posted = textValue(row.created_at)
+    const sourceDated = Number.isFinite(Date.parse(posted))
     const label = [config ? config.toUpperCase() : '', category === 'flat' ? 'Flat' : category === 'pg' ? 'PG' : 'Room', locality ? 'in ' + locality : ''].filter(Boolean).join(' ')
     items.push({
       ...(photoUrls.length && { photo_urls: photoUrls }),
       external_id: uid,
       canonical_url: 'https://nextflat.in/listing/' + uid,
-      posted_at: Number.isNaN(Date.parse(posted)) ? today : posted,
+      posted_at: sourceDated ? posted : today, source_dated: sourceDated,
       access,
       raw_text: [label, sublocality, rent === null ? '' : 'Rent: ₹' + rent, textValue(row.description)].filter(Boolean).join('\n'),
       structured: {
@@ -544,20 +546,36 @@ const portal = {
 
 export async function fetchPortalSearch(
   handle: string, config: SourceConfig, fetcher: typeof fetch = fetch,
+  backfill?: NextFlatBackfill,
 ): Promise<ConnectorResult> {
   if (!Object.hasOwn(portal, handle)) return failed('Unknown portal connector')
   const source = portal[handle as keyof typeof portal]
   const configured = textValue(config.url).replace(/\/$/, '')
   if (configured && configured !== source.url) return failed('Invalid portal search URL')
+  if (backfill && (handle !== 'nextflat_pune' || !isNextFlatBackfill(backfill))) return failed('Invalid NextFlat backfill page')
+  const url = backfill && backfill.page > 1 ? source.url + '/page/' + backfill.page : source.url
   try {
-    const response = await fetcher(source.url, {
-      headers: portalHeaders, signal: AbortSignal.timeout(12_000), redirect: 'manual',
+    const response = await fetcher(url, {
+      headers: backfill ? { Accept: 'text/html' } : portalHeaders, signal: AbortSignal.timeout(12_000), redirect: 'manual',
     })
     if (denied.has(response.status)) return blocked('Portal returned HTTP ' + response.status, response.status)
     const html = await response.text()
     if (boundary.test(html)) return blocked('Portal returned an access challenge', response.status)
     if (!response.ok) return failed('Portal returned HTTP ' + response.status, response.status)
-    const items = await source.parse(html, accessFrom(config, source.access), new Date().toISOString())
+    const access = accessFrom(config, source.access)
+    const today = new Date().toISOString()
+    if (backfill) {
+      const rows = extractNextFlatResults(html)
+      if (!rows.length) return failed('No NextFlat page data found', response.status)
+      const cutoff = Date.parse(backfill.postedSince)
+      const date = (row: unknown) => isRecord(row) ? Date.parse(textValue(row.created_at)) : NaN
+      const recent = rows.filter(row => date(row) >= cutoff && date(row) <= Date.parse(today))
+      return {
+        status: 'ok', httpStatus: response.status, olderPage: rows.every(row => date(row) < cutoff),
+        items: parseNextFlat(html, access, today, recent),
+      }
+    }
+    const items = await source.parse(html, access, today)
     for (const item of items) {
       if (!item.structured || item.structured.bhk !== null) continue
       const slugText = new URL(item.canonical_url).pathname.replace(/%20|[-_/]/g, ' ')
@@ -616,7 +634,7 @@ export async function fetchRedditOAuth(
       if (!rawText) continue
       items.push({
         external_id: id, canonical_url: 'https://www.reddit.com/r/' + sub.toLowerCase() + '/comments/' + id,
-        raw_text: rawText, posted_at: new Date(posted).toISOString(), access: accessFrom(config, 'Public Reddit post'),
+        raw_text: rawText, posted_at: new Date(posted).toISOString(), source_dated: true, access: accessFrom(config, 'Public Reddit post'),
       })
     }
     return { status: 'ok', httpStatus: response.status, items: items.reverse(), ...(newest && { nextCursor: { last_id: newest } }) }

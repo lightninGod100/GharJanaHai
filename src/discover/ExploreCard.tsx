@@ -8,6 +8,7 @@ import { DevUnpublish } from './DevUnpublish'
 import { catalogPath, categories, platforms, formatMoney, formatCatalogDate, precisionLabel, type Card } from './catalog'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { Icon } from './ExploreIcon'
+import { isMagicBricksDetailUrl } from '../../supabase/functions/_shared/ingest/magicbricks'
 
 export function ledger(card: Card) {
   const { monthly, signing } = calculateCosts(card.charges,card.rent_basis)
@@ -44,7 +45,8 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
 }) {
   const cost = ledger(card)
   const sourceUrl = typeof card.source_url === 'string' && card.source_url.startsWith('https://') ? card.source_url : null
-  const date = card.last_confirmed_at ?? card.bumped_at ?? card.posted_at
+  const magicBricks = isMagicBricksDetailUrl(sourceUrl)
+  const date = magicBricks ? card.posted_at : card.last_confirmed_at ?? card.bumped_at ?? card.posted_at
   const tags = [card.bhk !== null && (card.bhk ? card.bhk + ' BHK' : 'Studio'),card.pg_sharing && card.pg_sharing+' sharing',
     card.furnishing?.replace('_',' '),card.gender && ({male:'Men',female:'Women',any:'Everyone'}[card.gender]),
     card.available_on && 'From '+formatCatalogDate(card.available_on), card.attached_washroom && 'Attached bath',card.is_broker && 'Broker',
@@ -56,10 +58,10 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
     <div className="ph"><Visual card={card}/><span className="cat-tag">{categories[card.category]}</span><Heart card={card}/>
       <span className={'prec '+(card.precision==='approx_area'?'approx':'')}><i/>{precisionLabel(card)}</span></div>
     <div className="body"><div className="meta"><span className="loc">{card.locality}</span><span className="fresh">
-      {card.kind==='place'?'OpenStreetMap':date && <time dateTime={date}>{formatCatalogDate(date)}</time>}</span></div>
+      {card.kind==='place'?'OpenStreetMap':date && <time dateTime={date}>{magicBricks?'Seen ':''}{formatCatalogDate(date)}</time>}</span></div>
       <h3><Link to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}>{card.title}</Link></h3>
       <div className="ledger"><div><small>{cost.monthlyLabel}</small><b>{cost.monthly===null?'Ask for rent':formatMoney(cost.monthly)}{cost.monthly!==null && <span>/mo</span>}</b>
-      <em>{cost.monthlyLabel==='Monthly total'?'Rent + monthly charges':cost.monthly===null?'No rent quoted':'Confirmed amounts only'}</em></div>
+      <em>{magicBricks?'Availability unverified':cost.monthlyLabel==='Monthly total'?'Rent + monthly charges':cost.monthly===null?'No rent quoted':'Confirmed amounts only'}</em></div>
       <div><small>{cost.signingLabel}</small><b>{cost.signing===null?'Unquoted':formatMoney(cost.signing)}</b><em>{cost.signing===null?'Confirm before signing':'Due at signing'}</em></div></div>
       {office && <div className="commute"><Icon name="clock"/>{commute?.baseline?.car_seconds != null ? Math.round(commute.baseline.car_seconds/60)+' min drive' :
         commute?.straight_line_m != null ? (commute.straight_line_m/1000).toFixed(1)+' km straight-line' : 'Estimate unavailable'} · {office}</div>}

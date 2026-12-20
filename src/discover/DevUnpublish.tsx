@@ -5,8 +5,9 @@ import type { CatalogPage } from './catalog'
 import { Icon } from './ExploreIcon'
 import './dev-tools.css'
 
-export function DevUnpublish({ id, compact = false, onSuccess }: {
+export function DevUnpublish({ id, reportId, compact = false, onSuccess }: {
   id: string
+  reportId?: string
   compact?: boolean
   onSuccess?: () => void
 }) {
@@ -22,7 +23,9 @@ export function DevUnpublish({ id, compact = false, onSuccess }: {
     setPending(true)
     setError(false)
     try {
-      const { error } = await supabase.rpc('dev_unpublish_listing', { p_listing_id: id })
+      const { error } = reportId
+        ? await supabase.rpc('resolve_report', { p_report: reportId, p_action: 'remove' })
+        : await supabase.rpc('dev_unpublish_listing', { p_listing_id: id })
       if (error) throw error
       const detailKey = ['public-listing', 'vacancy', id]
       await Promise.all([
@@ -35,7 +38,7 @@ export function DevUnpublish({ id, compact = false, onSuccess }: {
         pages: previous.pages.map(page => ({ ...page, cards: page.cards.filter(keep), pins: page.pins.filter(keep) })),
       }))
       cache.setQueryData(detailKey, null)
-      for (const key of [['explore'], ['catalog'], ['public-catalog'], ['city-summary'], ['similar-pool'], ['home', 'vacancies']]) {
+      for (const key of [['explore'], ['catalog'], ['public-catalog'], ['city-summary'], ['similar-pool'], ['home', 'vacancies'], ['dev-listing-reviews']]) {
         void cache.invalidateQueries({ queryKey: key })
       }
       onSuccess?.()

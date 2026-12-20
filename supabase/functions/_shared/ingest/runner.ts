@@ -2,10 +2,11 @@ import { timingSafeEqual } from 'node:crypto'
 import { extractProvider } from '../extract-provider.ts'
 import { isRecord } from '../import-gateway.ts'
 import {
-  fetchPortalSearch, fetchRedditOAuth, fetchTelegramChannel,
-  type Cursor, type Household, type RawCandidate, type StructuredExtraction,
+  fetchPortalSearch, fetchRedditOAuth, fetchTelegramChannel, isNextFlatBackfill,
+  type Cursor, type Household, type NextFlatBackfill, type RawCandidate, type StructuredExtraction,
 } from './connectors.ts'
 import { resolvePin, type Rpc } from './geocode.ts'
+import { checkListingText, probeListing, recheckPendingIngest, rentInSource, runLiveListingChecks, saleEvidence } from './listing-quality.ts'
 import {
   bhkFromText, extractIndianPhones, hmacHex, isRentalRelevant, matchLocality, normText, redactPhones,
   safetyFlags, sha256Hex, type Locality,
@@ -21,6 +22,7 @@ type Config = {
   geoapifyKey?: string
   redditClientId?: string
   redditClientSecret?: string
+  autoPublish?: boolean
   backendFetch?: typeof fetch
   providerFetch?: typeof fetch
 }
@@ -47,7 +49,7 @@ type Stats = {
 }
 
 type RunStatus = 'ok' | 'partial' | 'failed' | 'blocked'
-type ItemStage = 'duplicate' | 'skipped_prefilter' | 'rejected_intent' | 'extracted' | 'queued' | 'failed'
+type ItemStage = 'duplicate' | 'skipped_prefilter' | 'rejected_intent' | 'extracted' | 'queued' | 'failed' | 'published'
 
 const encoder = new TextEncoder()
 const kolkata = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', dateStyle: 'short' })
@@ -159,7 +161,7 @@ function sourceCursor(source: Source, id: string): Cursor | null {
 
 function isStage(value: unknown): value is ItemStage {
   return value === 'duplicate' || value === 'skipped_prefilter' || value === 'rejected_intent' ||
-    value === 'extracted' || value === 'queued' || value === 'failed'
+    value === 'extracted' || value === 'queued' || value === 'failed' || value === 'published'
 }
 
 export function createIngestPollHandler(config: Config) {
@@ -197,20 +199,28 @@ export function createIngestPollHandler(config: Config) {
     }
     if (check.duplicate && check.reason === 'external_id') return { stage: 'duplicate' }
 
+    let postedAt = candidate.posted_at
+    let sourceDated = candidate.source_dated === true
     const base = {
       source_id: source.source_id, run_id: source.run_id, external_id: candidate.external_id,
-      canonical_url: candidate.canonical_url, posted_at: candidate.posted_at,
+      canonical_url: candidate.canonical_url,
       raw_text: rawText, norm_text: normalized, text_hash: textHash, phone_hashes: phones,
     }
 
-    async function save(stage: ItemStage, fields: object = {}) {
-      const saved = await rpc('ingest_save_item', { p_item: { ...base, stage, ...fields } })
+    async function save(stage: ItemStage, fields: object = {}, ready = false): Promise<{ stage: ItemStage }> {
+      const saved = await rpc('ingest_save_item', { p_item: { ...base, posted_at: postedAt, stage, ...fields } })
       if (!isRecord(saved) || !isStage(saved.stage)) throw new Error('Invalid ingest item response')
+      if (ready && saved.stage === 'queued' && typeof saved.id === 'string') {
+        const published = await rpc('ingest_auto_publish', { p_item: saved.id }).catch(() => null)
+        if (isRecord(published) && published.state === 'approved') return { stage: 'published' }
+      }
       return { stage: saved.stage }
     }
 
     if (check.duplicate) return save('duplicate')
-    if (!candidate.structured && !isRentalRelevant(text)) return save('skipped_prefilter')
+    if (!candidate.structured && !isRentalRelevant(text)) {
+      return config.autoPublish && saleEvidence(text) ? save('extracted', { flags: ['sale_candidate'] }) : save('skipped_prefilter')
+    }
 
     let extraction = candidate.structured
     let usage: object | null = null
@@ -286,23 +296,46 @@ export function createIngestPollHandler(config: Config) {
     const title = titleFor(category, locality.name, extraction.bhk).slice(0, 180)
     const shadowEligible = flags.length === 0 && rent !== null && rent > 0 && pin.precision === 'exact_society' &&
       candidate.access.startsWith('Public') && Boolean(candidate.canonical_url)
+    if (config.autoPublish) {
+      if (rent === null || !rentInSource(text, rent)) flags.push('rent_unconfirmed')
+      if (saleEvidence(text)) flags.push('sale_candidate')
+      if (!candidate.canonical_url) flags.push('source_unverified')
+      if (!flags.length) {
+        const sourceCheck = await probeListing(candidate.canonical_url, providerFetch)
+        if (!sourceCheck.verifiedRental) flags.push(sourceCheck.reason ?? 'source_unverified')
+        if (!sourceDated && sourceCheck.verifiedRental && sourceCheck.postedAt) {
+          postedAt = sourceCheck.postedAt
+          sourceDated = true
+        }
+      }
+      const posted = Date.parse(postedAt)
+      if (!sourceDated || !Number.isFinite(posted)) flags.push('date_unconfirmed')
+      else if (posted > Date.now() || posted < Date.now() - 13 * 86_400_000) flags.push('date_outside_publish_window')
+      if (!flags.length) {
+        const result = await checkListingText(text, config.openAIKey ?? '', providerFetch)
+        if (result.reason || result.retry) flags.push(result.reason ?? 'moderation_unavailable')
+      }
+    }
+    const ready = config.autoPublish === true && flags.length === 0
 
     return save('queued', {
       ...extracted, ...pin, locality_id: locality.id, category, rent_inr: rent, bhk: extraction.bhk,
-      would_auto_publish: shadowEligible,
+      would_auto_publish: config.autoPublish ? ready : shadowEligible,
       preview: {
         title, locality_id: locality.id, category, rent_basis: extraction.rent_basis,
         point: pin.point, precision: pin.precision, charges: extraction.charges,
-        posted_on: kolkata.format(new Date(candidate.posted_at)), source_url: candidate.canonical_url,
+        posted_on: config.autoPublish && !sourceDated ? null : kolkata.format(new Date(postedAt)),
+        source_url: candidate.canonical_url,
         broker_hint: flags.includes('broker'), society: extraction.society,
         bhk: extraction.bhk, pg_sharing: extraction.pg_sharing, available_on: extraction.available_on,
         ...extraction.household,
       },
-    })
+    }, ready)
   }
 
   async function runSource(
     source: Source, localities: Locality[], budgetSignal: AbortSignal, providerFetch: typeof fetch,
+    backfill?: NextFlatBackfill,
   ) {
     const stats: Stats = {
       http_status: null, fetched: 0, new_items: 0, dup_items: 0, skipped_items: 0,
@@ -311,6 +344,7 @@ export function createIngestPollHandler(config: Config) {
     let status: RunStatus = 'ok'
     let pauseReason: string | null = null
     let cursor: Cursor | null = null
+    let olderPage = false
     const stages: Partial<Record<ItemStage, number>> = {}
     try {
       if (!['tg_channel', 'portal_search', 'reddit_api'].includes(source.kind)) {
@@ -319,11 +353,12 @@ export function createIngestPollHandler(config: Config) {
       const result = source.kind === 'tg_channel'
         ? await fetchTelegramChannel(source.handle, source.config, source.cursor, providerFetch)
         : source.kind === 'portal_search'
-          ? await fetchPortalSearch(source.handle, source.config, providerFetch)
+          ? await fetchPortalSearch(source.handle, source.config, providerFetch, backfill)
           : await fetchRedditOAuth(source.handle, source.config, source.cursor,
             { clientId: config.redditClientId, clientSecret: config.redditClientSecret }, providerFetch)
       stats.http_status = result.httpStatus
       stats.fetched = result.items.length
+      olderPage = result.olderPage === true
       if (result.status !== 'ok') {
         status = result.status === 'blocked' ? 'blocked' : 'failed'
         pauseReason = result.pauseReason ?? null
@@ -332,7 +367,7 @@ export function createIngestPollHandler(config: Config) {
         // Cursor sources are oldest-first. A cap or a deferred item must not move the cursor past unread posts.
         let processed = 0
         for (const candidate of result.items) {
-          if (stats.new_items >= maxItems || budgetSignal.aborted) {
+          if (stats.new_items >= (backfill ? 20 : maxItems) || budgetSignal.aborted) {
             status = 'partial'
             break
           }
@@ -371,7 +406,8 @@ export function createIngestPollHandler(config: Config) {
     } catch {
       stats.error = 'Could not finalize ingest run'
     }
-    return { run_id: source.run_id, source_id: source.source_id, handle: source.handle, status, finalized, ...stats, stages }
+    return { run_id: source.run_id, source_id: source.source_id, handle: source.handle, status, finalized, ...stats, stages,
+      ...(backfill && { page: backfill.page, older_page: olderPage }) }
   }
 
   return async (request: Request) => {
@@ -395,25 +431,44 @@ export function createIngestPollHandler(config: Config) {
         body.handles.some((handle: unknown) => typeof handle !== 'string' || !/^[a-z0-9_]+$/i.test(handle))))) {
       return reply({ error: 'Invalid ingest request' }, 400)
     }
+    const backfill = body.nextflat_backfill
+    if (backfill !== undefined && !isNextFlatBackfill(backfill)) return reply({ error: 'Invalid NextFlat backfill request' }, 400)
 
     const budgetSignal = AbortSignal.timeout(115_000)
     const providerFetch: typeof fetch = (input, init) => externalFetch(input, {
       ...init, signal: init?.signal ? AbortSignal.any([init.signal, budgetSignal]) : budgetSignal,
     })
+    if (body.action === 'scan_live_listings') {
+      try { return reply(await runLiveListingChecks(rpc, config.url, config.openAIKey ?? '', providerFetch), 200) }
+      catch { return reply({ error: 'Live listing scan could not start' }, 503) }
+    }
+    if (body.action === 'recheck_pending_ingest') {
+      const handle = body.handle
+      const after = body.after ?? null
+      if (typeof handle !== 'string' || !/^[a-z0-9_]{1,80}$/i.test(handle) ||
+        (after !== null && (typeof after !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(after)))) {
+        return reply({ error: 'Invalid pending ingest request' }, 400)
+      }
+      if (!config.autoPublish || !config.openAIKey) return reply({ error: 'Publication checks are unavailable' }, 503)
+      try { return reply(await recheckPendingIngest(rpc, handle, after, config.openAIKey, providerFetch), 200) }
+      catch { return reply({ error: 'Pending ingest check failed' }, 503) }
+    }
     let sources: Source[]
     let localities: Locality[]
     try {
       const rows = await rpc('ingest_localities')
       if (!Array.isArray(rows) || !rows.every(isLocality)) throw new Error('Invalid locality list')
       localities = rows
-      const claims = await rpc('ingest_claim_sources', { p_force: body.force ?? false, p_handles: body.handles ?? null })
+      const claims = await rpc('ingest_claim_sources', {
+        p_force: backfill ? true : body.force ?? false, p_handles: backfill ? ['nextflat_pune'] : body.handles ?? null,
+      })
       if (!Array.isArray(claims) || !claims.every(isSource)) throw new Error('Invalid ingest claims')
       sources = claims
     } catch {
       return reply({ error: 'Ingest queue unavailable' }, 503)
     }
 
-    const runs = await Promise.all(sources.map((source) => runSource(source, localities, budgetSignal, providerFetch)))
+    const runs = await Promise.all(sources.map((source) => runSource(source, localities, budgetSignal, providerFetch, backfill)))
     const summary = runs.reduce((total, run) => ({
       fetched: total.fetched + run.fetched, new_items: total.new_items + run.new_items,
       dup_items: total.dup_items + run.dup_items, skipped_items: total.skipped_items + run.skipped_items,
@@ -423,7 +478,7 @@ export function createIngestPollHandler(config: Config) {
 
     let purged: number | null = null
     try {
-      const count = await rpc('ingest_purge_expired')
+      const count = backfill ? 0 : await rpc('ingest_purge_expired')
       if (typeof count === 'number') purged = count
     } catch {
       // Run results remain available when the independent purge fails.

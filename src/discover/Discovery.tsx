@@ -12,6 +12,7 @@ import { ExploreControls, normalizeLocation as normalize, readFilters } from './
 import { ExploreCard, MiniCard, ledger } from './ExploreCard'
 import { Icon } from './ExploreIcon'
 import { ListingDetail } from './ListingDetail'
+import { ListingReviewList, useListingReviews } from './ListingReview'
 import { photoOptions } from '../connect/data'
 import './discovery.css'
 import './explore.css'
@@ -30,6 +31,8 @@ export function Discovery() {
   const [params,setParams]=useSearchParams()
   const { user, ready } = useAuth()
   const isDev = useIsDev()
+  const reviewing = isDev && params.get('review') === '1'
+  const reviewQuery = useListingReviews(isDev ? user?.id : undefined)
   const rawPlatform = params.get('platform')
   const platform = isDev && rawPlatform && Object.hasOwn(platforms, rawPlatform) ? rawPlatform as Platform : undefined
   const rawPhotoMode = params.get('photo_mode')
@@ -97,7 +100,7 @@ export function Discovery() {
   const hasBudget=filters.min_rent!==undefined||filters.max_rent!==undefined
   const hasPhotos=!photoMode && filters.has_photos===true
   const result=useInfiniteQuery({
-    enabled:ready,
+    enabled:ready&&!reviewing,
     queryKey:['explore',user?.id ?? null,isDev,category,rpcFilters], queryFn:({pageParam,signal})=>fetchCatalog(pune,category,rpcFilters,pageParam,signal),
     initialPageParam:null as Parameters<typeof fetchCatalog>[3],getNextPageParam:page=>page.next_cursor??undefined,staleTime:30000,retry:false,
   })
@@ -139,8 +142,8 @@ export function Discovery() {
   const pageCount=result.data?.pages.length??0
   const next=result.fetchNextPage
   useEffect(()=>{
-    if(pageCount<6&&result.hasNextPage&&!result.isFetching&&!result.isFetchNextPageError&&(needsAll||loaded.length<limit))void next()
-  },[pageCount,needsAll,limit,loaded.length,result.isFetching,result.hasNextPage,result.isFetchNextPageError,next])
+    if(!reviewing&&pageCount<6&&result.hasNextPage&&!result.isFetching&&!result.isFetchNextPageError&&(needsAll||loaded.length<limit))void next()
+  },[reviewing,pageCount,needsAll,limit,loaded.length,result.isFetching,result.hasNextPage,result.isFetchNextPageError,next])
   const ranked=useMemo(()=>activeSort==='recommended'?matching:[...matching].sort((a,b)=>{
     if(activeSort==='fresh')return freshness(b)-freshness(a)||0
     if(activeSort==='near'){
@@ -174,6 +177,7 @@ export function Discovery() {
   },[hasMore,loadMore])
   const update=useCallback((values:Record<string,string|null>)=>{
     const nextParams=new URLSearchParams(params)
+    if(!Object.hasOwn(values,'review'))nextParams.delete('review')
     for(const [key,value] of Object.entries(values)) if(value===null)nextParams.delete(key);else nextParams.set(key,value)
     setParams(nextParams);setLimit(24);setSelected(null)
   },[params,setParams])
@@ -214,6 +218,10 @@ export function Discovery() {
     <ExploreControls inert={mapExpanded} {...{category,filters,params,update,clear,hubs,office}} count={pins.length} onHub={setHub} onLocation={setLocation} onPlace={()=>{showMap();setPlacing(true)}}>
       {isDev&&<div className="dev-rail"><div className="dev-toolbar" role="group" aria-label="Dev filters">
         <span className="dev-badge">DEV</span>
+        <button type="button" className="dev-button" aria-pressed={reviewing} onClick={()=>{
+          setMapExpanded(false)
+          update({review:reviewing?null:'1',open:null})
+        }}>Needs review{reviewQuery.data ? ` (${reviewQuery.data.automated.length + reviewQuery.data.submitted.length})` : ''}</button>
         <label>Platform <select value={platform??''} onChange={e=>update({platform:e.target.value||null})}>
           <option value="">All platforms</option>
           {Object.entries(platforms).map(([value,label])=><option key={value} value={value}>{label}</option>)}
@@ -225,7 +233,7 @@ export function Discovery() {
         </div>
       </div></div>}
     </ExploreControls>
-    <main className={'ws'+(hidden&&!mobile?' nomap':'')}>
+    {reviewing?<ListingReviewList reviewQuery={reviewQuery}/>:<><main className={'ws'+(hidden&&!mobile?' nomap':'')}>
     <aside id="mapcol" className={'mapcol'+(placing?' dropping':'')+(mapExpanded?' expanded':'')}
       role={mapExpanded?'dialog':undefined} aria-modal={mapExpanded||undefined} aria-label="Pune map">
       {(mapExpanded||(mobile?mobileMap:!hidden))&&<ErrorBoundary variant="inline" message="Map couldn't load right now."><DiscoveryMap cards={pins} hubs={hubs} office={point} officeName={office}
@@ -283,6 +291,6 @@ export function Discovery() {
         {result.isFetchNextPageError&&<button className="btn line" onClick={()=>void next()}>Try loading more</button>}
       </div>}
       {office&&<p className="fine">Commute baselines powered by <a href="https://www.geoapify.com/">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p>}
-    </section></main><div className="dock" inert={mapExpanded}><button className="pill-dark" onClick={()=>{setMobileMap(v=>!v);setPlacing(false)}}><Icon name="map"/>{mobileMap?'List':'Show map'}</button></div>
+    </section></main><div className="dock" inert={mapExpanded}><button className="pill-dark" onClick={()=>{setMobileMap(v=>!v);setPlacing(false)}}><Icon name="map"/>{mobileMap?'List':'Show map'}</button></div></>}
   </div>{openId && <ListingDetail key={openKind+':'+openId} kind={openKind} modalId={openId} initialCard={openCard} onClose={closeDetail}/>}</>
 }
