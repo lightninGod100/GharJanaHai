@@ -86,18 +86,25 @@ it('fails closed when the moderation key is missing', async () => {
 
 const ingestSecret = 'x'.repeat(32)
 
+const nextFlatId = 'Hj5SpKuB4_bYJiVq'
+const nextFlatSource = 'https://nextflat.in/listing/' + nextFlatId
+const nextFlatUploads = 'https://v1apinffk.svc.nextflat.in/api/uploads/'
+
 const noBrokerId = '8aa9b1409c4ba768019c4c8a93b06194'
 const noBrokerPhotos = `https://images.nobroker.in/images/${noBrokerId}/${noBrokerId}_`
 
 async function enrichFixture({
   flagged = false, flyer = false, unavailable = false, invalidCover = false, photo = noBrokerPhotos + '1_large.jpg', gallery = [],
-  retry = false, contentType = 'image/jpg', photoBody,
+  retry = false, nextFlatHtml, failedDownload, contentType = 'image/jpg', photoBody,
 }: {
   flagged?: boolean; flyer?: boolean; unavailable?: boolean; invalidCover?: boolean
   photo?: string | null; gallery?: string[]; retry?: boolean
+  nextFlatHtml?: string; failedDownload?: string
   contentType?: string | null; photoBody?: BodyInit
 } = {}) {
-  const source = `https://www.nobroker.in/property/pune/room/${noBrokerId}/detail`
+  const source = nextFlatHtml === undefined
+    ? `https://www.nobroker.in/property/pune/room/${noBrokerId}/detail`
+    : nextFlatSource
   const listing = '00000000-0000-4000-8000-000000000001'
   const jpeg = new Uint8Array(6000)
   jpeg.set([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 1, 44, 1, 144, 1, 1, 0x11, 0])
@@ -112,8 +119,10 @@ async function enrichFixture({
     }
     if (url.endsWith('/claim_expired_photo_cleanup')) return Response.json({ batch: [] })
     if (url.endsWith('/listings_needing_photos')) {
-      return Response.json([{ id: listing, source_url: source, source_origin: 'nobroker' }])
+      return Response.json([{ id: listing, source_url: source, source_origin: nextFlatHtml === undefined ? 'nobroker' : 'nextflat' }])
     }
+    if (url === nextFlatSource) return new Response(nextFlatHtml)
+    if (url === failedDownload) return new Response(null, { status: 503 })
     if (url === source) return new Response((photo ? `<meta content="${photo}" property="og:image">` : '') + gallery.map(url => `<img src="${url}">`).join(''))
     if (url === photo || gallery.includes(url)) {
       const body = url === photo && invalidCover ? bytes : photoBody ?? jpeg
@@ -145,6 +154,7 @@ async function enrichFixture({
   const calls = fetcher.mock.calls
   return {
     summary: await response.json(),
+    requestedUrls: calls.map(([url]) => String(url)),
     uploads: calls.filter(([url]) => String(url).includes('/storage/v1/object/')),
     download: calls.find(([url]) => String(url) === photo),
     moderation: calls.find(([url]) => String(url).endsWith('/moderations')),
@@ -155,6 +165,59 @@ async function enrichFixture({
     photo, listing,
   }
 }
+
+function nextFlatDetail(hero: string, listing?: object, relatedListings: object[] = []) {
+  const image = '/_next/image?url=' + encodeURIComponent(hero) + '&amp;w=640&amp;q=75'
+  const flight = '21:' + JSON.stringify([['$', '$L28', null, { listing, relatedListings }]]) + '\n'
+  return '<head><link rel="preload" as="image" imageSrcSet="' + image + ' 640w"></head>' +
+    '<script>self.__next_f.push(' + JSON.stringify([1, flight]) + ')</script>'
+}
+
+it('downloads, moderates, scores and attaches the decoded NextFlat detail hero', async () => {
+  const photo = nextFlatUploads + 'room_sm.webp'
+  const { summary, download, moderation, scoring, attach, requestedUrls } = await enrichFixture({
+    photo, nextFlatHtml: nextFlatDetail(photo),
+  })
+  expect(requestedUrls).toContain(nextFlatSource)
+  expect(requestedUrls.filter(url => url.startsWith('https://nextflat.in/'))).toEqual([nextFlatSource])
+  expect(summary).toMatchObject({ attached: 1, errors: 0 })
+  expect(download?.[0]).toBe(photo)
+  expect(moderation).toBeDefined()
+  expect(scoring).toBeDefined()
+  expect(JSON.parse(String(attach?.[1]?.body))).toMatchObject({ p_source_image_url: photo })
+})
+
+it.each([false, true])('records no photo for a NextFlat placeholder when related photos are present: %s', async related => {
+  const unrelated = nextFlatUploads + 'other-room.webp'
+  const relatedListings = related ? [{ uid: 'AnotherListing', has_photos: true, photos: [unrelated] }] : []
+  const { summary, requestedUrls, rejection } = await enrichFixture({
+    photo: null,
+    nextFlatHtml: nextFlatDetail('/images/default-flats.png', { uid: nextFlatId, pictures: [] }, relatedListings) +
+      (related ? '<img src="' + unrelated + '">' : ''),
+  })
+  expect(requestedUrls).not.toContain(unrelated)
+  expect(summary).toMatchObject({ skipped: 1, attached: 0, errors: 0 })
+  expect(JSON.parse(String(rejection?.[1]?.body))).toMatchObject({
+    p_status: 'no_photo_found', p_source_origin: 'nextflat', p_source_image_url: '',
+  })
+})
+
+it('tries the next photo from the same NextFlat gallery after a temporary hero failure', async () => {
+  const hero = nextFlatUploads + 'hero_sm.webp'
+  const duplicate = nextFlatUploads + 'hero_lg.webp'
+  const room = nextFlatUploads + 'second-room.webp'
+  const { summary, requestedUrls, attach } = await enrichFixture({
+    photo: room, failedDownload: hero,
+    nextFlatHtml: nextFlatDetail(hero, {
+      uid: nextFlatId, has_photos: true,
+      pictures: [{ file_path: '/uploads/hero_lg.webp' }, { url: encodeURIComponent(room) }],
+    }),
+  })
+  expect(requestedUrls).toContain(hero)
+  expect(requestedUrls).not.toContain(duplicate)
+  expect(summary).toMatchObject({ attached: 1, errors: 0 })
+  expect(JSON.parse(String(attach?.[1]?.body))).toMatchObject({ p_source_image_url: room })
+})
 
 it.each([{ flyer: true }, { invalidCover: true }])('tries the same NoBroker gallery after a cover failure (%j)', async failure => {
   const otherListing = 'https://images.nobroker.in/images/ff8081815faaa8e4015fb488856f5903/ff8081815faaa8e4015fb488856f5903_2_medium.jpg'

@@ -23,7 +23,6 @@ const photoHosts = [
 ]
 
 const maxBytes = 380_000
-const portalKey = (url: string) => url.toLowerCase().replace(/\/$/, '')
 const browserHeaders = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' }
 
 function attribute(tag: string, name: string) {
@@ -53,27 +52,102 @@ function noBrokerPhotos(html: string, url: URL) {
   return [...photos.values()]
 }
 
+function nextFlatListingId(url: URL) {
+  if (url.protocol !== 'https:' || !/^(?:www\.)?nextflat\.in$/.test(url.hostname) ||
+      url.port || url.username || url.password) return
+  return url.pathname.match(/^\/listing\/([a-z0-9_-]+)\/?$/i)?.[1]
+}
+
+function nextFlatGallery(value: unknown, id: string): unknown[] {
+  if (Array.isArray(value)) return value.flatMap(entry => nextFlatGallery(entry, id))
+  if (!record(value)) return []
+  if (value.uid === id || value.id === id || value.listing_id === id) {
+    return [value.featured_picture, ...[value.pictures, value.images, value.photos]
+      .flatMap(gallery => Array.isArray(gallery) ? gallery : [])]
+  }
+  return Object.values(value).flatMap(entry => nextFlatGallery(entry, id))
+}
+
+function nextFlatPhotos(html: string, url: URL): string[] {
+  const id = nextFlatListingId(url)
+  if (!id) return []
+  const candidates: unknown[] = []
+  const head = html.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i)?.[1] ?? ''
+  for (const [tag] of head.matchAll(/<link\b[^>]*>/gi)) {
+    if (attribute(tag, 'rel').toLowerCase() !== 'preload' || attribute(tag, 'as').toLowerCase() !== 'image') continue
+    candidates.push(...attribute(tag, 'imagesrcset').split(',').map(entry => entry.trim().split(/\s+/, 1)[0]))
+    candidates.push(attribute(tag, 'href'))
+  }
+
+  // Flight rows contain the detail listing and related listings side by side.
+  // Match the page ID before reading any gallery fields.
+  let flight = ''
+  for (const [, payload] of html.matchAll(/<script\b[^>]*>\s*self\.__next_f\.push\((\[[\s\S]*?\])\)\s*;?\s*<\/script>/gi)) {
+    if (!payload) continue
+    try {
+      const [type, chunk] = JSON.parse(payload)
+      if (type === 1 && typeof chunk === 'string') flight += chunk
+    } catch {
+      continue
+    }
+  }
+  for (const row of flight.split('\n')) {
+    const data = row.match(/^[a-f0-9]+:([\[{].*)$/i)?.[1]
+    if (!data) continue
+    try {
+      candidates.push(...nextFlatGallery(JSON.parse(data), id))
+    } catch {
+      continue
+    }
+  }
+
+  const photos = new Map<string, string>()
+  for (const entry of candidates) {
+    const raw = record(entry) ? entry.file_path ?? entry.url ?? entry.src : entry
+    if (typeof raw !== 'string') continue
+    let value = raw.replaceAll('&amp;', '&').replaceAll('\\/', '/')
+    try {
+      if (/^https%3a/i.test(value)) value = decodeURIComponent(value)
+      if (value.startsWith('/_next/image?')) value = new URL(value, url).searchParams.get('url') ?? ''
+      if (value.startsWith('/uploads/')) value = 'https://v1apinffk.svc.nextflat.in/api' + value
+      if (!/^https:\/\/(?:[a-z0-9-]+\.)+svc\.nextflat\.in\//i.test(value)) continue
+      const image = new URL(value)
+      if (!/^\/(?:api\/)?uploads\//.test(image.pathname)) continue
+      const name = decodeURIComponent(image.pathname.split('/').at(-1) ?? '').toLowerCase()
+      if (!/^[a-z0-9_.-]+\.(?:jpe?g|webp)$/.test(name) ||
+          /placeholder|default|no[-_]?photo|no[-_]?image|logo|(?:^|[-_.])og(?:[-_.]|$)/.test(name)) continue
+      const key = name.replace(/_(?:sm|md|lg|small|medium|large)(?=\.)/, '').replace(/\.jpeg$/, '.jpg')
+      if (!photos.has(key)) photos.set(key, image.href)
+      if (photos.size === 4) break
+    } catch {
+      continue
+    }
+  }
+  return [...photos.values()]
+}
+
 async function findPhotos(item: Listing, portalPhotos: Map<string, string>, fetcher: typeof fetch): Promise<string[]> {
   if (item.source_origin === 'magicbricks') {
     const propertyId = magicBricksPropertyId(item.source_url)
     const photo = propertyId && portalPhotos.get('magicbricks:' + propertyId)
     return photo && propertyId && isMagicBricksPropertyPhoto(photo, propertyId) ? [photo] : []
   }
-  if (item.source_origin === 'nextflat') {
-    const photo = portalPhotos.get(portalKey(item.source_url))
-    return photo ? [photo] : []
-  }
-
   const url = new URL(item.source_url)
   const telegram = item.source_origin === 'telegram'
-  const validHost = telegram ? url.hostname === 't.me' : /^(?:[\w-]+\.)*nobroker\.in$/.test(url.hostname)
-  if (!validHost || url.protocol !== 'https:' || url.port || url.username || url.password) return []
+  const nextflat = item.source_origin === 'nextflat'
+  if (nextflat) {
+    if (!/^https:\/\/(?:www\.)?nextflat\.in\//i.test(item.source_url) || !nextFlatListingId(url)) return []
+  } else {
+    const validHost = telegram ? url.hostname === 't.me' : /^(?:[\w-]+\.)*nobroker\.in$/.test(url.hostname)
+    if (!validHost || url.protocol !== 'https:' || url.port || url.username || url.password) return []
+  }
   if (telegram) url.searchParams.set('embed', '1')
   const response = await fetcher(url.href, {
     headers: browserHeaders, redirect: 'error', signal: AbortSignal.timeout(8_000),
   })
   if (!response.ok) throw new Error('Listing page request failed')
   const html = await response.text()
+  if (nextflat) return nextFlatPhotos(html, url)
   if (!telegram) return noBrokerPhotos(html, url)
   for (const [tag] of html.matchAll(/<[\w-]+\b[^>]*>/gi)) {
     if (!attribute(tag, 'class').split(/\s+/).includes('tgme_widget_message_photo_wrap')) continue
@@ -258,7 +332,6 @@ export function createEnrichPhotos(config: Config) {
 
     const portalPhotos = new Map<string, string>()
     let magicbricksSearchFailed = false
-    let nextflatSearchFailed = false
     if (items.some(item => item.source_origin === 'magicbricks')) {
       const search = await fetchPortalSearch('magicbricks_pune', {}, fetcher)
       magicbricksSearchFailed = search.status !== 'ok'
@@ -268,18 +341,8 @@ export function createEnrichPhotos(config: Config) {
         if (propertyId && item.photo_urls?.[0]) portalPhotos.set('magicbricks:' + propertyId, item.photo_urls[0])
       }
     }
-    if (items.some(item => item.source_origin === 'nextflat')) {
-      const search = await fetchPortalSearch('nextflat_pune', {}, fetcher)
-      nextflatSearchFailed = search.status !== 'ok'
-      if (nextflatSearchFailed) summary.errors++
-      for (const item of search.items) {
-        if (item.photo_urls?.[0]) portalPhotos.set(portalKey(item.canonical_url), item.photo_urls[0])
-      }
-    }
-
     for (const item of items) {
       if (item.source_origin === 'magicbricks' && magicbricksSearchFailed) continue
-      if (item.source_origin === 'nextflat' && nextflatSearchFailed) continue
       summary.processed++
       try {
         const photoUrls = await findPhotos(item, portalPhotos, fetcher)
@@ -290,7 +353,7 @@ export function createEnrichPhotos(config: Config) {
         let downloadFailed = false
         for (const url of photoUrls) {
           const photo = await downloadPhoto(url, fetcher).catch(error => {
-            if (item.source_origin !== 'nobroker') throw error
+            if (item.source_origin !== 'nobroker' && item.source_origin !== 'nextflat') throw error
             downloadFailed = true
             return null
           })
