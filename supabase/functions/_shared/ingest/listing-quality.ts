@@ -3,7 +3,7 @@ import { moderateImage, moderateListingText } from '../photo-guard.ts'
 import { redactPhones, safetyFlags } from './normalize.ts'
 
 const sale = /\b(?:for sale|sale only|resale|selling (?:my|our|this|the) (?:flat|apartment|property)|(?:asking|sale) price\s*[:₹\s]*\d[^,;\n]{0,12}\b(?:lakhs?|crores?|cr))\b/i
-const unavailable = /\b(?:(?:this|the) (?:property|listing) (?:is no longer available|has expired|has been removed)|property unavailable|listing not found)\b/i
+const unavailable = /\b(?:already (?:rented(?: out)?|let out|occupied|taken|booked)|rented out|let out to (?:a )?(?:tenant|family)|no longer available|(?:property|listing|ad) (?:not found|unavailable|(?:is |has been )?removed|(?:has )?expired)|(?:room|flat|property) (?:is |now )?occupied)\b/i
 const rental = /\b(?:for rent|rental (?:flat|room|property)|rent per month|monthly rent|paying guest|pg hostel|room for rent|to let)\b/i
 const challenge = /\b(?:access denied|captcha|just a moment|verify that you are human|login to continue|sign in to continue)\b/i
 
@@ -94,12 +94,14 @@ export async function probeListing(value: string, fetcher: typeof fetch = fetch)
       return unknown
     }
     const html = new TextDecoder().decode((await readBounded(response, 512_000))?.bytes)
-    const headline = [...html.matchAll(/<(title|h1)\b[^>]*>([\s\S]{0,800}?)<\/\1>/gi)]
-      .slice(0, 2).map(match => match[2]!.replace(/<[^>]*>/g,' ')).join(' ')
+    const headings = [...html.matchAll(/<(title|h1)\b[^>]*>([\s\S]{0,800}?)<\/\1>/gi)]
+      .slice(0, 2).map(match => match[2]!.replace(/<[^>]*>/g, ' ').trim())
+    const headline = headings.join(' ')
     if (challenge.test(headline)) return { ...unknown, blocked: true }
     const text = url.hostname === 't.me' ? html.match(/tgme_widget_message_text[^>]*>([\s\S]{1,2000}?)<\/div>/i)?.[1] ?? '' : headline
     const tags = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ')
-    if (unavailable.test(tags.slice(0, 3000))) return { ...unknown, reason: 'removed_candidate', retry: false }
+    if (unavailable.test(tags.slice(0, 3000)) || unavailable.test(text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')) ||
+      headings.some(heading => /^(?:expired|occupied)\W*$/i.test(heading))) return { ...unknown, reason: 'removed_candidate', retry: false }
     if (saleEvidence(text)) return { ...unknown, reason: 'sale_candidate', retry: false }
     return { reason: null, verifiedRental: rental.test(text) || (url.hostname === 't.me' && /\brent\b/i.test(text)),
       retry: !text.trim(), destination: null, postedAt: explicitPostingDate(html, url) }

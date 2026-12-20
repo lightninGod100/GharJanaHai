@@ -77,7 +77,7 @@ it('S5-03 limits a seeker to ten unique paths, permits audited replay, and revok
   const reconfirm=await rpc('manage_room',{p_listing:live[0],p_action:'reconfirm'},jwt(tenant))
   expect(reconfirm.status).toBe(200)
   const window=Date.parse(reconfirm.data.expires_at)-Date.parse(reconfirm.data.last_confirmed_at)
-  expect(window).toBe(14*24*60*60*1000)
+  expect(window).toBe(30*24*60*60*1000)
   expect((await rpc('manage_room',{p_listing:live[0],p_action:'taken'},jwt(tenant))).status).toBe(200)
   expect((await rpc('listing_detail',{p_ref:{kind:'vacancy',id:live[0]}})).data).toBeNull()
   expect([403,404]).toContain((await reveal(live[0]!)).status)

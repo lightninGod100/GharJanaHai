@@ -18,7 +18,7 @@ export function NotFound() {
         <text x="100" y="61" textAnchor="middle" fontSize="10" fontWeight="700" fill="#1b1814">404</text>
       </svg>
       <h1>This door leads <span className="ed-page-underline">nowhere</span>.</h1>
-      <p>The page may have moved or the listing may have expired after 14 days.</p>
+      <p>The page may have moved or the listing may have expired after 30 days.</p>
       <div className="ed-page-actions">
         <Link className="ed-page-button ed-page-button-primary" to="/explore">Explore Pune <span aria-hidden="true">→</span></Link>
         <Link className="ed-page-button" to="/">Back to homepage</Link>

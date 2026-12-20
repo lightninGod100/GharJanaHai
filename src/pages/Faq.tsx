@@ -24,8 +24,8 @@ const questions = [
   },
   {
     category: 'Posting & AI Import',
-    title: 'Why do listings expire after 14 days?',
-    answer: <p>Listings expire after 14 days unless the poster confirms they’re still available. A listing you saved stays in My Hunt as a snapshot.</p>,
+    title: 'Why do listings expire after 30 days?',
+    answer: <p>Listings expire after 30 days unless the poster confirms they’re still available. A listing you saved stays in My Hunt as a snapshot.</p>,
   },
   {
     category: 'Privacy & safety',

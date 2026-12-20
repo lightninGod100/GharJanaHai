@@ -168,7 +168,7 @@ export function Support() {
               {selfService.map(({ to, label }) => <li key={to}>
                 <ProtectedLink to={to}>{label}<span aria-hidden="true">→</span></ProtectedLink>
               </li>)}
-              <li><Link to="/faq">Read how honest costs &amp; 14-day expiry work<span aria-hidden="true">→</span></Link></li>
+              <li><Link to="/faq">Read how honest costs &amp; 30-day expiry work<span aria-hidden="true">→</span></Link></li>
             </ul>
           </section>
           <section className="ed-page-guardrail">

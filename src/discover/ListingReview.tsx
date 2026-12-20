@@ -9,7 +9,7 @@ import './dev-tools.css'
 const reasons = {
   different_destination: 'Original link opens a different page',
   sale_candidate: 'Source page indicates a sale',
-  removed_candidate: 'Source page indicates the listing was removed',
+  removed_candidate: 'Source page indicates the listing is unavailable',
   nsfw_candidate: 'Possible explicit content',
   suspicious_content: 'Possible scam or inappropriate content',
   unusual_rent: 'Rent is outside the expected range',

@@ -158,7 +158,7 @@ it('S6-04 bump does not extend expiry and claim cannot transfer ownership',async
   expect(bump.data.expires_at).toBe(approvedRoom.data.expires_at)
   expect(bump.data.bumped_at).not.toBeNull()
   const renewed=await rpc('curator_listing_action',{p_listing:id,p_action:'reconfirm'},token(reviewer))
-  expect(Date.parse(renewed.data.expires_at)-Date.parse(renewed.data.last_confirmed_at)).toBe(14*86400000)
+  expect(Date.parse(renewed.data.expires_at)-Date.parse(renewed.data.last_confirmed_at)).toBe(30*86400000)
   for(const kind of ['claim','taken','remove']) {
     const report=await rpc('report_listing',{p_listing:id,p_kind:kind,p_reason:'Synthetic review request'},token(other))
     expect(report.status).toBe(200)

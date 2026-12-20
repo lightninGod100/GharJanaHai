@@ -321,7 +321,7 @@ export function createIngestProcessor(config: IngestConfig) {
       }
       const posted = Date.parse(postedAt ?? '')
       if (!sourceDated || !Number.isFinite(posted)) flags.push('date_unconfirmed')
-      else if (posted > Date.now() || posted < Date.now() - 13 * 86_400_000) flags.push('date_outside_publish_window')
+      else if (posted > Date.now() || posted < Date.now() - 29 * 86_400_000) flags.push('date_outside_publish_window')
       if (!flags.length) {
         const result = await checkListingText(text, config.openAIKey ?? '', providerFetch)
         if (result.reason || result.retry) flags.push(result.reason ?? 'moderation_unavailable')

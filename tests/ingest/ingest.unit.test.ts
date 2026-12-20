@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { fetchPortalSearch, fetchTelegramChannel } from '../../supabase/functions/_shared/ingest/connectors.ts'
 import { createIngestPollHandler } from '../../supabase/functions/_shared/ingest/runner.ts'
+import { runLiveListingChecks } from '../../supabase/functions/_shared/ingest/listing-quality.ts'
 import { resolvePin } from '../../supabase/functions/_shared/ingest/geocode.ts'
 import {
   extractIndianPhones, hmacHex, isRentalRelevant, matchLocality, redactPhones, safetyFlags,
@@ -28,6 +29,29 @@ const magicBricks = '<script type="application/ld+json">' + JSON.stringify({
   '@type': 'ItemList',
   itemListElement: [{ item: { url: magicBricksUrl, name: 'Flat for rent', offers: { price: 50000 } } }],
 }) + '</script>'
+
+describe('morning listing checks', () => {
+  it('records an already-rented source page as a removal candidate', async () => {
+    const rpc = vi.fn(async (name: string, _params?: object) => {
+      if (name === 'claim_live_listing_checks') return [{ id: 'listing', lease: 'lease', source_url: noBrokerUrl }]
+      if (name === 'finish_live_listing_check') return true
+      throw new Error(name)
+    })
+    const fetcher = async () => new Response('<h1>This flat is already rented</h1>', {
+      headers: { 'content-type': 'text/html' },
+    })
+
+    expect(await runLiveListingChecks(rpc, 'https://backend.example', '', fetcher))
+      .toEqual({ checked: 1, flagged: 1, retry: 0, errors: 0 })
+    expect(rpc.mock.calls).toEqual([
+      ['claim_live_listing_checks', { p_limit: 12 }],
+      ['finish_live_listing_check', {
+        p_listing: 'listing', p_lease: 'lease', p_reason: 'removed_candidate',
+        p_destination: null, p_retry: false,
+      }],
+    ])
+  })
+})
 
 describe('pull connectors', () => {
   it('fetches a numbered NextFlat page and keeps only dated listings within the backfill window', async () => {
@@ -57,10 +81,12 @@ describe('pull connectors', () => {
   })
 
   it('decodes Telegram text, reads dates, drops old posts and stops at the cursor', async () => {
+    const withinWindow = new Date(Date.now() - 20 * 86_400_000).toISOString()
+    const outsideWindow = new Date(Date.now() - 35 * 86_400_000).toISOString()
     const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(
-      '<div data-post="test/13"><time datetime="' + date + '"></time>' +
+      '<div data-post="test/13"><time datetime="' + withinWindow + '"></time>' +
       '<div class="tgme_widget_message_text js-message_text">Rent &amp; deposit<br><b>&#8377;15,000</b> &#x1f3e0;</div></div>' +
-      '<div data-post="test/12"><time datetime="2020-01-01T00:00:00Z"></time>' +
+      '<div data-post="test/12"><time datetime="' + outsideWindow + '"></time>' +
       '<div class="tgme_widget_message_text">Old room</div></div>' +
       '<div data-post="test/11"><time datetime="' + date + '"></time>' +
       '<div class="tgme_widget_message_text">Already seen</div></div>',
@@ -70,7 +96,7 @@ describe('pull connectors', () => {
       status: 'ok', nextCursor: { last_id: 13 },
       items: [{
         external_id: '13', canonical_url: 'https://t.me/test/13',
-        posted_at: date, raw_text: 'Rent & deposit\n₹15,000 🏠',
+        posted_at: withinWindow, raw_text: 'Rent & deposit\n₹15,000 🏠',
       }],
     })
     expect(fetcher).toHaveBeenCalledTimes(1)

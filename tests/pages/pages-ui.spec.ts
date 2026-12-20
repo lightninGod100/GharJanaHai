@@ -146,7 +146,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     test('unknown route offers two ways back', async ({ page }) => {
       await page.goto('/does-not-exist')
       await expect(page.getByRole('heading', { name: 'This door leads nowhere.' })).toBeVisible()
-      await expect(page.getByText(/14 days/)).toBeVisible()
+      await expect(page.getByText(/30 days/)).toBeVisible()
       await expect(page.getByRole('link', { name: 'Explore Pune' })).toHaveAttribute('href', '/explore')
       await expect(page.getByRole('link', { name: 'Back to homepage' })).toHaveAttribute('href', '/')
     })

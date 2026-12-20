@@ -58,7 +58,7 @@ export function isNextFlatBackfill(value: unknown): value is NextFlatBackfill {
     typeof value.postedSince === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value.postedSince) && Number.isFinite(Date.parse(value.postedSince))
 }
 
-const recentMs = 13 * 24 * 60 * 60 * 1000
+const recentMs = 29 * 24 * 60 * 60 * 1000
 const handlePattern = /^[a-z0-9_]+$/i
 const portalHeaders = {
   Accept: 'text/html',

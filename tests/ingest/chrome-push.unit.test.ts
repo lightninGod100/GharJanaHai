@@ -140,6 +140,24 @@ describe('chrome push', () => {
     ))
   })
 
+  it('publishes a clean 20-day-old post and flags a 35-day-old post', async () => {
+    const { post, drain, backendFetch } = setup()
+    const postedAt = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()
+    await post([
+      { ...offers[0], postedAt: postedAt(20) },
+      { ...offers[1], postedAt: postedAt(35) },
+    ])
+
+    const response = await drain()
+    expect(await response.json()).toMatchObject({ published: 1, queued: 1 })
+    const saved = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_save_item'))
+      .map(([, init]) => JSON.parse(String(init?.body)).p_item)
+    expect(saved).toMatchObject([
+      { flags: [], would_auto_publish: true },
+      { flags: ['date_outside_publish_window'], would_auto_publish: false },
+    ])
+  })
+
   it('downloads, moderates, scores and attaches the first passing signed Facebook photo', async () => {
     const { post, drain, backendFetch, providerFetch } = setup()
     const missing = 'https://scontent.fbcdn.net/missing.jpg'
