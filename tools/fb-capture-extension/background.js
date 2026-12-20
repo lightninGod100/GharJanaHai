@@ -1,12 +1,10 @@
 /* global chrome, fetch */
-// GharJanaHai FB Capture — service worker.
-// Toggles the overlay on icon click and does the cross-origin POST (outside Facebook's CSP).
 'use strict'
 
-const FB = /^https:\/\/(www|m)\.facebook\.com\//
+const supported = /^https:\/\/(?:(?:www|m)\.facebook\.com|(?:www|old)\.reddit\.com|web\.whatsapp\.com)\//
 
 chrome.action.onClicked.addListener(async (tab) => {
-  if (!tab.id || !FB.test(tab.url || '')) return
+  if (!tab.id || !supported.test(tab.url || '')) return
   try {
     await chrome.tabs.sendMessage(tab.id, { type: 'gjh-toggle' })
   } catch {
@@ -17,30 +15,28 @@ chrome.action.onClicked.addListener(async (tab) => {
   }
 })
 
-async function send(posts, source) {
+async function send(posts) {
   const { gjhEndpoint, gjhSecret } = await chrome.storage.local.get(['gjhEndpoint', 'gjhSecret'])
-  if (!gjhEndpoint) return { ok: false, needsConfig: true }
-  const headers = { 'Content-Type': 'application/json' }
-  if (gjhSecret) {
-    headers.Authorization = `Bearer ${gjhSecret}`
-    headers['x-ingest-secret'] = gjhSecret
-  }
+  if (!gjhEndpoint || !gjhSecret) return { ok: false, needsConfig: true }
   try {
-    const res = await fetch(gjhEndpoint, {
+    const response = await fetch(gjhEndpoint, {
       method: 'POST',
-      headers,
-      body: JSON.stringify({ source: 'facebook-extension', group_url: source, captured_at: new Date().toISOString(), posts }),
+      headers: { 'Content-Type': 'application/json', 'x-ingest-secret': gjhSecret },
+      body: JSON.stringify({ posts }),
+      redirect: 'error',
     })
-    const text = await res.text().catch(() => '')
-    return { ok: res.ok, status: res.status, detail: text.slice(0, 300) }
-  } catch (err) {
-    return { ok: false, status: 0, detail: String(err && err.message || err) }
+    const summary = await response.json().catch(() => null)
+    const fields = ['received', 'published', 'queued', 'duplicate', 'skipped', 'errors']
+    const valid = fields.every(key => Number.isSafeInteger(summary?.[key]) && summary[key] >= 0)
+    return { ok: response.ok && valid && summary.received === posts.length, status: response.status, summary }
+  } catch {
+    return { ok: false, status: 0 }
   }
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg?.type === 'gjh-send') {
-    send(msg.posts || [], msg.source || '').then(reply)
+    send(msg.posts || []).then(reply, () => reply({ ok: false, status: 0 }))
     return true
   }
   if (msg?.type === 'gjh-options') chrome.runtime.openOptionsPage()

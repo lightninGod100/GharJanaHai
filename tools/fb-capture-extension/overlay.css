@@ -7,6 +7,8 @@
   z-index: 2147483647;
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  max-width: calc(100vw - 40px);
   gap: 6px;
   padding: 6px 6px 6px 14px;
   background: #fffcf7;
@@ -17,7 +19,7 @@
   color: #3d372e;
 }
 #gjh-capture * { box-sizing: border-box; font: inherit; }
-#gjh-capture .gjh-status { margin-right: 6px; white-space: nowrap; min-width: 128px; color: #3d372e; }
+#gjh-capture .gjh-status { margin-right: 6px; overflow-wrap: anywhere; color: #3d372e; }
 #gjh-capture.gjh-live .gjh-status { color: #995116; font-weight: 600; }
 #gjh-capture .gjh-status.gjh-err { color: #a4281b; }
 #gjh-capture button {

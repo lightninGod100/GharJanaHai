@@ -1,0 +1,109 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createChromePushHandler } from '../../supabase/functions/_shared/chrome-push.ts'
+
+const secret = 's'.repeat(32)
+const offers = [
+  { url: 'https://old.reddit.com/r/PuneClassifieds/comments/ab12/flat/', text: '2 BHK flat for rent in Kharadi. Rent 22000' },
+  { url: 'https://m.facebook.com/groups/pune/posts/123/', text: '2 BHK flat for rent in Kharadi. Rent 23000' },
+  { url: 'https://whatsapp.com/channel/abc/12', text: '2 BHK flat for rent in Kharadi. Rent 24000' },
+]
+const now = () => new Date(Date.now() - 60_000).toISOString()
+
+function setup(duplicate = false) {
+  const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
+    const name = String(input).split('/').at(-1)
+    const params = JSON.parse(String(init?.body))
+    switch (name) {
+      case 'ingest_chrome_source': return Response.json(params.p_handle)
+      case 'ingest_localities': return Response.json([{ id: 'kharadi', name: 'Kharadi', lng: 73.94, lat: 18.55, aliases: [] }])
+      case 'ingest_check_item': return Response.json({ duplicate, reason: 'external_id', phone_clusters_30d: 0 })
+      case 'ingest_reserve_budget': return Response.json(true)
+      case 'ingest_save_item': return Response.json({ id: 'item', stage: params.p_item.stage })
+      case 'ingest_auto_publish': return Response.json({ state: 'approved' })
+      default: throw new Error(String(name))
+    }
+  })
+  const providerFetch = vi.fn<typeof fetch>(async (input, init) => {
+    const url = String(input)
+    if (url.endsWith('/moderations')) return Response.json({ results: [{ flagged: false, categories: {} }] })
+    if (url.endsWith('/responses')) {
+      const rent = Number(String(init?.body).match(/Rent (\d+)/)?.[1])
+      const extraction = {
+        post_intent: 'rent_offer', category: 'flat', locality: 'Kharadi', rent_basis: 'flat',
+        title: null, city: 'Pune', society: null, phone: null,
+        charges: [{
+          type: 'rent', state: 'amount', amount_inr: rent, due: 'monthly',
+          multiplier_months: null, multiplier_basis: null, first_payment_at_signing: null,
+        }],
+        household: {
+          gender: null, furnishing: null, diet: null, vibe: null,
+          no_smoking: null, no_alcohol: null, attached_washroom: null,
+        },
+      }
+      return Response.json({ status: 'completed', output: [{ type: 'message', content: [
+        { type: 'output_text', text: JSON.stringify(extraction) },
+      ] }] })
+    }
+    const metadata = JSON.stringify({ url, datePosted: now() })
+    return new Response(
+      '<title>Flat for rent in Kharadi</title><script type="application/ld+json">' + metadata + '</script>',
+      { headers: { 'content-type': 'text/html' } },
+    )
+  })
+  const handler = createChromePushHandler({
+    url: 'https://backend.example', serviceKey: 'service', phonePepper: 'pepper',
+    invocationSecret: secret, backendFetch, providerFetch, autoPublish: true, openAIKey: 'key',
+  })
+  const post = (posts: unknown[], headers: Record<string, string> = { 'x-ingest-secret': secret }) =>
+    handler(new Request('https://edge.example', { method: 'POST', headers, body: JSON.stringify({ posts }) }))
+  return { handler, post, backendFetch, providerFetch }
+}
+
+describe('chrome push', () => {
+  it('allows preflight without credentials and rejects an invalid secret', async () => {
+    const { handler, post } = setup()
+    const preflight = await handler(new Request('https://edge.example', { method: 'OPTIONS' }))
+    expect(preflight.status).toBe(204)
+    expect(preflight.headers.get('access-control-allow-origin')).toBe('*')
+    expect(preflight.headers.get('access-control-allow-headers')).toContain('x-gjh-secret')
+    expect((await post([], { 'x-ingest-secret': 'x'.repeat(32) })).status).toBe(401)
+  })
+
+  it('accepts the legacy header and skips exact duplicates before extract', async () => {
+    const { post, providerFetch } = setup(true)
+    const response = await post(offers, { 'x-gjh-secret': secret })
+    expect(await response.json()).toMatchObject({ received: 3, duplicate: 3, errors: 0 })
+    expect(providerFetch).not.toHaveBeenCalled()
+  })
+
+  it('routes dated rentals through existing quality checks and queues an undated offer', async () => {
+    const { post, backendFetch } = setup()
+    const response = await post([
+      ...offers.map(offer => ({ ...offer, postedAt: now() })),
+      { url: 'https://www.facebook.com/groups/pune/posts/456/', text: '2 BHK for rent in Kharadi. Rent 25000' },
+    ])
+    expect(await response.json()).toEqual({ received: 4, published: 3, queued: 1, duplicate: 0, skipped: 0, errors: 0 })
+    const bodies = backendFetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+    expect(bodies.filter(body => body.p_handle).map(body => body.p_handle))
+      .toEqual(['PuneClassifieds', 'fb_chrome_pune', 'wa_channel_pune'])
+    expect(bodies.at(-1).p_item).toMatchObject({ posted_at: null, flags: ['date_unconfirmed'], preview: { posted_on: null } })
+  })
+
+  it('queues a channel post with only a channel link even if the timestamp is valid', async () => {
+    const { post, backendFetch, providerFetch } = setup()
+    const response = await post([{ ...offers[2], url: 'https://whatsapp.com/channel/abc', postedAt: now() }])
+    expect(await response.json()).toMatchObject({ queued: 1, published: 0 })
+    const calls = backendFetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+    expect(calls.at(-1).p_item).toMatchObject({
+      flags: ['source_unverified'], canonical_url: 'https://whatsapp.com/channel/abc',
+    })
+    expect(providerFetch.mock.calls.every(([url]) => String(url).includes('api.openai.com'))).toBe(true)
+  })
+
+  it('rejects oversized batches and bodies before database access', async () => {
+    const { post, backendFetch } = setup()
+    expect((await post(Array(51).fill(offers[0]))).status).toBe(413)
+    expect((await post([{ ...offers[0], text: 'x'.repeat(2_000_000) }])).status).toBe(413)
+    expect(backendFetch).not.toHaveBeenCalled()
+  })
+})

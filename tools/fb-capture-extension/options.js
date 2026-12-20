@@ -14,10 +14,14 @@ $('save').addEventListener('click', async () => {
     let origin
     try {
       const url = new URL(endpoint)
-      if (url.protocol !== 'https:') throw new Error('https only')
+      if (url.protocol !== 'https:' || url.username || url.password) throw new Error('https only')
       origin = `${url.origin}/*`
     } catch {
       $('status').textContent = 'Enter a valid https URL.'
+      return
+    }
+    if (!secret) {
+      $('status').textContent = 'Enter the ingest secret.'
       return
     }
     // Origins outside the default host list need a one-time grant.

@@ -1,24 +1,47 @@
 {
   "manifest_version": 3,
-  "name": "GharJanaHai FB Capture",
-  "version": "0.1.0",
-  "description": "Scroll-capture Facebook flat & flatmate group posts and send them to GharJanaHai.",
-  "permissions": ["activeTab", "storage", "scripting"],
+  "name": "GharJanaHai Capture",
+  "version": "0.2.0",
+  "description": "Scroll-capture rental posts and send them to GharJanaHai.",
+  "permissions": [
+    "activeTab",
+    "storage",
+    "scripting"
+  ],
   "host_permissions": [
     "https://www.facebook.com/*",
     "https://m.facebook.com/*",
     "https://*.supabase.co/*",
-    "https://gharjanahai.pages.dev/*"
+    "https://gharjanahai.pages.dev/*",
+    "https://www.reddit.com/*",
+    "https://old.reddit.com/*",
+    "https://web.whatsapp.com/*"
   ],
-  "optional_host_permissions": ["https://*/*"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "GharJanaHai capture" },
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_title": "GharJanaHai capture"
+  },
   "options_page": "options.html",
   "content_scripts": [
     {
-      "matches": ["https://www.facebook.com/*", "https://m.facebook.com/*"],
-      "js": ["content.js"],
-      "css": ["overlay.css"],
+      "matches": [
+        "https://www.facebook.com/*",
+        "https://m.facebook.com/*",
+        "https://www.reddit.com/*",
+        "https://old.reddit.com/*",
+        "https://web.whatsapp.com/*"
+      ],
+      "js": [
+        "content.js"
+      ],
+      "css": [
+        "overlay.css"
+      ],
       "run_at": "document_idle"
     }
   ]

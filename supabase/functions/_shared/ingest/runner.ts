@@ -12,7 +12,7 @@ import {
   safetyFlags, sha256Hex, type Locality,
 } from './normalize.ts'
 
-type Config = {
+export type IngestConfig = {
   url: string
   serviceKey: string
   invocationSecret: string
@@ -66,7 +66,7 @@ const buddyTagLabels: Record<string, string> = {
   veg_only: 'Veg only',
 }
 
-function matchesSecret(received: string | null, expected: string) {
+export function matchesSecret(received: string | null, expected: string) {
   if (!received || expected.length < 32 || expected.length > 128) return false
   const supplied = encoder.encode(received)
   const secret = encoder.encode(expected)
@@ -164,7 +164,7 @@ function isStage(value: unknown): value is ItemStage {
     value === 'extracted' || value === 'queued' || value === 'failed' || value === 'published'
 }
 
-export function createIngestPollHandler(config: Config) {
+export function createIngestProcessor(config: IngestConfig) {
   const send = config.backendFetch ?? fetch
   const externalFetch = config.providerFetch ?? fetch
   const headers = {
@@ -181,7 +181,10 @@ export function createIngestPollHandler(config: Config) {
   }
 
   async function processCandidate(
-    source: Source, candidate: RawCandidate, localities: Locality[], stats: Stats, providerFetch: typeof fetch,
+    source: { source_id: string; run_id: string | null },
+    candidate: Omit<RawCandidate, 'posted_at'> & { posted_at: string | null; verification_url?: string },
+    localities: Locality[],
+    stats: Pick<Stats, 'llm_calls' | 'llm_tokens' | 'geocode_calls'>, providerFetch: typeof fetch,
   ): Promise<{ stage: ItemStage } | { defer: string; failed?: boolean }> {
     const text = candidate.raw_text.slice(0, 12_000)
     const rawText = redactPhones(text).slice(0, 12_000)
@@ -191,7 +194,7 @@ export function createIngestPollHandler(config: Config) {
       Promise.all(extractIndianPhones(text).map((phone) => hmacHex(phone, config.phonePepper))),
     ])
     const check = await rpc('ingest_check_item', {
-      p_source_id: source.source_id, p_external_id: candidate.external_id, p_canonical_url: candidate.canonical_url,
+      p_source_id: source.source_id, p_external_id: candidate.external_id, p_canonical_url: candidate.canonical_url || null,
       p_text_hash: textHash, p_norm_text: normalized, p_phone_hashes: phones,
     })
     if (!isRecord(check) || typeof check.duplicate !== 'boolean' || typeof check.phone_clusters_30d !== 'number') {
@@ -203,7 +206,7 @@ export function createIngestPollHandler(config: Config) {
     let sourceDated = candidate.source_dated === true
     const base = {
       source_id: source.source_id, run_id: source.run_id, external_id: candidate.external_id,
-      canonical_url: candidate.canonical_url,
+      canonical_url: candidate.canonical_url || null,
       raw_text: rawText, norm_text: normalized, text_hash: textHash, phone_hashes: phones,
     }
 
@@ -271,7 +274,7 @@ export function createIngestPollHandler(config: Config) {
               vibe && buddyTagLabels[vibe], no_smoking && 'Non-smoker',
             ].filter(Boolean),
             gender,
-            source_url: candidate.canonical_url,
+            source_url: candidate.canonical_url || null,
             source_label: candidate.access || 'Social media post',
           } }).catch(() => {})
         }
@@ -299,16 +302,17 @@ export function createIngestPollHandler(config: Config) {
     if (config.autoPublish) {
       if (rent === null || !rentInSource(text, rent)) flags.push('rent_unconfirmed')
       if (saleEvidence(text)) flags.push('sale_candidate')
-      if (!candidate.canonical_url) flags.push('source_unverified')
+      const verificationUrl = candidate.verification_url ?? candidate.canonical_url
+      if (!verificationUrl) flags.push('source_unverified')
       if (!flags.length) {
-        const sourceCheck = await probeListing(candidate.canonical_url, providerFetch)
+        const sourceCheck = await probeListing(verificationUrl, providerFetch)
         if (!sourceCheck.verifiedRental) flags.push(sourceCheck.reason ?? 'source_unverified')
-        if (!sourceDated && sourceCheck.verifiedRental && sourceCheck.postedAt) {
+        if (source.run_id !== null && !sourceDated && sourceCheck.verifiedRental && sourceCheck.postedAt) {
           postedAt = sourceCheck.postedAt
           sourceDated = true
         }
       }
-      const posted = Date.parse(postedAt)
+      const posted = Date.parse(postedAt ?? '')
       if (!sourceDated || !Number.isFinite(posted)) flags.push('date_unconfirmed')
       else if (posted > Date.now() || posted < Date.now() - 13 * 86_400_000) flags.push('date_outside_publish_window')
       if (!flags.length) {
@@ -324,14 +328,26 @@ export function createIngestPollHandler(config: Config) {
       preview: {
         title, locality_id: locality.id, category, rent_basis: extraction.rent_basis,
         point: pin.point, precision: pin.precision, charges: extraction.charges,
-        posted_on: config.autoPublish && !sourceDated ? null : kolkata.format(new Date(postedAt)),
-        source_url: candidate.canonical_url,
+        posted_on: !postedAt || (config.autoPublish && !sourceDated) ? null : kolkata.format(new Date(postedAt)),
+        source_url: candidate.canonical_url || null,
         broker_hint: flags.includes('broker'), society: extraction.society,
         bhk: extraction.bhk, pg_sharing: extraction.pg_sharing, available_on: extraction.available_on,
         ...extraction.household,
       },
     }, ready)
   }
+
+  async function loadLocalities() {
+    const rows = await rpc('ingest_localities')
+    if (!Array.isArray(rows) || !rows.every(isLocality)) throw new Error('Invalid locality list')
+    return rows
+  }
+
+  return { rpc, externalFetch, processCandidate, loadLocalities }
+}
+
+export function createIngestPollHandler(config: IngestConfig) {
+  const { rpc, externalFetch, processCandidate, loadLocalities } = createIngestProcessor(config)
 
   async function runSource(
     source: Source, localities: Locality[], budgetSignal: AbortSignal, providerFetch: typeof fetch,
@@ -456,9 +472,7 @@ export function createIngestPollHandler(config: Config) {
     let sources: Source[]
     let localities: Locality[]
     try {
-      const rows = await rpc('ingest_localities')
-      if (!Array.isArray(rows) || !rows.every(isLocality)) throw new Error('Invalid locality list')
-      localities = rows
+      localities = await loadLocalities()
       const claims = await rpc('ingest_claim_sources', {
         p_force: backfill ? true : body.force ?? false, p_handles: backfill ? ['nextflat_pune'] : body.handles ?? null,
       })
