@@ -3,10 +3,16 @@ import { catalogPath, type CatalogRef } from '../discover/catalog'
 const key = 'gharjanahai:save-intent'
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const uuidPattern = new RegExp(`^${uuid}$`, 'i')
-const huntPath = new RegExp(`^/(?:post-search|hunt(?:/(?:new|${uuid}))?|import(?:/${uuid})?|curator(?:/intake(?:/${uuid})?)?)$`, 'i')
+const huntPath = new RegExp(`^/(?:account|post-search|hunt(?:/(?:new|${uuid}))?|import(?:/${uuid})?|curator(?:/intake(?:/${uuid})?)?)$`, 'i')
+const tenantPath = /^\/(?:post|requests)$/i
+const pathnameOf = (path: string) => path.split(/[?#]/, 1)[0]?.replace(/\/+$/, '') ?? ''
 
 export type Intent = { kind: 'save'; source: CatalogRef } | { kind: 'hunt'; path: string } |
-  {kind:'contact'|'report'|'reveal';source:CatalogRef;intro?:string} | { kind: 'explore'; path: '/explore' } | {kind:'tenant';path:'/post'|'/post?intent=flatmate'|'/requests'}
+  {kind:'contact'|'report'|'reveal';source:CatalogRef;intro?:string} | { kind: 'explore'; path: '/explore' } | {kind:'tenant';path:string}
+
+export function protectedIntent(path: string): Intent {
+  return tenantPath.test(pathnameOf(path)) ? { kind: 'tenant', path } : { kind: 'hunt', path }
+}
 
 export function readIntent(): Intent | null {
   try {
@@ -15,11 +21,11 @@ export function readIntent(): Intent | null {
       typeof value.source.id === 'string' && uuidPattern.test(value.source.id)) {
       return { kind: 'save', source: { kind: value.source.kind, id: value.source.id } }
     }
-    if (value?.kind === 'hunt' && typeof value.path === 'string' && huntPath.test(value.path)) {
+    if (value?.kind === 'hunt' && typeof value.path === 'string' && huntPath.test(pathnameOf(value.path))) {
       return { kind: 'hunt', path: value.path }
     }
     if (value?.kind === 'explore' && value.path === '/explore') return { kind: 'explore', path: '/explore' }
-    if (value?.kind==='tenant' && (value.path==='/post'||value.path==='/post?intent=flatmate'||value.path==='/requests'))
+    if (value?.kind==='tenant' && typeof value.path === 'string' && tenantPath.test(pathnameOf(value.path)))
       return {kind:'tenant',path:value.path}
     if ((value?.kind==='contact'||value?.kind==='report'||value?.kind==='reveal') &&
       value.source?.kind==='vacancy' && typeof value.source.id==='string' &&

@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { auth, devRef, devURL, handle, jwt, media, point, publicBucket, reviewedRoom, rpc } from './fixtures'
 import { testEdge } from '../import/fixtures'
+import { completeGoogleSignIn } from '../auth/complete-google-sign-in'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
@@ -25,21 +26,14 @@ async function edgeRoute(page:Page,name:'extract'|'tenant-media',url:string) {
   })
 }
 
-async function signIn(page:Page, role:'OWNER'|'OTHER') {
-  const env=(await import('../import/fixtures')).devEnv() as Record<string,string>
-  await page.getByLabel('Email',{exact:true}).fill(env[`S2_${role}_EMAIL`]!)
-  await page.getByLabel('Password',{exact:true}).fill(env[`S2_${role}_PASSWORD`]!)
-  await page.getByRole('button',{name:'Sign in',exact:true}).click()
-}
-
 test('S5-01 guest tenant intent resumes and reviewed paste publishes a single zero-brokerage room',async ({page})=>{
   const tenant=await auth('OWNER')
   expect((await rpc('list_hunt',{},jwt(tenant))).status,'real tracker prerequisite').toBe(200)
   await edgeRoute(page,'extract',`${testEdge}/extract`)
   await page.goto('/post')
   await expect(page).toHaveURL('/choose')
-  await expect(page.locator('.ctx-hint')).toContainText('posting your room')
-  await signIn(page,'OWNER')
+  await expect(page.getByRole('dialog', { name: 'Log in or sign up' })).toBeVisible()
+  await completeGoogleSignIn(page, tenant.session)
   await expect(page.getByRole('heading',{name:'Post a room',exact:true})).toBeVisible()
   const began=performance.now()
   const title=`Synthetic S5 browser ${Date.now()}`
@@ -90,7 +84,7 @@ test('S5-02 guest request resumes and acceptance is usable only by the selected 
   try {
     await page.goto(path)
     await page.getByRole('button',{name:'Request private intro',exact:true}).click()
-    await signIn(page,'OTHER')
+    await completeGoogleSignIn(page, (await auth('OTHER')).session)
     await expect(page).toHaveURL(new RegExp(`${path}$`))
     await expect(page.getByText('Request pending',{exact:true})).toBeVisible()
     expect((await page.getByText(handle,{exact:true}).count())).toBe(0)

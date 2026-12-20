@@ -1,5 +1,5 @@
 import { type SyntheticEvent, useEffect, useRef, useState } from 'react'
-import { useMatch } from 'react-router-dom'
+import { useLocation } from 'react-router-dom'
 import './disclaimer-modal.css'
 
 const storageKey = 'gharjanahai:disclaimer-v1'
@@ -13,11 +13,11 @@ function hasAcknowledgedDisclaimer() {
 }
 
 export function DisclaimerModal() {
-  const isAuthCallback = useMatch('/auth/callback') !== null
+  const { pathname } = useLocation()
   const [acknowledged, setAcknowledged] = useState(hasAcknowledgedDisclaimer)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const continueRef = useRef<HTMLButtonElement>(null)
-  const shouldShow = !isAuthCallback && !acknowledged
+  const shouldShow = !acknowledged && !['/choose', '/auth/callback', '/terms', '/privacy'].includes(pathname.replace(/\/+$/, ''))
 
   useEffect(() => {
     const dialog = dialogRef.current

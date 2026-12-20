@@ -4,6 +4,8 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { fetchCitySummary } from '../discover/catalog'
 import { useAuth } from '../auth/session'
+import { useSignIn } from '../auth/useSignIn'
+import { ProtectedLink } from '../auth/ProtectedLink'
 import { Featured, Flatmates } from './Listings'
 import { Buddies, HomeDialog, WaitlistForm, type DialogState } from './People'
 import { puneLocalities } from '../puneLocalities'
@@ -18,6 +20,7 @@ const hubs = [...new Set([
 
 export function Home() {
   const navigate = useNavigate()
+  const signIn = useSignIn()
   const { hash } = useLocation()
   const { user } = useAuth()
   const [output, setOutput] = useState(false)
@@ -44,7 +47,7 @@ export function Home() {
   }
   function openBuddy(next: DialogState) {
     if (user) setDialog(next)
-    else navigate('/choose')
+    else signIn()
   }
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -104,7 +107,7 @@ export function Home() {
         <h2 className="section-title" id="buddiesHeading">House-hunt together</h2>
         <p className="lead-copy">Connect with people also looking for flats. Find renters who share your budget, preferred areas, and move-in date for a 2BHK or 3BHK.</p>
       </div>
-      <Link to="/post-search" className="main-cta">Post your search</Link>
+      <ProtectedLink to="/post-search" className="main-cta">Post your search</ProtectedLink>
     </div>
     <Buddies onConnect={buddy => openBuddy({kind: "connect", buddy})} />
   </div>
@@ -120,7 +123,7 @@ export function Home() {
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/></svg>To-Let photos</span>
         <span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><rect x="6" y="2.5" width="12" height="19" rx="2.5"/><path d="M10.5 18.5h3"/></svg>Screenshots</span>
       </div>
-      <div className="ai-ctas"><a className="ai-btn-d" href="/import">Try AI Import</a><button type="button" className="ai-btn-l" id="showExtractBtn" onClick={() => setOutput(!output)}>How it reads a post</button></div>
+      <div className="ai-ctas"><ProtectedLink className="ai-btn-d" to="/import">Try AI Import</ProtectedLink><button type="button" className="ai-btn-l" id="showExtractBtn" onClick={() => setOutput(!output)}>How it reads a post</button></div>
     </div>
     <div className="flip">
       <div className="flip-tabs" role="tablist" aria-label="AI Import example">
@@ -161,7 +164,7 @@ export function Home() {
         <h2 className="ed-h2">Have a room to rent?</h2>
         <p className="ed-dek">List your vacant room or flat in two minutes. Renters send a short private intro — your phone number stays hidden until you choose to accept.</p>
         <div className="ed-host-actions">
-          <a className="ed-btn-gold" href="/post">Post a Room <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></a>
+          <ProtectedLink className="ed-btn-gold" to="/post">Post a Room <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></ProtectedLink>
           <span>No listing fees · Zero spam calls</span>
         </div>
         <dl className="ed-facts">
@@ -201,9 +204,9 @@ export function Home() {
       </div>
       <div className="ed-foot-col" role="navigation" aria-label="Tools">
         <h3>Tools</h3>
-        <a href="/import">AI Import</a>
-        <a href="/hunt">My Hunt</a>
-        <a href="/post">Post a Room</a>
+        <ProtectedLink to="/import">AI Import</ProtectedLink>
+        <ProtectedLink to="/hunt">My Hunt</ProtectedLink>
+        <ProtectedLink to="/post">Post a Room</ProtectedLink>
         <a href="/waitlist">For Landlords / PG Owners</a>
         <a href="#brokers">Connect with brokers</a>
       </div>
@@ -214,6 +217,8 @@ export function Home() {
         <span>Brokers kept separate</span>
         <a href="/faq">FAQ</a>
         <a href="/support">Support &amp; removal</a>
+        <Link to="/terms">Terms &amp; Conditions</Link>
+        <Link to="/privacy">Privacy Policy</Link>
       </div>
     </div>
     <div className="ed-foot-bottom">

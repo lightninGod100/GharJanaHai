@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
+import { ProtectedLink } from '../auth/ProtectedLink'
 import { categories, fetchCatalog, fetchDetail, formatCatalogDate, formatMoney, precisionLabel, PUNE_EXTENT, type Card } from '../discover/catalog'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { photoURL } from '../connect/data'
@@ -46,7 +47,7 @@ function ListingCard({card, edge, visible}: {card: Card; edge?: string; visible:
   return <article className={'card' + (expanded ? ' expanded' : '')} data-edge={edge} inert={!visible}>
     <div className="card-face"><div className="photo shot">
       <Link className="shot-link" to={path} aria-label={card.title}><Media card={card}/></Link>
-      <Link to="/hunt" className="heart" aria-label="My Hunt">♡</Link>
+      <ProtectedLink to="/hunt" className="heart" aria-label="My Hunt">♡</ProtectedLink>
       <span className="pin">{precision}</span>
     </div><div className="mini-body">
       <h3 className="mini-loc"><Link to={path}>{card.locality}</Link></h3>
@@ -116,7 +117,7 @@ export function Flatmates() {
       <aside className="fm-cue">
         <h3>Have a room opening up?</h3>
         <p>Find someone to move into your flat. Your phone stays private until you approve an intro.</p>
-        <Link className="fm-postroom" to="/post?intent=flatmate">Post a spare room →</Link>
+        <ProtectedLink className="fm-postroom" to="/post?intent=flatmate">Post a spare room →</ProtectedLink>
       </aside>
     </div><div className="fm-right"><div className="room-list" id="fmGrid">
       {filtered(gender).slice(0, 4).map(card => <article className="room-sheet" key={card.id}>

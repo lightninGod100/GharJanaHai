@@ -5,7 +5,8 @@ import { Navbar } from '../components/Navbar'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../auth/session'
-import { setIntent } from '../auth/intent'
+import { protectedIntent, type Intent } from '../auth/intent'
+import { useRequireSignIn } from '../auth/useSignIn'
 import { categories, catalogPath } from '../discover/catalog'
 import { ListingDetail } from '../discover/ListingDetail'
 import { supabase } from '../supabase'
@@ -33,26 +34,30 @@ function HouseIcon({heart=false}:{heart?:boolean}) {
 
 export function HuntAccess({ children }: { children: (owner: string) => ReactNode }) {
   const { user, ready } = useAuth()
-  const {pathname} = useLocation()
+  const location = useLocation()
+  const { pathname, search, hash } = location
   const isAccount = pathname === '/account'
-  const intent = () => setIntent({kind:'hunt', path:pathname})
-  return <PrivateHunt key={user?.id ?? 'guest'} owner={user?.id} onSignIn={intent}>
+  const isHunt = pathname.startsWith('/hunt')
+  const intent = protectedIntent(pathname + search + hash)
+  useRequireSignIn(intent)
+  return <PrivateHunt key={user?.id ?? 'guest'} owner={user?.id} signInIntent={intent}>
     {!ready ? <p role="status">Checking your session…</p> : user ? children(user.id) :
       <section className="state-card"><div className="state-ico"><HouseIcon heart/></div>
         <p className="eyebrow">{isAccount ? 'Your account' : 'Private tracker'}</p>
-        <h1>{isAccount ? 'Sign in to view your account' : 'Sign in to view My Hunt'}</h1>
+        <h1>{isAccount ? 'Sign in to view your account' : isHunt ? 'Sign in to view My Hunt' : 'Sign in to continue'}</h1>
         <p>{isAccount ? 'Manage your profile, preferences, and activity.' :
-          'Keep saved Pune listings, imported listings from any city, visit dates, and honest side-by-side cost comparisons in one place.'}</p>
-        <div className="state-acts"><Link className="btn dark" to="/choose" onClick={intent}>Sign in</Link>
+          isHunt ? 'Keep saved Pune listings, imported listings from any city, visit dates, and honest side-by-side cost comparisons in one place.' :
+          'Use your account to access this feature.'}</p>
+        <div className="state-acts"><Link className="btn dark" to="/choose" state={{ background: location, intent }}>Sign in</Link>
           <Link className="btn line" to="/explore">Explore Pune</Link></div></section>}
   </PrivateHunt>
 }
 
-function PrivateHunt({ children,owner,onSignIn }: { children: ReactNode;owner?:string;onSignIn:()=>void }) {
+function PrivateHunt({ children,owner,signInIntent }: { children: ReactNode;owner?:string;signInIntent: Intent }) {
   const {pathname} = useLocation()
   const isImport = owner && /^\/(?:import|curator\/intake)(?:\/|$)/.test(pathname)
   const fullWidth = (owner && pathname === '/account') || pathname === '/post-search' || pathname === '/post' || isImport
-  return <div className="hunt-page-root"><Navbar surface="app" onSignIn={onSignIn} />
+  return <div className="hunt-page-root"><Navbar surface="app" signInIntent={signInIntent} />
     <main className={fullWidth ? undefined : pathname.startsWith('/hunt') ? 'wrap' : 'wrap shared-content'}>
       {children}</main></div>
 }

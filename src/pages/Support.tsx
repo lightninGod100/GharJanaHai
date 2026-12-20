@@ -1,6 +1,7 @@
 import { useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
+import { ProtectedLink } from '../auth/ProtectedLink'
 import { Navbar } from '../components/Navbar'
 import { supabase } from '../supabase'
 import './pages.css'
@@ -17,7 +18,6 @@ const topics = [
 const selfService = [
   { to: '/requests', label: 'Unpublish a room or withdraw your contact' },
   { to: '/hunt', label: 'Manage saved homes & imported leads' },
-  { to: '/faq', label: 'Read how honest costs & 14-day expiry work' },
 ]
 
 export function Support() {
@@ -166,8 +166,9 @@ export function Support() {
             <h2>Solve it right away</h2>
             <ul className="ed-page-support-links">
               {selfService.map(({ to, label }) => <li key={to}>
-                <Link to={to}>{label}<span aria-hidden="true">→</span></Link>
+                <ProtectedLink to={to}>{label}<span aria-hidden="true">→</span></ProtectedLink>
               </li>)}
+              <li><Link to="/faq">Read how honest costs &amp; 14-day expiry work<span aria-hidden="true">→</span></Link></li>
             </ul>
           </section>
           <section className="ed-page-guardrail">

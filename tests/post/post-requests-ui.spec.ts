@@ -1,4 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
+import { completeGoogleSignIn } from '../auth/complete-google-sign-in'
+import { hosted } from '../hunt/fixtures'
 import { devRef, sampleJPEG } from '../import/fixtures'
 
 test.beforeEach(async ({ page }) => {
@@ -51,9 +53,8 @@ for (const width of [1440,390]) {
       const clean = monitor(page)
       await page.goto('/post?intent=flatmate')
       await expect(page).toHaveURL(/\/choose$/)
-      await expect(page.getByText(/head straight to posting your room/)).toBeVisible()
-      await session(page)
-      await page.goto('/auth/callback')
+      await expect(page.getByRole('dialog', { name: 'Log in or sign up' })).toBeVisible()
+      await completeGoogleSignIn(page, await hosted().signIn('OWNER'))
       await expect(page).toHaveURL(/\/post\?intent=flatmate$/)
       await expect(page.getByRole('heading', {name:'Post a spare room'})).toBeVisible()
       await expect(page.getByText('OCCUPIED FLAT · PUNE', {exact:true})).toBeVisible()

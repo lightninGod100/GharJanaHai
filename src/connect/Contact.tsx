@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
-import { clearIntent, readIntent, setIntent } from '../auth/intent'
+import { clearIntent, readIntent } from '../auth/intent'
+import { useSignIn } from '../auth/useSignIn'
 import { useAuth } from '../auth/session'
 import { getContactState, requestContact, revealContact, type Handle } from './data'
 
@@ -11,7 +11,7 @@ export function Contact({id}:{id:string}) {
 }
 
 function ContactAction({id,userId,ready}:{id:string;userId?:string;ready:boolean}) {
-  const navigate=useNavigate()
+  const signIn=useSignIn()
   const queryClient=useQueryClient()
   const [contact,setContact]=useState<Handle|null>(null)
   const [intro,setIntro]=useState('')
@@ -48,7 +48,7 @@ function ContactAction({id,userId,ready}:{id:string;userId?:string;ready:boolean
       <button className="btn gold" type="button" disabled={!ready||request.isPending||(!!userId&&current.isPending)}
       onClick={()=>{
         if(userId) request.mutate(intro)
-        else { setIntent({kind:'contact',source:{kind:'vacancy',id},intro});navigate('/choose') }
+        else signIn({kind:'contact',source:{kind:'vacancy',id},intro})
       }}>Request private intro</button></>}
     {(request.error || reveal.error) && <p role="alert">{(request.error || reveal.error)?.message}</p>}
   </section>

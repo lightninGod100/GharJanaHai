@@ -1,4 +1,5 @@
 import { Link, useLocation } from 'react-router-dom'
+import { ProtectedLink } from '../auth/ProtectedLink'
 import './SiteFooter.css'
 
 type FooterMode = 'none' | 'slim' | 'full'
@@ -47,9 +48,9 @@ function UpArrowIcon() {
   )
 }
 
-export function SiteFooter({ mode: forcedMode, onBackToTop }: { mode?: 'full' | 'slim'; onBackToTop?: () => void } = {}) {
+export function SiteFooter({ mode: forcedMode, onBackToTop, pagePath }: { mode?: 'full' | 'slim'; onBackToTop?: () => void; pagePath?: string } = {}) {
   const { pathname } = useLocation()
-  const mode = forcedMode ?? getFooterMode(pathname)
+  const mode = forcedMode ?? getFooterMode(pagePath ?? pathname)
   if (mode === 'none') return null
 
   const scrollTop = () => {
@@ -76,6 +77,8 @@ export function SiteFooter({ mode: forcedMode, onBackToTop }: { mode?: 'full' | 
           <nav className="ghj-foot-slim-links" aria-label="Footer links">
             <Link to="/faq">FAQ</Link>
             <Link to="/support">Support &amp; removal</Link>
+            <Link to="/terms">Terms &amp; Conditions</Link>
+            <Link to="/privacy">Privacy Policy</Link>
             <button type="button" className="ghj-foot-top-btn" onClick={scrollTop}>
               Back to top <UpArrowIcon />
             </button>
@@ -105,9 +108,9 @@ export function SiteFooter({ mode: forcedMode, onBackToTop }: { mode?: 'full' | 
           </nav>
           <nav className="ghj-foot-col" aria-label="Tools">
             <h3>Tools</h3>
-            <Link to="/import">AI Import</Link>
-            <Link to="/hunt">My Hunt</Link>
-            <Link to="/post">Post a Room</Link>
+            <ProtectedLink to="/import">AI Import</ProtectedLink>
+            <ProtectedLink to="/hunt">My Hunt</ProtectedLink>
+            <ProtectedLink to="/post">Post a Room</ProtectedLink>
             <Link to="/waitlist">For Landlords / PG Owners</Link>
             <Link to="/#brokers">Connect with brokers</Link>
           </nav>
@@ -118,6 +121,8 @@ export function SiteFooter({ mode: forcedMode, onBackToTop }: { mode?: 'full' | 
             <span>Brokers kept separate</span>
             <Link to="/faq">FAQ</Link>
             <Link to="/support">Support &amp; removal</Link>
+            <Link to="/terms">Terms &amp; Conditions</Link>
+            <Link to="/privacy">Privacy Policy</Link>
           </div>
         </div>
         <div className="ghj-foot-bottom">

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { room } from '../commute/fixtures'
-import { hosted } from '../hunt/fixtures'
+import { completeGoogleSignIn } from '../auth/complete-google-sign-in'
 import { auth, bucket, cleanObjects, devRef, devURL, rpc, sampleJPEG } from '../import/fixtures'
 
 test.beforeEach(async ({ page }) => {
@@ -40,9 +40,7 @@ for (const [device, viewport] of [
       await expect(commute).toContainText('Car 19 min')
       await expect(commute).toContainText('Peak estimate unavailable')
       await page.getByRole('button', { name: 'Save to My Hunt' }).click()
-      await page.getByLabel('Email', { exact: true }).fill(owner.session.user.email!)
-      await page.getByLabel('Password', { exact: true }).fill(hosted().credentials('OWNER').password)
-      await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+      await completeGoogleSignIn(page, owner.session)
       await expect(page).toHaveURL(new RegExp('/listing/' + room.id + '$'))
       await expect(page.getByRole('link', { name: 'Open saved lead' })).toBeVisible()
 

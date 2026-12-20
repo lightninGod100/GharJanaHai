@@ -1,8 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, useNavigate } from 'react-router-dom'
-import { setIntent } from '../auth/intent'
-import { useAuth } from '../auth/session'
+import { Link } from 'react-router-dom'
 import { BuddyAvatar } from '../home/People'
 import { HuntAccess } from '../hunt/Hunt'
 import { formatBuddyBudget, listSearchBuddies, mySearchBuddies, postSearchBuddy, type BuddyInput } from './data'
@@ -47,16 +45,7 @@ const normalize = (value: string) => value.trim().toLowerCase()
 const validAmount = (value: number | null) => value === null || Number.isInteger(value) && value >= 0 && value <= 200000
 
 export function PostSearchAccess() {
-  const { ready, user } = useAuth()
-  const navigate = useNavigate()
-  useEffect(() => {
-    if (ready && !user) {
-      setIntent({ kind: 'hunt', path: '/post-search' })
-      navigate('/choose', { replace: true })
-    }
-  }, [ready, user, navigate])
-  return user ? <HuntAccess>{owner => <PostSearch owner={owner} />}</HuntAccess>
-    : <main className="hunt-shell"><p role="status">Checking your session…</p></main>
+  return <HuntAccess>{owner => <PostSearch owner={owner} />}</HuntAccess>
 }
 
 function Preview({ data, sample = false, published = false }: { data: typeof initial; sample?: boolean; published?: boolean }) {

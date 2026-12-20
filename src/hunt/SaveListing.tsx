@@ -1,7 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
-import { clearIntent, readIntent, setIntent } from '../auth/intent'
+import { clearIntent, readIntent } from '../auth/intent'
+import { useSignIn } from '../auth/useSignIn'
 import { useAuth } from '../auth/session'
 import type { CatalogRef } from '../discover/catalog'
 import { DetailIcon } from '../discover/DetailIcon'
@@ -16,6 +17,7 @@ export function SaveListing({ source, variant }: Props) {
 function SaveListingAction({ source, variant }: Props) {
   const { user, ready } = useAuth()
   const navigate = useNavigate()
+  const signIn = useSignIn()
   const queryClient = useQueryClient()
   const resumed = useRef(false)
   const { kind, id } = source
@@ -47,10 +49,7 @@ function SaveListingAction({ source, variant }: Props) {
 
   function save() {
     if (user) mutate(source)
-    else {
-      setIntent({ kind: 'save', source })
-      navigate('/choose')
-    }
+    else signIn({ kind: 'save', source })
   }
 
   if (variant) return <><button type="button" className={variant} aria-label={savedLeadId ? 'Open saved listing' : 'Save to My Hunt'}

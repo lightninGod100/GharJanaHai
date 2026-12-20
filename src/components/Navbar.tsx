@@ -11,7 +11,8 @@ import {
 import { Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../auth/session'
-import { clearIntent } from '../auth/intent'
+import { ProtectedLink } from '../auth/ProtectedLink'
+import { clearIntent, type Intent } from '../auth/intent'
 import { myListings } from '../connect/data'
 import { isCurator as loadCuratorRole } from '../curation/data'
 import { loadHunt } from '../hunt/data'
@@ -309,11 +310,12 @@ function useMobileSheet(pathname: string) {
 
 /* -------------------------------- component -------------------------------- */
 
-type NavbarProps = { surface?: 'hero' | 'app'; onSignIn?: () => void }
+type NavbarProps = { surface?: 'hero' | 'app'; signInIntent?: Intent }
 
-export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
+export function Navbar({ surface = 'app', signInIntent }: NavbarProps) {
   const { user } = useAuth()
-  const { pathname } = useLocation()
+  const location = useLocation()
+  const { pathname } = location
   const isAuthenticated = !!user
   const metaName = typeof user?.user_metadata?.full_name === 'string' && user.user_metadata.full_name.trim()
     ? user.user_metadata.full_name.trim()
@@ -387,13 +389,13 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
   const accountRows = (close: () => void, mobile = false) => (
     <div className={mobile ? 'o1-mob-tools' : 'o1-bento-tools'}>
       {TOOLS.map((t) => (
-        <Link key={t.to} to={t.to} className={mobile ? 'o1-row' : 'o1-tile'} data-nav-item="" aria-current={current(pathname.startsWith(t.to) && (t.to !== '/post' || pathname === '/post'))} onClick={close}>
+        <ProtectedLink key={t.to} to={t.to} className={mobile ? 'o1-row' : 'o1-tile'} data-nav-item="" aria-current={current(pathname.startsWith(t.to) && (t.to !== '/post' || pathname === '/post'))} onClick={close}>
           <Icon name={t.icon} className={mobile ? 'o1-row-icon' : 'o1-tile-icon'} />
           <span className={mobile ? 'o1-row-copy' : 'o1-tile-copy'}>
             <b>{t.title}</b>
             <small>{t.sub}</small>
           </span>
-        </Link>
+        </ProtectedLink>
       ))}
     </div>
   )
@@ -493,7 +495,7 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
               </>
             ) : (
               <>
-                <Link to="/choose" className="o1-cta" onClick={() => onSignIn?.()}>
+                <Link to="/choose" state={{ background: location, intent: signInIntent }} className="o1-cta">
                   Sign in<Icon name="arrow" />
                 </Link>
                 <Menu
@@ -587,7 +589,7 @@ export function Navbar({ surface = 'app', onSignIn }: NavbarProps) {
 
             {!isAuthenticated && (
               <div className="o1-sheet-foot">
-                <Link to="/choose" className="o1-cta o1-cta--block" onClick={() => { sheet.setOpen(false); onSignIn?.() }}>
+                <Link to="/choose" state={{ background: location, intent: signInIntent }} className="o1-cta o1-cta--block" onClick={() => sheet.setOpen(false)}>
                   Sign in<Icon name="arrow" />
                 </Link>
                 <p>Save homes, track your hunt, post rooms free.</p>

@@ -103,10 +103,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await page.keyboard.press('Escape')
     await page.getByRole('link',{name:'Post your search'}).click()
     await expect(page).toHaveURL(/\/choose$/)
-    expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('gharjanahai:save-intent') ?? 'null')))
-      .toEqual({ kind: 'hunt', path: '/post-search' })
-    await expect(page.getByText('You’ll head straight to posting your flat search with private intro approvals.')).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Log in or sign up' })
+      .getByRole('button', { name: 'Continue with Google' })).toBeVisible()
     await page.goBack()
+    await expect(page).toHaveURL('/')
     if (buddies.some(buddy => !buddy.source_url)) {
       const more = page.getByRole('button', { name: /Show more/ })
       if (await more.isVisible()) await more.click()

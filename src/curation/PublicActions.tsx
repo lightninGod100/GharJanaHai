@@ -1,7 +1,7 @@
 import { useEffect,useRef,useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
-import { useNavigate } from 'react-router-dom'
-import { clearIntent,readIntent,setIntent } from '../auth/intent'
+import { clearIntent,readIntent } from '../auth/intent'
+import { useSignIn } from '../auth/useSignIn'
 import { useAuth } from '../auth/session'
 import { revealContact,type Handle } from '../connect/data'
 import { submitReport,type ReportKind } from './data'
@@ -14,7 +14,7 @@ export function PublicActions({id,thirdParty,view}:Props) {
   return <Actions key={`${user?.id ?? 'guest'}:${id}`} id={id} signedIn={!!user} ready={ready} thirdParty={thirdParty} view={view}/>
 }
 function Actions({id,signedIn,ready,thirdParty,view}:Props & {signedIn:boolean;ready:boolean}) {
-  const navigate=useNavigate()
+  const signIn=useSignIn()
   const [open,setOpen]=useState(false)
   const [handle,setHandle]=useState<Handle|null>(null)
   const resumed=useRef(false)
@@ -33,8 +33,7 @@ function Actions({id,signedIn,ready,thirdParty,view}:Props & {signedIn:boolean;r
 
   function action(kind:'report'|'reveal') {
     if(!signedIn) {
-      setIntent({kind,source:{kind:'vacancy',id}})
-      navigate('/choose')
+      signIn({kind,source:{kind:'vacancy',id}})
     } else if(kind==='report') setOpen(!open)
     else reveal.mutate()
   }

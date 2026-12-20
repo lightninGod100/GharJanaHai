@@ -1,25 +1,12 @@
-import { useEffect,type ReactNode } from 'react'
+import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { myListings } from '../connect/data'
 import './post.css'
-import { NavLink, useNavigate, useSearchParams } from 'react-router-dom'
+import { NavLink } from 'react-router-dom'
 import { HuntAccess } from '../hunt/Hunt'
-import { setIntent } from '../auth/intent'
-import { useAuth } from '../auth/session'
 
 export function TenantAccess({path,children}:{path:'/post'|'/requests';children:(user:string)=>ReactNode}) {
-  const {ready,user}=useAuth()
-  const navigate=useNavigate()
-  const [params]=useSearchParams()
-  const spareRoom=path==='/post' && params.get('intent')==='flatmate'
-  const destination=spareRoom?'/post?intent=flatmate':path
-  useEffect(()=>{
-    if(ready && !user) {
-      setIntent({kind:'tenant',path:destination})
-      navigate('/choose',{replace:true})
-    }
-  },[navigate,destination,ready,user])
-  return user ? <HuntAccess>{owner=><div className="post-page-root">{path==='/requests' && <WorkspaceHeader owner={owner}/>}{children(owner)}</div>}</HuntAccess> : <main className="hunt-shell"><p role="status">Checking your session…</p></main>
+  return <HuntAccess>{owner=><div className="post-page-root">{path==='/requests' && <WorkspaceHeader owner={owner}/>}{children(owner)}</div>}</HuntAccess>
 }
 
 function WorkspaceHeader({owner}:{owner:string}) {

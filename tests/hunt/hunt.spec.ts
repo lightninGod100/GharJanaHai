@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 import { bedCharges, devRef, hosted, manualLead, place, room, roomCharges } from './fixtures'
 import { findCard } from '../discover/find-card'
+import { completeGoogleSignIn } from '../auth/complete-google-sign-in'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
@@ -45,17 +46,11 @@ for (const fixture of [
     await expect(heading).toBeVisible()
 
     await save.click()
-    await page.getByRole('button', { name: 'Cancel' }).click()
+    await page.getByRole('button', { name: 'Close sign-in' }).click()
     await expect(heading).toBeVisible()
-    await page.getByRole('link', { name: /Back to listings/ }).click()
-    await (await findCard(page,fixture.title)).click()
     await save.click()
-    await page.getByRole('button', { name: /i.m looking|i want to find/i }).click()
-
-    const credentials = dev.credentials('OWNER')
-    await page.getByLabel('Email', { exact: true }).fill(credentials.email)
-    await page.getByLabel('Password', { exact: true }).fill(credentials.password)
-    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+    const session = await dev.signIn('OWNER')
+    await completeGoogleSignIn(page, session)
     await expect(page).toHaveURL(new RegExp(`${detailPath}$`))
     await expect(page.getByText('Saved to My Hunt', { exact: true })).toBeVisible()
 
@@ -64,7 +59,6 @@ for (const fixture of [
     await page.reload()
     await expect(card).toHaveCount(1)
 
-    const session = await dev.signIn('OWNER')
     const list = await dev.rpc('list_hunt', {}, session.access_token)
     expect(list.status).toBe(200)
     expect(list.data.filter((lead: { source_ref: { kind: string; id: string } | null }) =>
