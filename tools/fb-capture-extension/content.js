@@ -1,4 +1,4 @@
-/* global chrome, window, document, location, URL, URLSearchParams, Blob, MutationObserver, setTimeout, clearTimeout, confirm */
+/* global chrome, window, document, Node, location, URL, URLSearchParams, Blob, MutationObserver, setTimeout, clearTimeout, confirm */
 // Capture posts while their source still has them mounted in the DOM.
 (() => {
   'use strict'
@@ -10,8 +10,9 @@
   const STORE = platform === 'facebook' ? 'gjhFbCapture' : 'gjhCapture:' + platform
   const encoder = new TextEncoder()
   const MIN_PHOTO = 200
-  const groupPostPath = /^\/groups\/([^/]+)\/(?:posts|permalink)\/(\d+|pfbid[a-z0-9]+)\/?$/i
-  const groupPath = /^\/groups\/([^/]+)\/?$/
+  const postPath = /^\/(?:groups\/[a-z0-9._-]+\/|[a-z0-9._-]+\/)?(?:posts|permalink)\/(\d+|pfbid[a-z0-9]+)\/?$/i
+  const groupPath = /^\/groups\/([a-z0-9._-]+)\/?$/i
+  const postIdPattern = /^(?:\d+|pfbid[a-z0-9]+)$/i
   const facebookCards = 'div[role="feed"] > div, div[role="article"], div[role="feed"] [aria-posinset]'
   const cardBoundary = '[role="article"], div[role="feed"] [aria-posinset]'
   const messageSelector = '[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]'
@@ -50,18 +51,18 @@
       try {
         const u = new URL(a.href)
         if (!/(^|\.)facebook\.com$/i.test(u.hostname)) continue
-        const postId = u.pathname.match(groupPostPath)?.[2]
+        const postId = u.pathname.match(postPath)?.[1]
         if (postId) return { url: 'https://www.facebook.com' + u.pathname.replace(/\/$/, '') + '/', postId }
 
         const group = u.pathname.match(groupPath)?.[1]
         const multiId = u.searchParams.get('multi_permalinks')
-        if (group && /^(?:\d+|pfbid[a-z0-9]+)$/i.test(multiId || '')) {
+        if (group && postIdPattern.test(multiId || '')) {
           return { url: 'https://www.facebook.com/groups/' + group + '/posts/' + multiId + '/', postId: multiId }
         }
 
         if (/^\/(?:permalink|story)\.php$/.test(u.pathname)) {
           const postId = u.searchParams.get('story_fbid')
-          if (!postId) continue
+          if (!postIdPattern.test(postId || '')) continue
           const params = new URLSearchParams({ story_fbid: postId })
           const id = u.searchParams.get('id')
           if (id) params.set('id', id)
@@ -127,11 +128,72 @@
     return Number.isFinite(parsed) ? new Date(parsed).toISOString() : null
   }
 
+  const monthNames = 'january february march april may june july august september october november december'.split(' ')
+
+  function displayTimestamp(value, now) {
+    const label = norm(value || '').toLowerCase()
+    if (label === 'just now') return new Date(now).toISOString()
+
+    const relative = label.match(/^(\d+)\s*(m|min|mins|h|hr|hrs|d|day|days|w|wk|wks)$/)
+    if (relative) {
+      const minutes = { m: 1, h: 60, d: 1440, w: 10080 }[relative[2][0]]
+      const date = new Date(now - Number(relative[1]) * minutes * 60_000)
+      return Number.isFinite(date.valueOf()) ? date.toISOString() : null
+    }
+
+    const [dayLabel, clock, extra] = label.split(' at ')
+    if (extra !== undefined) return null
+    const time = clock?.match(/^(\d{1,2}):([0-5]\d)(?:\s*(am|pm))?$/)
+    if (clock !== undefined && !time) return null
+    let hour = time ? Number(time[1]) : 0
+    const minute = time ? Number(time[2]) : 0
+    if (time?.[3]) {
+      if (hour < 1 || hour > 12) return null
+      hour = hour % 12 + (time[3] === 'pm' ? 12 : 0)
+    } else if (hour > 23) return null
+
+    // Facebook displays dates in the browser's local time.
+    const date = new Date(now)
+    if (dayLabel === 'yesterday') {
+      date.setDate(date.getDate() - 1)
+      date.setHours(hour, minute, 0, 0)
+      return date.toISOString()
+    }
+
+    const calendar = dayLabel.match(/^(?:(\d{1,2}) ([a-z]+)|([a-z]+) (\d{1,2}))(?:(?:,)? (\d{4}))?$/)
+    if (!calendar) return null
+    const monthName = calendar[2] || calendar[3]
+    const month = monthNames.findIndex(name => name === monthName || name.slice(0, 3) === monthName)
+    const day = Number(calendar[1] || calendar[4])
+    if (month < 0 || day < 1 || day > 31) return null
+    const year = calendar[5] ? Number(calendar[5]) : date.getFullYear()
+    date.setFullYear(year, month, day)
+    date.setHours(hour, minute, 0, 0)
+    if (!calendar[5] && date > now) date.setFullYear(year - 1, month, day)
+    if (date.getMonth() !== month || date.getDate() !== day || date > now) return null
+    return date.toISOString()
+  }
+
+  function facebookDisplayTimestamp(container) {
+    const message = [...container.querySelectorAll(messageSelector)].find(el => own(container, el))
+    const now = Date.now()
+    for (const el of container.querySelectorAll('a[aria-label], span[aria-label], abbr, a[href]')) {
+      if (!own(container, el) || (message && !(el.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING))) continue
+      const fromLabel = displayTimestamp(el.getAttribute('aria-label'), now)
+      if (fromLabel) return fromLabel
+      if (el.matches('abbr, a[href]')) {
+        const fromText = displayTimestamp(el.innerText || el.textContent, now)
+        if (fromText) return fromText
+      }
+    }
+    return null
+  }
+
   function facebookPost(container) {
     const { url, postId } = permalinkOf(container)
     const epoch = [...container.querySelectorAll('abbr[data-utime]')].find(el => own(container, el))?.dataset.utime
     const iso = [...container.querySelectorAll('time[datetime]')].find(el => own(container, el))?.dateTime
-    const postedAt = timestamp(iso) || (/^\d{10}$/.test(epoch || '') ? new Date(Number(epoch) * 1000).toISOString() : null)
+    const postedAt = timestamp(iso) || (/^\d{10}$/.test(epoch || '') ? new Date(Number(epoch) * 1000).toISOString() : facebookDisplayTimestamp(container))
     return { url, postId, postedAt, text: textOf(container, Boolean(url)), photos: photosOf(container), author: authorOf(container) }
   }
 

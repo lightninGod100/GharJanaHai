@@ -140,6 +140,26 @@ describe('chrome push', () => {
     ))
   })
 
+  it.each([
+    ['https://m.facebook.com/groups/pune/permalink/pfbid0AbC/?ref=share', 'groups/pune', 'pfbid0AbC'],
+    ['https://www.facebook.com/rentals/posts/pfbid0XyZ/?__tn__=fixture', 'rentals', 'pfbid0XyZ'],
+    ['https://www.facebook.com/groups/pune/?multi_permalinks=456&ref=share', 'groups/pune', '456'],
+  ])('normalizes and publishes a dated Facebook rental from %s', async (url, path, postId) => {
+    const { post, drain, backendFetch } = setup()
+    const postedAt = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString()
+    expect((await post([{ ...offers[1], url, postedAt }])).status).toBe(202)
+
+    expect(await (await drain()).json()).toMatchObject({ published: 1, queued: 0, errors: 0 })
+    const saved = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/ingest_save_item'))
+    expect(JSON.parse(String(saved?.[1]?.body)).p_item).toMatchObject({
+      external_id: postId,
+      canonical_url: 'https://www.facebook.com/' + path + '/posts/' + postId,
+      posted_at: postedAt,
+      flags: [],
+      would_auto_publish: true,
+    })
+  })
+
   it('publishes a clean 20-day-old post and flags a 35-day-old post', async () => {
     const { post, drain, backendFetch } = setup()
     const postedAt = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString()

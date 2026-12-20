@@ -63,9 +63,18 @@ async function normalizePost(value: unknown) {
     }
   } else if (platform === 'facebook') {
     handle = 'fb_chrome_pune'
-    const match = facebook && path.match(/^\/(groups\/[a-z0-9._-]+\/|[a-z0-9._-]+\/)?(?:posts|permalink)\/([0-9]+)\/?$/i)
-    if (match) canonical = 'https://www.facebook.com/' + (match[1] ?? '') + 'posts/' + match[2]
-    externalId = (match ? match[2] : suppliedId) ?? ''
+    const match = facebook && path.match(/^\/(groups\/[a-z0-9._-]+\/|[a-z0-9._-]+\/)?(?:posts|permalink)\/([0-9]+|pfbid[a-z0-9]+)\/?$/i)
+    const group = facebook && path.match(/^\/groups\/([a-z0-9._-]+)\/?$/i)
+    const multiId = group ? url?.searchParams.get('multi_permalinks') : null
+    if (match && match[2]) {
+      externalId = match[2]
+      canonical = 'https://www.facebook.com/' + (match[1] ?? '') + 'posts/' + externalId
+    } else if (group && multiId && /^(?:[0-9]+|pfbid[a-z0-9]+)$/i.test(multiId)) {
+      externalId = multiId
+      canonical = 'https://www.facebook.com/groups/' + group[1] + '/posts/' + externalId
+    } else {
+      externalId = suppliedId
+    }
   } else if (platform === 'wa_channel') {
     handle = 'wa_channel_pune'
     const match = channel && path.match(/^\/channel\/([a-z0-9_-]+)(?:\/([0-9]+))?\/?$/i)
