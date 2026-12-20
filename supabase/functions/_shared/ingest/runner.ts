@@ -164,7 +164,7 @@ function isStage(value: unknown): value is ItemStage {
     value === 'extracted' || value === 'queued' || value === 'failed' || value === 'published'
 }
 
-export function createIngestProcessor(config: IngestConfig, { capturedInChrome = false } = {}) {
+export function createIngestProcessor(config: IngestConfig) {
   const send = config.backendFetch ?? fetch
   const externalFetch = config.providerFetch ?? fetch
   const headers = {
@@ -185,6 +185,7 @@ export function createIngestProcessor(config: IngestConfig, { capturedInChrome =
     candidate: Omit<RawCandidate, 'posted_at'> & { posted_at: string | null; verification_url?: string },
     localities: Locality[],
     stats: Pick<Stats, 'llm_calls' | 'llm_tokens' | 'geocode_calls'>, providerFetch: typeof fetch,
+    { skipSourceFetch = false } = {},
   ): Promise<{ stage: ItemStage } | { defer: string; failed?: boolean }> {
     const text = candidate.raw_text.slice(0, 12_000)
     const rawText = redactPhones(text).slice(0, 12_000)
@@ -303,8 +304,8 @@ export function createIngestProcessor(config: IngestConfig, { capturedInChrome =
       if (rent === null || !rentInSource(text, rent)) flags.push('rent_unconfirmed')
       if (saleEvidence(text)) flags.push('sale_candidate')
       const verificationUrl = candidate.verification_url ?? candidate.canonical_url
-      if (!verificationUrl) flags.push('source_unverified')
-      if (!flags.length && !capturedInChrome) {
+      if (!verificationUrl) flags.push(skipSourceFetch ? 'source_link_missing' : 'source_unverified')
+      if (!flags.length && !skipSourceFetch) {
         const sourceCheck = await probeListing(verificationUrl, providerFetch)
         if (!sourceCheck.verifiedRental) flags.push(sourceCheck.reason ?? 'source_unverified')
         if (source.run_id !== null && !sourceDated && sourceCheck.verifiedRental && sourceCheck.postedAt) {

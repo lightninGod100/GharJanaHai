@@ -285,25 +285,24 @@
     if (!posts.size) return flash('Nothing captured yet')
     sending = true
     pause()
-    const total = { published: 0, queued: 0, duplicate: 0, skipped: 0 }
+    const total = { enqueued: 0, duplicate: 0 }
     const captured = posts.size
     let attempted = 0
     let failure = ''
-    const counts = () => total.published + ' live, ' + total.queued + ' queued, ' + total.skipped + ' skipped'
-    const progress = () => flash('Sending ' + attempted + '/' + captured + '... (' + counts() + ')')
+    const progress = () => flash('Sending ' + attempted + '/' + captured + '...')
     progress()
     try {
       const pending = [...posts.entries()]
       while (pending.length) {
         const batch = []
         let bytes = 32
-        while (pending.length && batch.length < 8) {
+        while (pending.length && batch.length < 100) {
           const [key, post] = pending[0]
           const item = payload(post)
           item.text = item.text.slice(0, 12_000)
           item.photos = item.photos.filter(src => src.startsWith('https://') && src.length <= 2048).slice(0, 20)
           const size = encoder.encode(JSON.stringify(item)).length + 1
-          if (batch.length && bytes + size > 950_000) break
+          if (batch.length && bytes + size > 1_950_000) break
           pending.shift()
           batch.push({ key, post, item })
           bytes += size
@@ -340,8 +339,10 @@
     } finally {
       sending = false
       const retry = posts.size ? posts.size + ' kept for retry' : ''
-      const summary = counts() + ', ' + total.duplicate + ' duplicates'
-      flash([failure, retry, summary].filter(Boolean).join(' | '), Boolean(failure || retry))
+      const saved = total.enqueued + total.duplicate
+      const summary = saved ? 'Saved ' + saved + ' for background processing (' +
+        total.enqueued + ' new, ' + total.duplicate + ' dupes)' : ''
+      flash([summary, failure, retry].filter(Boolean).join(' | '), Boolean(failure || retry))
     }
   }
 

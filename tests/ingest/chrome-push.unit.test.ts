@@ -9,15 +9,23 @@ const offers = [
 ]
 const now = () => new Date(Date.now() - 60_000).toISOString()
 
-function setup(duplicate = false) {
+function setup({ duplicates = 0, defer = false }: { duplicates?: number; defer?: boolean } = {}) {
+  let inbox: Record<string, unknown>[] = []
   const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
     const name = String(input).split('/').at(-1)
     const params = JSON.parse(String(init?.body))
     switch (name) {
+      case 'enqueue_chrome_push_batch':
+        inbox = params.p_items.slice(duplicates).map((item: object, index: number) => ({
+          ...item, id: 'inbox-' + index, attempts: 1,
+        }))
+        return Response.json({ enqueued: inbox.length, duplicate: duplicates })
+      case 'claim_chrome_push_batch': return Response.json(inbox.slice(0, params.p_limit))
+      case 'finish_chrome_push_item': return Response.json(true)
       case 'ingest_chrome_source': return Response.json(params.p_handle)
       case 'ingest_localities': return Response.json([{ id: 'kharadi', name: 'Kharadi', lng: 73.94, lat: 18.55, aliases: [] }])
-      case 'ingest_check_item': return Response.json({ duplicate, reason: 'external_id', phone_clusters_30d: 0 })
-      case 'ingest_reserve_budget': return Response.json(true)
+      case 'ingest_check_item': return Response.json({ duplicate: false, reason: 'external_id', phone_clusters_30d: 0 })
+      case 'ingest_reserve_budget': return Response.json(!defer)
       case 'ingest_save_item': return Response.json({ id: 'item', stage: params.p_item.stage })
       case 'ingest_auto_publish': return Response.json({ state: 'approved' })
       default: throw new Error(String(name))
@@ -52,62 +60,93 @@ function setup(duplicate = false) {
   })
   const post = (posts: unknown[], headers: Record<string, string> = { 'x-ingest-secret': secret }) =>
     handler(new Request('https://edge.example', { method: 'POST', headers, body: JSON.stringify({ posts }) }))
-  return { handler, post, backendFetch, providerFetch }
+  const drain = (limit?: number, headers: Record<string, string> = { 'x-ingest-secret': secret }) =>
+    handler(new Request('https://edge.example', { method: 'POST', headers, body: JSON.stringify({ action: 'drain', limit }) }))
+  return { handler, post, drain, backendFetch, providerFetch }
 }
 
 describe('chrome push', () => {
   it('allows preflight without credentials and rejects an invalid secret', async () => {
-    const { handler, post } = setup()
+    const { handler, post, drain } = setup()
     const preflight = await handler(new Request('https://edge.example', { method: 'OPTIONS' }))
     expect(preflight.status).toBe(204)
     expect(preflight.headers.get('access-control-allow-origin')).toBe('*')
     expect(preflight.headers.get('access-control-allow-headers')).toContain('x-gjh-secret')
     expect((await post([], { 'x-ingest-secret': 'x'.repeat(32) })).status).toBe(401)
+    expect((await drain(15, {})).status).toBe(401)
   })
 
-  it('accepts the legacy header and skips exact duplicates before extract', async () => {
-    const { post, providerFetch } = setup(true)
-    const response = await post(offers, { 'x-gjh-secret': secret })
-    expect(await response.json()).toMatchObject({ received: 3, duplicate: 3, errors: 0 })
+  it('accepts up to 200 posts, counts invalid posts and duplicates, and only calls the enqueue RPC', async () => {
+    const { post, backendFetch, providerFetch } = setup({ duplicates: 1 })
+    const response = await post([...Array(198).fill(offers[0]), ...offers.slice(1, 2), null], { 'x-gjh-secret': secret })
+    expect(response.status).toBe(202)
+    expect(await response.json()).toEqual({ accepted: true, received: 200, enqueued: 198, duplicate: 1, errors: 1 })
+    expect(backendFetch).toHaveBeenCalledTimes(1)
+    const [url, init] = backendFetch.mock.calls[0]!
+    expect(url).toBe('https://backend.example/rest/v1/rpc/enqueue_chrome_push_batch')
+    expect(JSON.parse(String(init?.body)).p_items[0]).toMatchObject({
+      source_handle: 'PuneClassifieds', platform: 'reddit', external_id: 'ab12',
+      canonical_url: 'https://www.reddit.com/r/puneclassifieds/comments/ab12', posted_at: null, photos: [],
+    })
     expect(providerFetch).not.toHaveBeenCalled()
   })
 
-  it('publishes dated rentals without probing source URLs and queues Reddit posts missing rent or a date', async () => {
-    const { post, backendFetch, providerFetch } = setup()
-    const response = await post([
+  it('drains dated rentals without probing source URLs and queues Reddit posts missing rent or a date', async () => {
+    const { post, drain, backendFetch, providerFetch } = setup()
+    await post([
       ...offers.map(offer => ({ ...offer, postedAt: now() })),
       { ...offers[0], url: 'https://www.reddit.com/r/PuneClassifieds/comments/ab13/flat/', postedAt: now(),
         text: '2 BHK flat for rent in Kharadi' },
       { ...offers[0], url: 'https://www.reddit.com/r/PuneClassifieds/comments/ab14/flat/' },
     ])
-    expect(await response.json()).toEqual({ received: 5, published: 3, queued: 2, duplicate: 0, skipped: 0, errors: 0 })
+    const response = await drain()
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({ drained: 5, published: 3, queued: 2, duplicate: 0, skipped: 0, errors: 0 })
     expect(providerFetch.mock.calls.every(([url]) => new URL(String(url)).hostname === 'api.openai.com')).toBe(true)
     const bodies = backendFetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
+    expect(bodies).toContainEqual({ p_limit: 15 })
     expect(bodies.filter(body => body.p_handle).map(body => body.p_handle))
       .toEqual(['PuneClassifieds', 'fb_chrome_pune', 'wa_channel_pune'])
-    const saved = bodies.filter(body => typeof body.p_item === 'object').map(body => body.p_item)
-    expect(saved[0]).toMatchObject({
+    const saved = Object.fromEntries(bodies.filter(body => typeof body.p_item === 'object')
+      .map(({ p_item }) => [p_item.external_id, p_item]))
+    expect(saved.ab12).toMatchObject({
       canonical_url: 'https://www.reddit.com/r/puneclassifieds/comments/ab12',
       flags: [], would_auto_publish: true,
     })
-    expect(saved[3]).toMatchObject({ flags: ['rent_unconfirmed'], would_auto_publish: false })
-    expect(saved[4]).toMatchObject({ posted_at: null, flags: ['date_unconfirmed'], preview: { posted_on: null } })
+    expect(saved.ab13).toMatchObject({ flags: ['rent_unconfirmed'], would_auto_publish: false })
+    expect(saved.ab14).toMatchObject({ posted_at: null, flags: ['date_unconfirmed'], preview: { posted_on: null } })
+    expect(bodies.filter(body => body.p_id)).toEqual(expect.arrayContaining(
+      Array.from({ length: 5 }, (_, index) => ({
+        p_id: 'inbox-' + index, p_state: 'done', p_error: null, p_attempt: 1,
+      })),
+    ))
   })
 
-  it('queues a channel post with only a channel link even if the timestamp is valid', async () => {
-    const { post, backendFetch, providerFetch } = setup()
-    const response = await post([{ ...offers[2], url: 'https://whatsapp.com/channel/abc', postedAt: now() }])
-    expect(await response.json()).toMatchObject({ queued: 1, published: 0 })
+  it('holds a channel-only capture and caps the drain at 25', async () => {
+    const { post, drain, backendFetch, providerFetch } = setup()
+    await post([{ ...offers[2], url: 'https://whatsapp.com/channel/abc', postedAt: now() }])
+    expect(await (await drain(50)).json()).toMatchObject({ queued: 1, published: 0 })
     const calls = backendFetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
-    expect(calls.at(-1).p_item).toMatchObject({
-      flags: ['source_unverified'], canonical_url: 'https://whatsapp.com/channel/abc',
+    expect(calls).toContainEqual({ p_limit: 25 })
+    expect(calls.find(call => typeof call.p_item === 'object').p_item).toMatchObject({
+      flags: ['source_link_missing'], canonical_url: 'https://whatsapp.com/channel/abc',
     })
     expect(providerFetch.mock.calls.every(([url]) => String(url).includes('api.openai.com'))).toBe(true)
   })
 
+  it('returns a deferred item to the inbox for retry', async () => {
+    const { post, drain, backendFetch, providerFetch } = setup({ defer: true })
+    await post([offers[0]])
+    expect(await (await drain(1)).json()).toMatchObject({ drained: 1, errors: 1 })
+    expect(JSON.parse(String(backendFetch.mock.calls.at(-1)?.[1]?.body))).toEqual({
+      p_id: 'inbox-0', p_state: 'pending', p_error: 'Ingest LLM daily budget exhausted', p_attempt: 1,
+    })
+    expect(providerFetch).not.toHaveBeenCalled()
+  })
+
   it('rejects oversized batches and bodies before database access', async () => {
     const { post, backendFetch } = setup()
-    expect((await post(Array(51).fill(offers[0]))).status).toBe(413)
+    expect((await post(Array(201).fill(offers[0]))).status).toBe(413)
     expect((await post([{ ...offers[0], text: 'x'.repeat(2_000_000) }])).status).toBe(413)
     expect(backendFetch).not.toHaveBeenCalled()
   })

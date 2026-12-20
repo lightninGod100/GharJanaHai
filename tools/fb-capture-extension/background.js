@@ -26,9 +26,11 @@ async function send(posts) {
       redirect: 'error',
     })
     const summary = await response.json().catch(() => null)
-    const fields = ['received', 'published', 'queued', 'duplicate', 'skipped', 'errors']
+    const fields = ['received', 'enqueued', 'duplicate', 'errors']
     const valid = fields.every(key => Number.isSafeInteger(summary?.[key]) && summary[key] >= 0)
-    return { ok: response.ok && valid && summary.received === posts.length, status: response.status, summary }
+    const accepted = response.status === 202 && summary?.accepted === true && valid &&
+      summary.received === posts.length && summary.enqueued + summary.duplicate + summary.errors === summary.received
+    return { ok: accepted, status: response.status, summary }
   } catch {
     return { ok: false, status: 0 }
   }
@@ -36,7 +38,7 @@ async function send(posts) {
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg?.type === 'gjh-send') {
-    if (!Array.isArray(msg.posts) || !msg.posts.length || msg.posts.length > 8) {
+    if (!Array.isArray(msg.posts) || !msg.posts.length || msg.posts.length > 100) {
       reply({ ok: false, status: 400 })
       return false
     }
