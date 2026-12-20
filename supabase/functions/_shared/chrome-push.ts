@@ -53,7 +53,7 @@ async function toCandidate(value: unknown) {
       externalId = id
       // Match the Reddit connector's canonical URL so both entry points deduplicate.
       canonical = 'https://www.reddit.com/r/' + lower + '/comments/' + id
-      if (match && match[3]) verificationUrl = canonical + '/' + match[3] + '/'
+      if (!match) verificationUrl = ''
     }
   } else if (platform === 'facebook') {
     handle = 'fb_chrome_pune'
@@ -113,7 +113,7 @@ async function readPayload(request: Request): Promise<unknown> {
 }
 
 export function createChromePushHandler(config: IngestConfig) {
-  const { rpc, loadLocalities, processCandidate, externalFetch } = createIngestProcessor(config)
+  const { rpc, loadLocalities, processCandidate, externalFetch } = createIngestProcessor(config, { capturedInChrome: true })
   const reply = (data: object, status: number) => Response.json(data, { status, headers: cors })
   return async (request: Request) => {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors })

@@ -223,9 +223,12 @@
   // ---------- persistence ----------
   function save() {
     clearTimeout(saveTimer)
-    saveTimer = setTimeout(() => {
-      chrome.storage.local.set({ [STORE]: { posts: [...posts.values()], sent: [...sent].slice(-5000) } })
-    }, 500)
+    saveTimer = setTimeout(persist, 500)
+  }
+
+  function persist() {
+    clearTimeout(saveTimer)
+    return chrome.storage.local.set({ [STORE]: { posts: [...posts.values()], sent: [...sent].slice(-5000) } })
   }
 
   async function load() {
@@ -282,14 +285,19 @@
     if (!posts.size) return flash('Nothing captured yet')
     sending = true
     pause()
-    const total = { published: 0, queued: 0, duplicate: 0, skipped: 0, errors: 0 }
+    const total = { published: 0, queued: 0, duplicate: 0, skipped: 0 }
+    const captured = posts.size
+    let attempted = 0
     let failure = ''
+    const counts = () => total.published + ' live, ' + total.queued + ' queued, ' + total.skipped + ' skipped'
+    const progress = () => flash('Sending ' + attempted + '/' + captured + '... (' + counts() + ')')
+    progress()
     try {
       const pending = [...posts.entries()]
       while (pending.length) {
         const batch = []
         let bytes = 32
-        while (pending.length && batch.length < 50) {
+        while (pending.length && batch.length < 8) {
           const [key, post] = pending[0]
           const item = payload(post)
           item.text = item.text.slice(0, 12_000)
@@ -301,14 +309,18 @@
           bytes += size
         }
         const res = await chrome.runtime.sendMessage({ type: 'gjh-send', posts: batch.map(({ item }) => item) })
-        if (!res?.ok) {
-          failure = res?.needsConfig ? 'Set endpoint and secret in Settings' : 'Send failed' + (res?.status ? ' (' + res.status + ')' : '')
+          .catch(() => null)
+        attempted += batch.length
+        if (res?.needsConfig) {
+          failure = 'Set endpoint and secret in Settings'
           break
         }
-        for (const key of Object.keys(total)) total[key] += res.summary[key]
-        if (res.summary.errors) {
-          failure = res.summary.errors + ' errors. Batch kept for retry'
-          break
+        if (res?.ok) {
+          for (const key of Object.keys(total)) total[key] += res.summary[key]
+        }
+        if (!res?.ok || res.summary.errors) {
+          progress()
+          continue
         }
         for (const { key, post } of batch) {
           // The post may be redrawn with its permalink after an earlier text-only capture.
@@ -320,15 +332,16 @@
         for (const [key, post] of posts) {
           if (post.text) textIndex.set(hash(post.text.slice(0, 500).toLowerCase()), key)
         }
-        save()
+        await persist()
+        progress()
       }
     } catch {
-      failure = 'Send failed'
+      failure = 'Could not save send progress'
     } finally {
       sending = false
-      const summary = 'Sent: ' + total.published + ' live, ' + total.queued + ' queued, ' + total.duplicate + ' dupes' +
-        (total.skipped ? ', ' + total.skipped + ' skipped' : '')
-      flash(failure ? failure + ' | ' + summary : summary, Boolean(failure))
+      const retry = posts.size ? posts.size + ' kept for retry' : ''
+      const summary = counts() + ', ' + total.duplicate + ' duplicates'
+      flash([failure, retry, summary].filter(Boolean).join(' | '), Boolean(failure || retry))
     }
   }
 

@@ -36,7 +36,11 @@ async function send(posts) {
 
 chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
   if (msg?.type === 'gjh-send') {
-    send(msg.posts || []).then(reply, () => reply({ ok: false, status: 0 }))
+    if (!Array.isArray(msg.posts) || !msg.posts.length || msg.posts.length > 8) {
+      reply({ ok: false, status: 400 })
+      return false
+    }
+    send(msg.posts).then(reply, () => reply({ ok: false, status: 0 }))
     return true
   }
   if (msg?.type === 'gjh-options') chrome.runtime.openOptionsPage()

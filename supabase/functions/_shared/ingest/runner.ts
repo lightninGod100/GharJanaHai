@@ -164,7 +164,7 @@ function isStage(value: unknown): value is ItemStage {
     value === 'extracted' || value === 'queued' || value === 'failed' || value === 'published'
 }
 
-export function createIngestProcessor(config: IngestConfig) {
+export function createIngestProcessor(config: IngestConfig, { capturedInChrome = false } = {}) {
   const send = config.backendFetch ?? fetch
   const externalFetch = config.providerFetch ?? fetch
   const headers = {
@@ -304,7 +304,7 @@ export function createIngestProcessor(config: IngestConfig) {
       if (saleEvidence(text)) flags.push('sale_candidate')
       const verificationUrl = candidate.verification_url ?? candidate.canonical_url
       if (!verificationUrl) flags.push('source_unverified')
-      if (!flags.length) {
+      if (!flags.length && !capturedInChrome) {
         const sourceCheck = await probeListing(verificationUrl, providerFetch)
         if (!sourceCheck.verifiedRental) flags.push(sourceCheck.reason ?? 'source_unverified')
         if (source.run_id !== null && !sourceDated && sourceCheck.verifiedRental && sourceCheck.postedAt) {

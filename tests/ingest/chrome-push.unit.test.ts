@@ -31,10 +31,10 @@ function setup(duplicate = false) {
       const extraction = {
         post_intent: 'rent_offer', category: 'flat', locality: 'Kharadi', rent_basis: 'flat',
         title: null, city: 'Pune', society: null, phone: null,
-        charges: [{
+        charges: rent ? [{
           type: 'rent', state: 'amount', amount_inr: rent, due: 'monthly',
           multiplier_months: null, multiplier_basis: null, first_payment_at_signing: null,
-        }],
+        }] : [],
         household: {
           gender: null, furnishing: null, diet: null, vibe: null,
           no_smoking: null, no_alcohol: null, attached_washroom: null,
@@ -44,11 +44,7 @@ function setup(duplicate = false) {
         { type: 'output_text', text: JSON.stringify(extraction) },
       ] }] })
     }
-    const metadata = JSON.stringify({ url, datePosted: now() })
-    return new Response(
-      '<title>Flat for rent in Kharadi</title><script type="application/ld+json">' + metadata + '</script>',
-      { headers: { 'content-type': 'text/html' } },
-    )
+    return new Response('Forbidden', { status: 403 })
   })
   const handler = createChromePushHandler({
     url: 'https://backend.example', serviceKey: 'service', phonePepper: 'pepper',
@@ -76,17 +72,26 @@ describe('chrome push', () => {
     expect(providerFetch).not.toHaveBeenCalled()
   })
 
-  it('routes dated rentals through existing quality checks and queues an undated offer', async () => {
-    const { post, backendFetch } = setup()
+  it('publishes dated rentals without probing source URLs and queues Reddit posts missing rent or a date', async () => {
+    const { post, backendFetch, providerFetch } = setup()
     const response = await post([
       ...offers.map(offer => ({ ...offer, postedAt: now() })),
-      { url: 'https://www.facebook.com/groups/pune/posts/456/', text: '2 BHK for rent in Kharadi. Rent 25000' },
+      { ...offers[0], url: 'https://www.reddit.com/r/PuneClassifieds/comments/ab13/flat/', postedAt: now(),
+        text: '2 BHK flat for rent in Kharadi' },
+      { ...offers[0], url: 'https://www.reddit.com/r/PuneClassifieds/comments/ab14/flat/' },
     ])
-    expect(await response.json()).toEqual({ received: 4, published: 3, queued: 1, duplicate: 0, skipped: 0, errors: 0 })
+    expect(await response.json()).toEqual({ received: 5, published: 3, queued: 2, duplicate: 0, skipped: 0, errors: 0 })
+    expect(providerFetch.mock.calls.every(([url]) => new URL(String(url)).hostname === 'api.openai.com')).toBe(true)
     const bodies = backendFetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
     expect(bodies.filter(body => body.p_handle).map(body => body.p_handle))
       .toEqual(['PuneClassifieds', 'fb_chrome_pune', 'wa_channel_pune'])
-    expect(bodies.at(-1).p_item).toMatchObject({ posted_at: null, flags: ['date_unconfirmed'], preview: { posted_on: null } })
+    const saved = bodies.filter(body => typeof body.p_item === 'object').map(body => body.p_item)
+    expect(saved[0]).toMatchObject({
+      canonical_url: 'https://www.reddit.com/r/puneclassifieds/comments/ab12',
+      flags: [], would_auto_publish: true,
+    })
+    expect(saved[3]).toMatchObject({ flags: ['rent_unconfirmed'], would_auto_publish: false })
+    expect(saved[4]).toMatchObject({ posted_at: null, flags: ['date_unconfirmed'], preview: { posted_on: null } })
   })
 
   it('queues a channel post with only a channel link even if the timestamp is valid', async () => {
