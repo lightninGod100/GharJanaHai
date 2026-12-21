@@ -15,7 +15,7 @@ import { Comparison } from './Comparison'
 import { ManualLeadModal } from './ManualLeadModal'
 import { ImportSources, useImportSources } from '../import/Import'
 import { SharePanel } from '../curation/Preview'
-import { deleteLead, loadHunt, loadLead, saveHunt, statuses, type HuntFields, type HuntItem, type Status } from './data'
+import { deleteLead, isExpiredListing, loadHunt, loadLead, saveHunt, statuses, type HuntFields, type HuntItem, type Status } from './data'
 import { usePhotos } from '../connect/data'
 import { LeadImage, LeadLedger, costDetails } from './LeadCosts'
 import { formatMoney } from '../discover/catalog'
@@ -126,8 +126,12 @@ export function HuntList({ owner, initialAddOpen = false }: { owner: string; ini
       return current.length < MAX_COMPARE ? [...current, id] : current
     })
   }
-  const photos = usePhotos(items.flatMap(i=>i.source_ref?.kind==='vacancy' ? [i.source_ref.id] : []))
-  const photoFor = (i:HuntItem)=>i.source_ref ? photos.data?.[i.source_ref.id]?.thumbnail_key : undefined
+  const photos = usePhotos(items.flatMap(i=>i.source_ref?.kind==='vacancy' && !isExpiredListing(i) ? [i.source_ref.id] : []))
+  const photoFor = (i:HuntItem)=>i.source_ref && !isExpiredListing(i) ? photos.data?.[i.source_ref.id]?.thumbnail_key : undefined
+  const openLead = (item: HuntItem) => {
+    if (isExpiredListing(item)) void navigate('/hunt/' + item.id)
+    else setActiveLead(item)
+  }
   const pins = useMemo(() => visible.flatMap(item=>{
     if (!item.point) return []
     const cost = costDetails(item).monthly
@@ -174,13 +178,15 @@ export function HuntList({ owner, initialAddOpen = false }: { owner: string; ini
         const disableCompare = !checked && atCompareLimit
         const compareTitle = disableCompare ? `You can compare up to ${MAX_COMPARE} listings at once — uncheck one to swap` : undefined
         const exact = item.snapshot?.precision === 'exact_society'
+        const expired = isExpiredListing(item)
         return <article id={'lead-'+item.id} key={item.id} className={'lead'+(checked?' selected':'')+(item.source_ref?.kind==='place'?' is-dir':'')}>
           <div className="thumb"><LeadImage photo={photoFor(item)} caption={item.source_ref?.kind==='place'?'Directory PG':'No photo'}/>
             <span className="cat-tag">{categories[item.category]}</span><span className={'prec-tag'+(exact?'':' approx')}><i/>
               {!item.point?'No pin':exact?'Exact society':item.snapshot?'Approx. area':'Private pin'}</span></div>
           <div className="lbody"><div className="ltop"><div><div className="lmeta"><span className="loc">{[item.city,item.snapshot?.locality].filter(Boolean).join(' · ')}</span>
-            <span className="origin">{item.source_ref ? 'Saved from Explore' : sourceImport ? 'Imported listing' : 'Private listing'}</span></div>
-            <h2 className="ltitle"><button type="button" onClick={() => setActiveLead(item)}>{item.title}</button></h2></div>
+            <span className="origin">{item.source_ref ? 'Saved from Explore' : sourceImport ? 'Imported listing' : 'Private listing'}</span>
+            {expired && <span className="expired-badge">Expired</span>}</div>
+            <h2 className="ltitle"><button type="button" onClick={() => openLead(item)}>{item.title}</button></h2></div>
             <label className={'cmp-check' + (checked ? ' checked' : '') + (disableCompare ? ' disabled' : '')}
               title={compareTitle}>
               <input type="checkbox" checked={checked} disabled={disableCompare} title={compareTitle} aria-label={'Select '+item.title}
@@ -192,8 +198,8 @@ export function HuntList({ owner, initialAddOpen = false }: { owner: string; ini
               disabled={statusChange.isPending || deletion.isPending} value={item.status} onChange={e=>statusChange.mutate({id:item.id,status:e.target.value as Status})}>
               {Object.entries(statuses).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select>
               {sourceImport && <Link className="src-link" to={'/import/'+sourceImport.id}>Import source ↗</Link>}
-              {item.source_ref && <Link className="src-link" to={catalogPath(item.source_ref)}>Original listing ↗</Link>}</div>
-              <div className="card-acts"><button className="btn line sm" type="button" onClick={() => setActiveLead(item)}>
+              {item.source_ref && !expired && <Link className="src-link" to={catalogPath(item.source_ref)}>Original listing ↗</Link>}</div>
+              <div className="card-acts"><button className="btn line sm" type="button" onClick={() => openLead(item)}>
                 {item.source_ref ? 'View listing' : 'Edit'}</button>
                 <DeleteLeadAction label="Delete" disabled={deletion.isPending || statusChange.isPending} pending={deletion.isPending && deletion.variables===item.id}
                   error={deletion.variables===item.id ? deletion.error : null} onConfirm={()=>deletion.mutate(item.id)}/></div></div></div>
@@ -231,6 +237,7 @@ export function Lead({ owner }: { owner: string }) {
 
 function LeadForm({ owner, item }: { owner: string; item?: HuntItem }) {
   const initial = item ?? fresh
+  const expired = !!item && isExpiredListing(item)
   const [createKey] = useState(() => crypto.randomUUID())
   const [longitude, setLongitude] = useState(String(initial.point?.[0] ?? ''))
   const [latitude, setLatitude] = useState(String(initial.point?.[1] ?? ''))
@@ -290,7 +297,8 @@ function LeadForm({ owner, item }: { owner: string; item?: HuntItem }) {
 
   return <section className="editor">
     <div className="m-head"><div><p className="eyebrow">Private tracker</p><h1 className="editor-title">{item ? item.title : 'Add manual listing'}</h1></div><Link className="xbtn" aria-label="Back to My Hunt" to="/hunt">×</Link></div>
-    {item?.source_ref && item.snapshot && <p>Saved from <Link to={catalogPath(item.source_ref)}>{item.snapshot.title}</Link>
+    {expired && <span className="expired-badge">Expired</span>}
+    {item?.source_ref && item.snapshot && <p>Saved from {expired ? item.snapshot.title : <Link to={catalogPath(item.source_ref)}>{item.snapshot.title}</Link>}
       {' · '}{item.snapshot.locality}{item.snapshot.is_demo ? ' · Demo listing' : ''}</p>}
     <form className="m-body" onSubmit={(event) => void save(event)}>
       <LeadLedger fields={{charges,rent_basis:basis}} live/>

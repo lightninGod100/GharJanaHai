@@ -9,6 +9,7 @@ const labels: Record<string, string> = {
   date_unconfirmed: 'Date unknown',
   multi_listing: 'Multi-listing',
   broker: 'Broker',
+  expired: 'Expired',
 }
 
 export const categoryLabel = { room: 'Room', flat: 'Flat', pg: 'PG' }

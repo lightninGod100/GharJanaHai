@@ -129,7 +129,7 @@ it('S2-04 advances statuses, retains the expired vacancy snapshot and keeps a sa
   expect(concurrent).toMatchObject({ id: saved.id })
   expect(await rpc('save_listing', { p_ref: fixture })).toMatchObject({ id: saved.id })
   expect(await read(saved.id)).toMatchObject({
-    source_ref: fixture, status: 'shortlisted', snapshot: { title: detail.title },
+    source_ref: fixture, source_expires_at: expect.any(String), status: 'shortlisted', snapshot: { title: detail.title },
   })
 
   const notes = `${run} preserved visit note`
@@ -149,8 +149,14 @@ it('S2-04 advances statuses, retains the expired vacancy snapshot and keeps a sa
   expect(after.status).toBe(200)
   expect(after.data.pins).not.toContainEqual(expect.objectContaining(fixture))
   expect(await read(saved.id)).toMatchObject({
-    source_ref: fixture, notes, visit_date: visitDate, status: 'rejected', snapshot: { title: detail.title },
+    source_ref: fixture, source_expires_at: expect.any(String), notes, visit_date: visitDate,
+    status: 'rejected', snapshot: { title: detail.title },
   })
+  const expired = await read(saved.id)
+  expect(Date.parse(expired.source_expires_at)).toBeLessThanOrEqual(Date.now())
+  expect(await rpc('list_hunt', {})).toContainEqual(expect.objectContaining({
+    id: saved.id, source_expires_at: expired.source_expires_at,
+  }))
   expect(await read(savedPlace.id)).toMatchObject({ source_ref: place, snapshot: { kind: 'place' } })
 }, 50_000)
 

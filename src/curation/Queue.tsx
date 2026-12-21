@@ -182,6 +182,8 @@ function QueueRow({ item, open }: { item: QueueItem; open: () => void }) {
   const rent = rentLabel(item.preview)
   const url = httpsUrl(item.canonical_url) ?? httpsUrl(item.preview.source_url)
   const flags = [...new Set(item.flags)].filter(flag => rent !== null || flag !== 'rent_unconfirmed')
+  const expired = flags.includes('expired')
+  const otherFlags = flags.filter(flag => flag !== 'expired')
   return <article className="curation-row">
     <button type="button" className="curation-row-open" onClick={open} aria-label={`Review ${item.preview.title}`}>
       <span className="curation-row-heading">
@@ -193,7 +195,8 @@ function QueueRow({ item, open }: { item: QueueItem; open: () => void }) {
       <span className="curation-chips">
         <span className="curation-chip platform">{platforms[item.platform]}</span>
         {item.is_test && <span className="curation-chip">Test</span>}
-        {flags.slice(0, 3).map(flag => <span key={flag} className="curation-chip issue">{flagLabel(flag)}</span>)}
+        {expired && <span className="curation-chip issue">{flagLabel('expired')}</span>}
+        {otherFlags.slice(0, expired ? 2 : 3).map(flag => <span key={flag} className="curation-chip issue">{flagLabel(flag)}</span>)}
         {flags.length > 3 && <span className="curation-chip">+{flags.length - 3}</span>}
         {item.duplicates.length > 0 && <span className="curation-chip issue">Possible duplicate</span>}
       </span>

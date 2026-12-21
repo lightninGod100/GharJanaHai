@@ -75,6 +75,8 @@ export function createCleanupHandler(config: CleanupConfig) {
     let claimed = 0
     let removed = 0
     let failed = 0
+    let expired_photos_purged = 0
+    let expired_curator_cleared = 0
     try {
       // Bound runtime even when reopening a paused project with a large backlog.
       for (let batchNumber = 0; batchNumber < 3; batchNumber++) {
@@ -93,11 +95,29 @@ export function createCleanupHandler(config: CleanupConfig) {
       }
       const queue = await postgrest('record_attachment_cleanup_run', { p_success: failed === 0 })
       if (!isRecord(queue)) throw new Error('Invalid cleanup metrics.')
-      const summary = { claimed, removed, failed, ...queue }
+      const expired = await postgrest('cleanup_expired_listing_assets', {})
+      if (!isRecord(expired) || !Array.isArray(expired.storage_paths) ||
+          !expired.storage_paths.every(path => typeof path === 'string' && path.length > 0) ||
+          typeof expired.photos_purged !== 'number' || typeof expired.curator_cleared !== 'number') {
+        throw new Error('Invalid expired listing cleanup response.')
+      }
+      expired_photos_purged = expired.photos_purged
+      expired_curator_cleared = expired.curator_cleared
+      for (let offset = 0; offset < expired.storage_paths.length; offset += 100) {
+        const paths = expired.storage_paths.slice(offset, offset + 100)
+        const response = await http(`${config.url}/storage/v1/object/tenant-listing-photos`, {
+          method: 'DELETE', headers, body: JSON.stringify({ prefixes: paths }),
+          signal: AbortSignal.timeout(6_000),
+        })
+        if (!response.ok || await postgrest('finish_expired_listing_asset_cleanup', { p_paths: paths }) !== true) {
+          throw new Error('Expired listing photos could not be removed.')
+        }
+      }
+      const summary = { claimed, removed, failed, ...queue, expired_photos_purged, expired_curator_cleared }
       console.info('Attachment cleanup', summary)
       return Response.json(summary, { status: failed ? 503 : 200, headers: noStore })
     } catch {
-      const summary = { claimed, removed, failed }
+      const summary = { claimed, removed, failed, expired_photos_purged, expired_curator_cleared }
       console.error('Attachment cleanup could not complete', summary)
       return Response.json(summary, { status: 503, headers: noStore })
     }

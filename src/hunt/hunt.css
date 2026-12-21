@@ -140,6 +140,7 @@ h1{margin:0;font-size:32px;line-height:1.08;letter-spacing:-.04em}
 .lmeta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12.5px;margin-bottom:3px}
 .loc{font-weight:750;color:var(--sienna)}
 .origin{color:var(--muted)}
+.expired-badge{display:inline-block;width:fit-content;padding:2px 8px;border:1px solid #e4c998;border-radius:999px;background:#fff4df;color:#694511;font-size:.75rem;font-weight:650}
 .broker-pill{padding:2px 8px;border-radius:999px;background:var(--sienna-soft);color:var(--sienna);font-size:11px;font-weight:750}
 .ltitle{margin:0;font-size:18px;line-height:1.25;letter-spacing:-.025em}
 .ltitle button{padding:0;text-align:left;letter-spacing:inherit;overflow-wrap:anywhere}

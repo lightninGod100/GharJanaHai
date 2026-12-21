@@ -22,7 +22,12 @@ export type HuntFields = {
 export type HuntItem = HuntFields & {
   id: string
   source_ref: CatalogRef | null
+  source_expires_at?: string | null
   snapshot: { title: string; locality: string; precision: 'exact_society' | 'approx_area'; is_demo: boolean } | null
+}
+
+export function isExpiredListing(item: HuntItem) {
+  return !!item.source_expires_at && Date.parse(item.source_expires_at) <= Date.now()
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -38,6 +43,8 @@ function isItem(value: unknown): value is HuntItem {
     typeof value.status === 'string' && Object.hasOwn(statuses, value.status) &&
     (value.rent_basis === null || value.rent_basis === 'bed' || value.rent_basis === 'room' || value.rent_basis === 'flat') &&
     Array.isArray(value.charges) && value.charges.every(isCharge) &&
+    (value.source_expires_at == null ||
+      (typeof value.source_expires_at === 'string' && Number.isFinite(Date.parse(value.source_expires_at)))) &&
     (value.source_ref === null || (record(value.source_ref) &&
       (value.source_ref.kind === 'place' || value.source_ref.kind === 'vacancy') && typeof value.source_ref.id === 'string')) &&
     (value.snapshot === null || (record(value.snapshot) && typeof value.snapshot.title === 'string' &&
