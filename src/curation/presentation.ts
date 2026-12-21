@@ -11,6 +11,7 @@ const labels: Record<string, string> = {
   multi_listing: 'Multi-listing',
   broker: 'Broker',
   expired: 'Expired',
+  removed_candidate: 'Unavailable',
 }
 
 export const categoryLabel = { room: 'Room', flat: 'Flat', pg: 'PG' }
