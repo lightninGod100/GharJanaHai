@@ -9,7 +9,7 @@ import './curation.css'
 
 export function CuratorOnly({owner,children}:{owner:string;children:ReactNode}) {
   const role=useQuery({queryKey:['hunt',owner,'curator-role'],queryFn:({signal})=>isCurator(signal),retry:false})
-  if (role.isPending) return <p role="status">Checking curator accessâ€¦</p>
+  if (role.isPending) return <p role="status">Checking curator access&#8230;</p>
   if (!role.data) return <section className="hunt-panel"><h1>Curator access required</h1><Link to="/hunt">Back to My Hunt</Link></section>
   return <>{children}</>
 }
@@ -114,7 +114,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
       <nav className="curation-tabs" aria-label="Curation status">
         {(Object.keys(tabs) as Tab[]).map(value => <button key={value} type="button"
           aria-pressed={tab === value} onClick={() => update({ status: value })}>
-          {tabs[value]} <span>{counts[value] ?? 'â€“'}</span>
+          {tabs[value]} <span>{counts[value] ?? '\u2013'}</span>
         </button>)}
       </nav>
       <div className="curation-filters">
@@ -154,7 +154,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
       {queue.isSuccess && !isPlaceholderData && items.length === 0 && <EmptyQueue clear={activeFilters ? clear : undefined}/>}
       {items.map(item => <QueueRow key={item.id} item={item} open={() => setSelection(item)}/>)}
       {hasNextPage && !isPlaceholderData && <div ref={sentinel} className="curation-sentinel" aria-hidden="true"/>}
-      {queue.isFetchingNextPage && <p role="status">Loading more listingsâ€¦</p>}
+      {queue.isFetchingNextPage && <p role="status">Loading more listings&#8230;</p>}
       {isFetchNextPageError && <QueueError retry={() => void fetchNextPage()}/>}
     </section>}
     {tab === 'incomplete' && <section className="curation-results" aria-label="Incomplete imports">
@@ -167,7 +167,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
           <strong>{item.source.replace(/whatsapp/gi, 'Channel')}</strong>
           <div className="curation-chips">{item.is_test && <span className="curation-chip">Test</span>}{item.flags.map(flag => <span key={flag} className="curation-chip issue">{flagLabel(flag)}</span>)}</div>
           {item.excerpt && <p>{item.excerpt}</p>}
-          {url && <a href={url} target="_blank" rel="noopener noreferrer">Open original â†—</a>}
+          {url && <a href={url} target="_blank" rel="noopener noreferrer">Open original &#8599;</a>}
         </article>
       })}
     </section>}
@@ -200,7 +200,7 @@ function QueueRow({ item, open }: { item: QueueItem; open: () => void }) {
       <span className="curation-muted curation-date">{postedLabel(item.posted_at ?? item.preview.posted_on)}</span>
     </button>
     {url && <a className="curation-original" href={url} target="_blank" rel="noopener noreferrer"
-      onClick={event => event.stopPropagation()} aria-label={`Open original post for ${item.preview.title}`}>â†—</a>}
+      onClick={event => event.stopPropagation()} aria-label={`Open original post for ${item.preview.title}`}>&#8599;</a>}
   </article>
 }
 
