@@ -4,6 +4,7 @@ Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Chec
 
 ## 2026-12-21 · Portal photo recovery and Chrome capture
 
+- **Facebook capture metadata.** Added group permalink recovery from photo links and post metadata, a one-time hover probe that updates the captured draft in place, and timestamp extraction that skips hidden text. Six Chromium mock cases and all 16 timestamp examples passed.
 - **Chrome capture photos.** The drain checks up to four captured image URLs and attaches the first room photo that passes moderation and quality checks. Photo failures leave published listings live. TypeScript passed and all 81 focused Vitest tests passed.
 - **NoBroker CDN photo recovery (`4c5755d`).** Sniffed JPEG and WebP magic bytes on CDN responses labeled `text/plain` or `application/octet-stream`. All 34 focused tests passed. Photos were recovered for 3/3 live NoBroker listings, bringing photo coverage to 47/50.
 - **NextFlat detail-page photos (`6421ef8`).** Extracted `/api/uploads/` photo URLs directly from listing pages, removing the page-1 search dependency, and fixed `record_photo_rejection` to accept NextFlat. All 38 focused tests passed. The live run attached photos for 19/30 NextFlat listings with zero queue errors.

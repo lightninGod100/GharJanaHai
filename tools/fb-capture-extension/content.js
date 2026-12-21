@@ -23,6 +23,9 @@
   const expandedButtons = new WeakSet()
   const expansionDrafts = new WeakMap()
   const expansionTimers = new Set()
+  const timestampProbes = new WeakSet()
+  const timestampDrafts = new WeakMap()
+  let timestampTimer = 0
   let sent = new Set()        // keys already sent to GJH
   let capturing = false
   let sending = false
@@ -46,6 +49,9 @@
   }
 
   function permalinkOf(container) {
+    const currentGroup = location.pathname.match(/^\/groups\/([a-z0-9._-]+)(?:\/|$)/i)?.[1]
+    const groupPost = (group, postId) => ({ url: 'https://www.facebook.com/groups/' + group + '/posts/' + postId + '/', postId })
+    let photoId
     for (const a of container.querySelectorAll('a[href]')) {
       if (!own(container, a)) continue
       try {
@@ -55,9 +61,9 @@
         if (postId) return { url: 'https://www.facebook.com' + u.pathname.replace(/\/$/, '') + '/', postId }
 
         const group = u.pathname.match(groupPath)?.[1]
-        const multiId = u.searchParams.get('multi_permalinks')
-        if (group && postIdPattern.test(multiId || '')) {
-          return { url: 'https://www.facebook.com/groups/' + group + '/posts/' + multiId + '/', postId: multiId }
+        for (const param of ['multi_permalinks', 'story_fbid']) {
+          const id = u.searchParams.get(param)
+          if (group && postIdPattern.test(id || '')) return groupPost(group, id)
         }
 
         if (/^\/(?:permalink|story)\.php$/.test(u.pathname)) {
@@ -68,7 +74,23 @@
           if (id) params.set('id', id)
           return { url: 'https://www.facebook.com' + u.pathname + '?' + params, postId }
         }
+        if (!photoId && /^\/photo(?:\/|\.php)?$/i.test(u.pathname)) {
+          photoId = u.searchParams.get('set')?.match(/^pcb\.(\d+)$/)?.[1]
+        }
       } catch { /* ignore malformed links */ }
+    }
+    if (currentGroup) {
+      if (photoId) return groupPost(currentGroup, photoId)
+      for (const el of [container, ...container.querySelectorAll('[data-ft]')]) {
+        if (!own(container, el)) continue
+        try {
+          const data = JSON.parse(el.getAttribute('data-ft'))
+          const id = data?.top_level_post_id ?? data?.mf_story_key
+          if ((typeof id === 'string' || Number.isSafeInteger(id)) && postIdPattern.test(String(id))) {
+            return groupPost(currentGroup, String(id))
+          }
+        } catch { /* ignore malformed metadata */ }
+      }
     }
     return { url: '', postId: '' }
   }
@@ -132,7 +154,7 @@
 
   function displayTimestamp(value, now) {
     const label = norm(value || '').toLowerCase()
-    if (label === 'just now') return new Date(now).toISOString()
+    if (label === 'just now' || label === 'now') return new Date(now).toISOString()
 
     const relative = label.match(/^(\d+)\s*(m|min|mins|h|hr|hrs|d|day|days|w|wk|wks)$/)
     if (relative) {
@@ -174,19 +196,60 @@
     return date.toISOString()
   }
 
-  function facebookDisplayTimestamp(container) {
+  function headerElements(container, selector) {
     const message = [...container.querySelectorAll(messageSelector)].find(el => own(container, el))
+    return [...container.querySelectorAll(selector)].filter(el => own(container, el) &&
+      (!message || (!el.contains(message) && (el.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING))))
+  }
+
+  function visibleText(element) {
+    const hasLayout = document.documentElement.getBoundingClientRect().width > 0
+    function read(el) {
+      const style = window.getComputedStyle(el)
+      if (style.display === 'none' || ['hidden', 'collapse'].includes(style.visibility) ||
+          Number(style.opacity) === 0 || style.fontSize === '0px' || el.getAttribute('aria-hidden') === 'true') return ''
+      if (style.position === 'absolute') {
+        const offset = Math.max(0, ...[style.top, style.bottom, style.left, style.right].map(value => Math.abs(parseFloat(value)) || 0))
+        const rect = el.getBoundingClientRect()
+        const clip = style.clip.match(/^rect\(\s*(-?[\d.]+)px,\s*(-?[\d.]+)px,\s*(-?[\d.]+)px,\s*(-?[\d.]+)px\s*\)$/)
+        if (offset > 2 * (parseFloat(style.fontSize) || 16) ||
+            (clip && (clip[3] - clip[1] <= 1 || clip[2] - clip[4] <= 1)) ||
+            (hasLayout && (rect.width <= 1 || rect.height <= 1))) return ''
+      }
+      if (hasLayout && style.display !== 'contents' &&
+          ![...el.getClientRects()].some(rect => rect.width > 0 && rect.height > 0)) return ''
+      return [...el.childNodes].map(node => node.nodeType === Node.TEXT_NODE ? node.data
+        : node.nodeType === Node.ELEMENT_NODE ? read(node) : '').join('')
+    }
+    return read(element)
+  }
+
+  function facebookDisplayTimestamp(container) {
     const now = Date.now()
-    for (const el of container.querySelectorAll('a[aria-label], span[aria-label], abbr, a[href]')) {
-      if (!own(container, el) || (message && !(el.compareDocumentPosition(message) & Node.DOCUMENT_POSITION_FOLLOWING))) continue
-      const fromLabel = displayTimestamp(el.getAttribute('aria-label'), now)
-      if (fromLabel) return fromLabel
-      if (el.matches('abbr, a[href]')) {
-        const fromText = displayTimestamp(el.innerText || el.textContent, now)
-        if (fromText) return fromText
+    for (const el of headerElements(container, 'a, abbr, span[aria-label], span[title], [aria-describedby]')) {
+      const tooltips = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)
+        .map(id => document.getElementById(id)).filter(Boolean)
+      const nestedTooltip = el.querySelector('[role="tooltip"]')
+      if (nestedTooltip && !tooltips.includes(nestedTooltip)) tooltips.push(nestedTooltip)
+      for (const value of [el.getAttribute('title'), ...tooltips.map(visibleText), el.getAttribute('aria-label'), visibleText(el)]) {
+        const parsed = displayTimestamp(value, now)
+        if (parsed) return parsed
       }
     }
     return null
+  }
+
+  function probeTimestamp(container) {
+    if (timestampProbes.has(container)) return false
+    const links = headerElements(container, 'a[href], a[role="link"], a[aria-label], a[title], a[aria-describedby]')
+      .filter(link => !link.closest('h2, h3, h4, strong') && !/\/(?:user\/|profile\.php\b)/i.test(link.pathname))
+    const link = links.find(el => postPath.test(el.pathname) || displayTimestamp(visibleText(el), Date.now())) ||
+      links.find(el => el.getAttribute('href') === '#' || el.matches('[role="link"], [aria-label], [title], [aria-describedby]'))
+    if (!link) return false
+    timestampProbes.add(container)
+    link.dispatchEvent(new window.PointerEvent('pointerover', { bubbles: true }))
+    link.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }))
+    return true
   }
 
   function facebookPost(container) {
@@ -215,7 +278,17 @@
       const prefix = draft?.text.replace(/\s*(?:\u2026|\.{3})?\s*(?:see more)?$/i, '')
       const draftHash = prefix && !draft.url && post.text.startsWith(prefix)
         ? hash(draft.text.slice(0, 500).toLowerCase()) : ''
-      harvest(post, draftHash)
+      const timestampDraft = timestampDrafts.get(container)
+      const samePost = timestampDraft && ((post.text && post.text === timestampDraft.text) ||
+        post.photos.some(photo => timestampDraft.photos.includes(photo)))
+      const key = harvest(post, draftHash, samePost ? timestampDraft.key : '')
+      if ((!post.url || !post.postedAt) && probeTimestamp(container)) {
+        if (key) timestampDrafts.set(container, { key, text: post.text, photos: post.photos })
+        if (!timestampTimer) timestampTimer = setTimeout(() => {
+          timestampTimer = 0
+          requestScan()
+        }, 275)
+      }
       if (expandSeeMore(container, post)) expanded = true
     }
     if (expanded) {
@@ -291,13 +364,13 @@
     })
   }
 
-  function harvest(post, draftHash = '') {
+  function harvest(post, draftHash = '', draftKey = '') {
     if (!post || (!post.text && !post.photos.length)) return
     const th = post.text ? hash(post.text.slice(0, 500).toLowerCase()) : ''
     const fallback = th && 'h:' + th
     const key = platform === 'wa_channel' ? (post.postId || fallback) : (post.url || post.postId || fallback)
     if (!key || sent.has(key) || (fallback && sent.has(fallback))) return
-    const existingKey = posts.has(key) ? key : textIndex.get(th) || textIndex.get(draftHash)
+    const existingKey = posts.has(key) ? key : posts.has(draftKey) ? draftKey : textIndex.get(th) || textIndex.get(draftHash)
     if (existingKey) {
       const existing = posts.get(existingKey)
       const photos = [...new Set([...existing.photos, ...post.photos])]
@@ -311,11 +384,12 @@
         if (th) textIndex.set(th, existingKey)
         save()
       }
-      return
+      return existingKey
     }
     posts.set(key, { ...post, key, platform, captured_at: new Date().toISOString() })
     if (th) textIndex.set(th, key)
     save()
+    return key
   }
 
   function scan() {
@@ -391,6 +465,8 @@
     clearTimeout(throttleTimer)
     throttleTimer = 0
     clearTimeout(trailingTimer)
+    clearTimeout(timestampTimer)
+    timestampTimer = 0
     for (const timer of expansionTimers) clearTimeout(timer)
     expansionTimers.clear()
     render()
