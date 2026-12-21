@@ -57,9 +57,12 @@ function setup({ duplicates = 0, defer = false, photoFailure }: {
     } }] })
     if (url.endsWith('/moderations')) return Response.json({ results: [{ flagged: false, categories: {} }] })
     if (url.endsWith('/responses')) {
-      const rent = Number(String(init?.body).match(/Rent (\d+)/)?.[1])
+      const body = String(init?.body)
+      const rent = Number(body.match(/Rent (\d+)/)?.[1])
+      const isPg = /\bGirls PG\b/i.test(body)
       const extraction = {
-        post_intent: 'rent_offer', category: 'flat', locality: null, rent_basis: 'flat',
+        post_intent: 'rent_offer', category: isPg ? 'pg' : 'flat', locality: null,
+        rent_basis: isPg ? 'bed' : 'flat',
         title: null, city: 'Pune', society: null, phone: null,
         charges: rent ? [{
           type: 'rent', state: 'amount', amount_inr: rent, due: 'monthly',
@@ -88,6 +91,37 @@ function setup({ duplicates = 0, defer = false, photoFailure }: {
 }
 
 describe('chrome push', () => {
+  it('publishes a detailed unpriced PG but holds sparse PGs and missed rent amounts', async () => {
+    const { post, drain, backendFetch } = setup()
+    const detailed = 'SWAMI GIRLS PG. Admissions Open. Address: Second Floor, 12 Lake Road, Viman Nagar, Pune. ' +
+      'https://maps.app.goo.gl/SwamiGirlsPgFixture Contact 9876543210.'
+    await post([
+      { ...offers[0], postedAt: now(), text: detailed },
+      { ...offers[1], postedAt: now(), text: 'Girls PG available in Viman Nagar' },
+      { ...offers[2], postedAt: now(), text: detailed + ' Rent \u20b98,500.' },
+    ])
+
+    expect(await (await drain()).json()).toMatchObject({ published: 1, queued: 2, errors: 0 })
+    const saved = Object.fromEntries(backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_save_item'))
+      .map(([, init]) => {
+        const item = JSON.parse(String(init?.body)).p_item
+        return [item.external_id, item]
+      }))
+    const { ab12: rich, '123': sparse, 'abc:12': missed } = saved
+    expect(rich).toMatchObject({
+      category: 'pg', flags: ['rent_on_request'], would_auto_publish: true, rent_inr: null,
+      extraction: { pg_sharing: null, household: { furnishing: null } },
+    })
+    expect(rich.extraction.richness_score).toBeGreaterThanOrEqual(7)
+    expect(sparse).toMatchObject({
+      category: 'pg', flags: ['rent_unconfirmed'], would_auto_publish: false, rent_inr: null,
+    })
+    expect(missed).toMatchObject({
+      category: 'pg', flags: ['rent_unconfirmed'], would_auto_publish: false, rent_inr: null,
+    })
+    expect(missed.extraction.richness_score).toBeGreaterThanOrEqual(7)
+  })
+
   it('publishes a detailed unpriced listing but holds sparse posts and missed rent amounts', async () => {
     const { post, drain, backendFetch, providerFetch } = setup()
     const detailed = 'Fully furnished 1BHK flat for rent in Aundh, near the fire station. Direct owner, no brokers. ' +

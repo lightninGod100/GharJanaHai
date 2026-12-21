@@ -48,6 +48,33 @@ export function scoreRentRichness(
   const hasSociety = extraction.society !== null || precision === 'exact_society'
   const hasTenant = extraction.household.gender !== null || tenant.test(text)
   const hasAvailability = extraction.available_on !== null || availability.test(text)
+  const missedRent = currency.test(text) || labelledRent.test(text) ||
+    monthlyRent.test(text) || monthlyRentPrefix.test(text)
+
+  if (extraction.category === 'pg') {
+    const hasMapsLink = /https?:\/\/(?:maps\.app\.goo\.gl|goo\.gl\/maps|(?:www\.)?google\.[a-z.]+\/maps)/i.test(text)
+    const hasAddressLandmark = hasSociety || landmark.test(text) ||
+      /\b(?:address|floor|apartment|apt\.?|road|lane|chowk|peth|sector|building|bldg)\b/i.test(text)
+    const hasPgGender = extraction.household.gender !== null ||
+      /\b(?:girls?|boys?|ladies|gents|women|men|co-?ed|unisex)\b/i.test(text)
+    const hasPgAvailability = hasAvailability || /\badmissions?\s+(?:now\s+)?open\b/i.test(text)
+    const hasPgEnquiry = rentOnRequest.test(text) ||
+      /\b(?:enquir(?:y|ies)|bookings?|book\s+your\s+spot|call\s+now|contact)\b/i.test(text)
+    const hasSharing = extraction.pg_sharing !== null
+    const score = Math.min(16,
+      Number(hasMapsLink) * 2 + Number(hasAddressLandmark) * 2 + Number(hasPgGender) * 2 +
+      Number(hasSharing) * 2 + Number(hasFurnishing) * 2 +
+      (amenityCount >= 6 ? 3 : amenityCount >= 3 ? 2 : 0) + Number(hasPhotos) * 2 +
+      Number(hasPgAvailability) + Number(redactedText.length >= 200) + Number(hasPhone) + Number(hasPgEnquiry))
+
+    return {
+      richness_score: score,
+      amenity_count: amenityCount,
+      qualifies: score >= 7 && (hasMapsLink || hasAddressLandmark) &&
+        (hasPgGender || hasSharing || hasFurnishing || amenityCount >= 2) && !missedRent,
+    }
+  }
+
   const score = Math.min(16,
     Number(hasLayout) * 2 + Number(hasFurnishing) * 2 +
     (amenityCount >= 6 ? 3 : amenityCount >= 3 ? 2 : 0) +
@@ -55,9 +82,6 @@ export function scoreRentRichness(
     Number(hasTenant) + Number(hasAvailability) + Number(redactedText.length >= 200) +
     Number(hasPhotos) * 2 + Number(rentOnRequest.test(text)) +
     Number(!isBroker && noBrokerage.test(text)) + Number(hasPhone))
-
-  const missedRent = currency.test(text) || labelledRent.test(text) ||
-    monthlyRent.test(text) || monthlyRentPrefix.test(text)
 
   return {
     richness_score: score,
