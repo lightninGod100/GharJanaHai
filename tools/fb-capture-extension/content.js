@@ -421,7 +421,7 @@
     const content = element.getAttribute('content-href') || ''
     if (/^https:\/\/(?:i|preview)\.redd\.it\//i.test(content) && !photos.includes(content)) photos.unshift(content)
     return {
-      group, postId, postedAt, photos,
+      group, postId, postedAt, photos, needsDetail: !norm(body || ''),
       url: 'https://www.reddit.com/r/' + group + '/comments/' + id + '/' + (slug ? slug + '/' : ''),
       text: [title, body].map(part => norm(part || '')).filter(Boolean).join('\n'),
     }
@@ -472,16 +472,20 @@
     if (existingKey) {
       const existing = posts.get(existingKey)
       const photos = [...new Set([...existing.photos, ...post.photos])]
-      const text = post.text.length > existing.text.length ? post.text : existing.text
+      const hasNewDetail = existing.needsDetail && post.needsDetail === false
+      const useNewText = hasNewDetail || (!(existing.needsDetail === false && post.needsDetail) &&
+        post.text.length > existing.text.length)
+      const text = useNewText ? post.text : existing.text
       const url = post.url || existing.url
       const postId = post.postId || existing.postId
       const upgradeDate = post.postedAt && (platform !== 'facebook' || !existing.postedAt ||
         (dateRank[post.dateSource] || 0) > (dateRank[existing.dateSource] || 0))
       const postedAt = upgradeDate ? post.postedAt : existing.postedAt
       const dateSource = upgradeDate ? post.dateSource : existing.dateSource
-      if (photos.length !== existing.photos.length || text !== existing.text ||
+      if (hasNewDetail || photos.length !== existing.photos.length || text !== existing.text ||
           url !== existing.url || postId !== existing.postId || postedAt !== existing.postedAt || dateSource !== existing.dateSource) {
         Object.assign(existing, { text, url, postId, postedAt, dateSource, photos })
+        if (hasNewDetail) existing.needsDetail = false
         if (th) textIndex.set(th, existingKey)
         save()
       }
@@ -541,6 +545,7 @@
     const st = data[STORE] || {}
     sent = new Set(st.sent || [])
     for (const p of st.posts || []) {
+      if (platform === 'reddit') p.needsDetail ??= !p.text.includes('\n')
       posts.set(p.key, p)
       if (p.text) textIndex.set(hash(p.text.slice(0, 500).toLowerCase()), p.key)
     }
@@ -590,6 +595,51 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 5000)
   }
 
+  async function enrichRedditPosts(entries) {
+    const details = entries.flatMap(([key, post]) => {
+      const match = post.needsDetail && post.url.match(/^https:\/\/www\.reddit\.com\/r\/([a-z0-9_]+)\/comments\/([a-z0-9]+)(?:\/|$)/i)
+      return match ? [{ key, post, sub: match[1], id: match[2] }] : []
+    })
+    for (const [index, { key, post, sub, id }] of details.entries()) {
+      if (index) await new Promise(resolve => setTimeout(resolve, 400))
+      flash('Fetching full post text ' + (index + 1) + '/' + details.length + '...')
+      try {
+        const url = new URL('/r/' + sub + '/comments/' + id + '.json?raw_json=1', location.origin)
+        const res = await fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+        if (res.status === 429) break
+        if (!res.ok) continue
+        const json = await res.json()
+        const postData = json?.[0]?.data?.children?.[0]?.data
+        if (!postData) continue
+
+        const body = norm(postData.selftext || '')
+        if (body) {
+          const oldHash = hash(post.text.slice(0, 500).toLowerCase())
+          if (textIndex.get(oldHash) === key) textIndex.delete(oldHash)
+          const title = post.text || norm(postData.title || '')
+          post.text = [title, body].filter(Boolean).join('\n')
+          textIndex.set(hash(post.text.slice(0, 500).toLowerCase()), key)
+        }
+        const photos = new Set(post.photos)
+        for (const item of postData.gallery_data?.items || []) {
+          const source = postData.media_metadata?.[item.media_id]?.s
+          const photo = (source?.u || source?.gif)?.replace(/&amp;/g, '&')
+          if (/^https:\/\/(?:i|preview)\.redd\.it\//i.test(photo || '')) photos.add(photo)
+        }
+        const dest = postData.url_overridden_by_dest
+        if (/^https:\/\/i\.redd\.it\//i.test(dest || '')) photos.add(dest.replace(/&amp;/g, '&'))
+        post.photos = [...photos].slice(0, 20)
+        if (!post.postedAt && Number.isFinite(postData.created_utc)) {
+          post.postedAt = new Date(postData.created_utc * 1000).toISOString()
+        }
+        post.needsDetail = false
+        save()
+      } catch {
+        // Keep the feed capture available even if Reddit detail is unavailable.
+      }
+    }
+  }
+
   async function sendCaptured() {
     if (sending) return
     if (!posts.size) return flash('Nothing captured yet')
@@ -603,6 +653,10 @@
     progress()
     try {
       const pending = [...posts.entries()]
+      if (platform === 'reddit') {
+        await enrichRedditPosts(pending)
+        progress()
+      }
       while (pending.length) {
         const batch = []
         let bytes = 32
