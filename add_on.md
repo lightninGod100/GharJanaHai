@@ -62,4 +62,19 @@ Deferred while other work proceeds. The 50 focused MagicBricks ingest tests and 
 - Investigate the hosted Supabase catalog, saved-listing, and homepage fixture failures. Rerun the commute suite after its setup request succeeds.
 - Compare failures against an unchanged checkout using the same environment before classifying them as regressions. See the [Codex evidence pack](CODEX-EVIDENCE.md#2026-12-20--magicbricks-listing-identity-and-availability) for the original verification results.
 
+---
+
+## 5. Two-Stage Duplicate Decision Model (Cross-Platform Dedup)
+
+**Goal:** Catch paraphrased cross-platform duplicates (e.g., same flat posted on Facebook, Reddit, and NoBroker with different wording) without flooding `/curator` with false positives.
+
+### 2-Stage Pipeline
+1. **Stage 1 — Free Deterministic Shortlist (`$0`):**
+   - Exact URL match (already live in `/curator`) and phone-hash match handle obvious duplicates immediately.
+   - Narrow candidate pairs to same locality + same category + same BHK/sharing + rent within ±10% posted within 14 days.
+2. **Stage 2 — Lightweight LLM Decision Check (Borderline Pairs Only):**
+   - Send only shortlisted candidate pairs (two concise extracted summaries + raw snippets) to a fast, cheap model (`gpt-4o-mini` / `gemini-flash`) returning `{ verdict: "duplicate" | "different" | "unsure", confidence, reason }`.
+   - Flag high-confidence matches as **Possible duplicate** in `/curator` (or auto-merge once calibrated), while ignoring low-confidence coincidences like two unrelated ₹15k rooms in Wakad.
+
+
 
