@@ -311,6 +311,17 @@ export function createIngestProcessor(config: IngestConfig) {
       precision: pin.precision, hasPhotos: Boolean(candidate.photo_urls?.length),
       hasPhone: phones.length > 0, isBroker: flags.includes('broker'),
     }) : null
+    const resolved = {
+      ...extracted, ...pin, locality_id: locality.id, category, rent_inr: rent, bhk: extraction.bhk,
+      extraction: richness ? {
+        ...extraction, richness_score: richness.richness_score, amenity_count: richness.amenity_count,
+      } : extraction,
+    }
+    if (richness && !richness.qualifies && !richness.missed_rent) {
+      flags.push('low_detail_no_rent')
+      return save('extracted', { ...resolved, would_auto_publish: false })
+    }
+
     const title = titleFor(category, locality.name, extraction.bhk).slice(0, 180)
     const hasOnlyPublishableFlags = () => flags.every(flag =>
       flag === 'broker' || flag === 'date_estimated' || flag === 'rent_on_request')
@@ -347,10 +358,7 @@ export function createIngestProcessor(config: IngestConfig) {
     const ready = config.autoPublish === true && hasOnlyPublishableFlags()
 
     return save('queued', {
-      ...extracted, ...pin, locality_id: locality.id, category, rent_inr: rent, bhk: extraction.bhk,
-      extraction: richness ? {
-        ...extraction, richness_score: richness.richness_score, amenity_count: richness.amenity_count,
-      } : extraction,
+      ...resolved,
       would_auto_publish: config.autoPublish ? ready : shadowEligible,
       preview: {
         title, locality_id: locality.id, category, rent_basis: extraction.rent_basis,

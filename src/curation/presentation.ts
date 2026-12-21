@@ -3,6 +3,7 @@ import type { PublicPreview } from './data'
 
 const labels: Record<string, string> = {
   rent_unconfirmed: 'Rent missing',
+  low_detail_no_rent: 'Insufficient details',
   rent_on_request: 'Rent on request',
   source_link_missing: 'Link missing',
   date_estimated: 'Date estimated',

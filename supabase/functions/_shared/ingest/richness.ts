@@ -70,6 +70,7 @@ export function scoreRentRichness(
     return {
       richness_score: score,
       amenity_count: amenityCount,
+      missed_rent: missedRent,
       qualifies: score >= 7 && (hasMapsLink || hasAddressLandmark) &&
         (hasPgGender || hasSharing || hasFurnishing || amenityCount >= 2) && !missedRent,
     }
@@ -86,6 +87,7 @@ export function scoreRentRichness(
   return {
     richness_score: score,
     amenity_count: amenityCount,
+    missed_rent: missedRent,
     qualifies: score >= 7 && hasLayout && (hasFurnishing || amenityCount >= 3) && !missedRent,
   }
 }
