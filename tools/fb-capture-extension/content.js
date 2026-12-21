@@ -26,6 +26,7 @@
   const timestampProbes = new WeakSet()
   const timestampDrafts = new WeakMap()
   let timestampTimer = 0
+  let activeTimestampProbe = null
   let sent = new Set()        // keys already sent to GJH
   let capturing = false
   let sending = false
@@ -154,12 +155,15 @@
 
   function displayTimestamp(value, now) {
     const label = norm(value || '').toLowerCase()
-    if (label === 'just now' || label === 'now') return new Date(now).toISOString()
+      .replace(/\s*[\u00b7\u2022].*$/, '').trim()
+      .replace(/^(?:mon(?:day)?|tue(?:s|sday)?|wed(?:nesday)?|thu(?:r|rs|rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?),?\s+/, '')
+    if (['just now', 'now', 'a few seconds ago'].includes(label)) return new Date(now).toISOString()
 
-    const relative = label.match(/^(\d+)\s*(m|min|mins|h|hr|hrs|d|day|days|w|wk|wks)$/)
+    const relative = label.replace(/^(?:a|an) (second|minute|hour|day|week) ago$/, '1 $1')
+      .match(/^(\d+)\s*(s|sec|secs|second|seconds|m|min|mins|minute|minutes|h|hr|hrs|hour|hours|d|day|days|w|wk|wks|week|weeks)(?: ago)?$/)
     if (relative) {
-      const minutes = { m: 1, h: 60, d: 1440, w: 10080 }[relative[2][0]]
-      const date = new Date(now - Number(relative[1]) * minutes * 60_000)
+      const seconds = { s: 1, m: 60, h: 3600, d: 86400, w: 604800 }[relative[2][0]]
+      const date = new Date(now - Number(relative[1]) * seconds * 1000)
       return Number.isFinite(date.valueOf()) ? date.toISOString() : null
     }
 
@@ -176,13 +180,13 @@
 
     // Facebook displays dates in the browser's local time.
     const date = new Date(now)
-    if (dayLabel === 'yesterday') {
-      date.setDate(date.getDate() - 1)
+    if (dayLabel === 'today' || dayLabel === 'yesterday') {
+      if (dayLabel === 'yesterday') date.setDate(date.getDate() - 1)
       date.setHours(hour, minute, 0, 0)
       return date.toISOString()
     }
 
-    const calendar = dayLabel.match(/^(?:(\d{1,2}) ([a-z]+)|([a-z]+) (\d{1,2}))(?:(?:,)? (\d{4}))?$/)
+    const calendar = dayLabel.match(/^(?:(\d{1,2}),? ([a-z]+)|([a-z]+),? (\d{1,2}))(?:,? (\d{4}))?$/)
     if (!calendar) return null
     const monthName = calendar[2] || calendar[3]
     const month = monthNames.findIndex(name => name === monthName || name.slice(0, 3) === monthName)
@@ -224,14 +228,32 @@
     return read(element)
   }
 
+  function portalTooltips() {
+    return [...document.body.querySelectorAll('[role="tooltip"]')]
+      .filter(el => !el.parentElement.closest(facebookCards))
+  }
+
   function facebookDisplayTimestamp(container) {
     const now = Date.now()
-    for (const el of headerElements(container, 'a, abbr, span[aria-label], span[title], [aria-describedby]')) {
+    for (const el of headerElements(container, 'a, abbr, span, [aria-describedby], svg title')) {
+      const plainSpan = el.matches('span:not([aria-label], [title], [aria-describedby])')
+      const svgTitle = el.matches('svg title')
+      if ((plainSpan || svgTitle) && el.closest('h2, h3, h4, strong')) continue
+      if (plainSpan && el.childElementCount) continue
       const tooltips = (el.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean)
         .map(id => document.getElementById(id)).filter(Boolean)
       const nestedTooltip = el.querySelector('[role="tooltip"]')
       if (nestedTooltip && !tooltips.includes(nestedTooltip)) tooltips.push(nestedTooltip)
-      for (const value of [el.getAttribute('title'), ...tooltips.map(visibleText), el.getAttribute('aria-label'), visibleText(el)]) {
+      const text = svgTitle ? el.textContent : visibleText(el)
+      for (const value of [el.getAttribute('title'), ...tooltips.map(visibleText), el.getAttribute('aria-label'), text]) {
+        const parsed = displayTimestamp(value, now)
+        if (parsed) return parsed
+      }
+    }
+    if (activeTimestampProbe?.container === container && now <= activeTimestampProbe.expiresAt) {
+      for (const tooltip of portalTooltips()) {
+        const value = visibleText(tooltip)
+        if (value === activeTimestampProbe.previousTooltips.get(tooltip)) continue
         const parsed = displayTimestamp(value, now)
         if (parsed) return parsed
       }
@@ -240,13 +262,18 @@
   }
 
   function probeTimestamp(container) {
-    if (timestampProbes.has(container)) return false
+    if (activeTimestampProbe || timestampProbes.has(container)) return false
     const links = headerElements(container, 'a[href], a[role="link"], a[aria-label], a[title], a[aria-describedby]')
       .filter(link => !link.closest('h2, h3, h4, strong') && !/\/(?:user\/|profile\.php\b)/i.test(link.pathname))
     const link = links.find(el => postPath.test(el.pathname) || displayTimestamp(visibleText(el), Date.now())) ||
       links.find(el => el.getAttribute('href') === '#' || el.matches('[role="link"], [aria-label], [title], [aria-describedby]'))
     if (!link) return false
     timestampProbes.add(container)
+    activeTimestampProbe = {
+      container,
+      expiresAt: Date.now() + 400,
+      previousTooltips: new Map(portalTooltips().map(el => [el, visibleText(el)])),
+    }
     link.dispatchEvent(new window.PointerEvent('pointerover', { bubbles: true }))
     link.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true }))
     return true
@@ -262,6 +289,7 @@
 
   function scanFacebook() {
     const cards = new Set()
+    const previousProbe = activeTimestampProbe
     let expanded = false
     for (const container of document.querySelectorAll(facebookCards)) {
       if (container.parentElement?.closest('[role="article"]') || container.matches('[aria-busy="true"]')) continue
@@ -290,6 +318,11 @@
         }, 275)
       }
       if (expandSeeMore(container, post)) expanded = true
+    }
+    // Finish reading this card's tooltip before dispatching a hover for another card.
+    if (previousProbe && !timestampTimer) {
+      activeTimestampProbe = null
+      requestScan()
     }
     if (expanded) {
       const timer = setTimeout(() => {
@@ -467,6 +500,7 @@
     clearTimeout(trailingTimer)
     clearTimeout(timestampTimer)
     timestampTimer = 0
+    activeTimestampProbe = null
     for (const timer of expansionTimers) clearTimeout(timer)
     expansionTimers.clear()
     render()
@@ -562,7 +596,7 @@
     sent.clear()
     statusMessage = ''
     statusError = false
-    save()
+    persist()
     render()
   }
 
