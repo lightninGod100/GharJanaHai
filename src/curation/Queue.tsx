@@ -29,7 +29,7 @@ const tabs = {
   reports: 'Reports',
 } as const
 type Tab = keyof typeof tabs
-const platformOrder: Platform[] = ['facebook', 'reddit', 'telegram', 'nobroker', 'magicbricks', 'nextflat', 'channel', 'flatmate', 'direct']
+const platformOrder: Platform[] = ['facebook', 'reddit', 'telegram', 'nobroker', 'magicbricks', 'nextflat', 'rentmeup', 'channel', 'flatmate', 'direct']
 
 export function CuratorQueue({ owner }: { owner: string }) {
   const [params, setParams] = useSearchParams()

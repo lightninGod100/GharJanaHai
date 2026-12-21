@@ -36,6 +36,7 @@ export type RawCandidate = {
   raw_text: string
   access: string
   photo_urls?: string[]
+  source_point?: [number, number]
   structured?: StructuredExtraction
 }
 
@@ -49,6 +50,9 @@ type ConnectorResult = {
   items: RawCandidate[]
   nextCursor?: Cursor
   olderPage?: boolean
+  skippedItems?: number
+  duplicateItems?: number
+  failedItems?: number
 }
 
 export type NextFlatBackfill = { page: number; postedSince: string }
@@ -519,6 +523,108 @@ function parseNextFlat(html: string, access: string, today: string, datedRows?: 
   return items
 }
 
+const rentMeUpOrigin = 'https://rentmeup.in'
+
+export function rentMeUpListingLink(value: string) {
+  if (!value || !URL.canParse(value, rentMeUpOrigin)) return null
+  const url = new URL(value, rentMeUpOrigin)
+  if (url.origin !== rentMeUpOrigin || url.username || url.password) return null
+  const match = /^\/property\/details\/([1-9]\d*)\/[a-z0-9-]+\/?$/i.exec(url.pathname)
+  return match?.[1] ? { id: match[1], url: url.origin + url.pathname.replace(/\/$/, '') } : null
+}
+
+export function parseRentMeUpDetail(html: string, link: NonNullable<ReturnType<typeof rentMeUpListingLink>>, access: string): RawCandidate | null {
+  const data = jsonScripts(html, tag => attr(tag, 'type').toLowerCase() === 'application/ld+json')
+    .find(value => isRecord(value) && value['@type'] === 'Apartment' &&
+      rentMeUpListingLink(textValue(value.url))?.id === link.id)
+  if (!isRecord(data) || !isRecord(data.offers)) return null
+  const day = textValue(data.offers.validFrom)
+  const utcDay = new Date(day + 'T00:00:00Z')
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(utcDay.getTime()) || utcDay.toISOString().slice(0, 10) !== day) return null
+  const { businessFunction, priceCurrency } = data.offers
+  if ((textValue(priceCurrency) && priceCurrency !== 'INR') ||
+    (textValue(businessFunction) && !/[/#]LeaseOut$/i.test(textValue(businessFunction)))) return null
+
+  const title = textValue(data.name)
+  const description = decodeEntities(textValue(data.description))
+  const address = isRecord(data.address) ? data.address : {}
+  const locality = textValue(address.addressLocality)
+  const street = textValue(address.streetAddress)
+  const stats = new Map<string, string>()
+  for (const [, label, value] of html.matchAll(/<div\s+class=["']s-label["'][^>]*>([\s\S]*?)<\/div>\s*<div\s+class=["']s-val["'][^>]*>([\s\S]*?)<\/div>/gi)) {
+    stats.set(htmlText(label ?? '').toLowerCase(), htmlText(value ?? ''))
+  }
+  const type = stats.get('property type') || stats.get('type') || stats.get('bhk type') || title
+  const categoryText = type.replaceAll('-', ' ')
+  const category: Category = /\b(?:pg|paying guest|hostel)\b/i.test(categoryText) ? 'pg'
+    : /\broom\b/i.test(categoryText) && !/\bflat\b/i.test(categoryText) ? 'room' : 'flat'
+  const furnishing = (stats.get('furnishing') ?? '').toLowerCase().replace(/[\s-]/g, '')
+  const rent = rentAmount(data.offers.price)
+  const photoUrls = new Set<string>()
+  for (const raw of Array.isArray(data.image) ? data.image : [data.image]) {
+    if (typeof raw !== 'string' || !raw.trim() || !URL.canParse(raw, rentMeUpOrigin)) continue
+    const url = new URL(raw, rentMeUpOrigin)
+    if (url.origin === rentMeUpOrigin && !url.username && !url.password &&
+      /^\/assets\/images\/uploads\/[a-z0-9_-]+\.(?:jpe?g|webp)$/i.test(url.pathname)) photoUrls.add(url.href)
+    if (photoUrls.size === 3) break
+  }
+  const { longitude, latitude } = isRecord(data.geo) ? data.geo : {}
+  return {
+    external_id: link.id, canonical_url: link.url, access,
+    posted_at: new Date(day + 'T00:00:00+05:30').toISOString(), source_dated: true,
+    raw_text: [title, locality, street, rent === null ? '' : 'Rent: \u20b9' + rent, description].filter(Boolean).join('\n'),
+    ...(photoUrls.size && { photo_urls: [...photoUrls] }),
+    ...(typeof longitude === 'number' && typeof latitude === 'number' && Number.isFinite(longitude) && Number.isFinite(latitude)
+      && { source_point: [longitude, latitude] }),
+    structured: {
+      post_intent: 'rent_offer', category, rent_basis: category === 'pg' ? 'bed' : category,
+      locality: locality || street || null, society: null, charges: [rentCharge(rent)],
+      household: {
+        ...household(null),
+        furnishing: furnishing === 'unfurnished' ? 'unfurnished' : furnishing === 'semifurnished' ? 'semi_furnished'
+          : furnishing === 'fullyfurnished' || furnishing === 'furnished' ? 'furnished' : null,
+      },
+      bhk: bhkFromText(type) ?? bhkFromText(title), pg_sharing: null, available_on: null,
+    },
+  }
+}
+
+async function fetchRentMeUpDetails(
+  html: string, access: string, httpStatus: number, fetcher: typeof fetch,
+  alreadyIngested?: (ids: string[]) => Promise<ReadonlySet<string>>,
+): Promise<ConnectorResult> {
+  const links = new Map<string, NonNullable<ReturnType<typeof rentMeUpListingLink>>>()
+  for (const [tag] of html.matchAll(/<a\b[^>]*>/gi)) {
+    const link = rentMeUpListingLink(decodeEntities(attr(tag, 'href')))
+    if (link && !links.has(link.id)) links.set(link.id, link)
+    if (links.size === 20) break
+  }
+  const seen = await alreadyIngested?.([...links.keys()])
+  const pending = [...links.values()].filter(link => !seen?.has(link.id))
+  const items: RawCandidate[] = []
+  let skippedItems = 0
+  let failedItems = 0
+  for (let offset = 0; offset < pending.length; offset += 2) {
+    if (offset) await new Promise(resolve => setTimeout(resolve, 250))
+    const results = await Promise.allSettled(pending.slice(offset, offset + 2).map(async link => {
+      const response = await fetcher(link.url, {
+        headers: portalHeaders, signal: AbortSignal.timeout(4000), redirect: 'manual',
+      })
+      if (!response.ok) {
+        await response.body?.cancel()
+        throw new Error('RentMeUp detail returned HTTP ' + response.status)
+      }
+      return parseRentMeUpDetail(await response.text(), link, access)
+    }))
+    for (const result of results) {
+      if (result.status === 'rejected') failedItems++
+      else if (result.value) items.push(result.value)
+      else skippedItems++
+    }
+  }
+  return { status: 'ok', httpStatus, items, skippedItems, failedItems, duplicateItems: links.size - pending.length }
+}
+
 const portal = {
   flatmate_pune: {
     url: 'https://www.flatmate.in/flats-for-rent-in-pune', access: 'Login required on FlatMate.in', parse: parseFlatMate,
@@ -538,6 +644,9 @@ const portal = {
     url: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune',
     access: 'Public listing on MagicBricks', parse: parseMagicBricks,
   },
+  rentmeup_pune: {
+    url: rentMeUpOrigin + '/flats-and-rooms-in-pune', access: 'Public listing on RentMeUp', fetchDetails: fetchRentMeUpDetails,
+  },
   nextflat_pune: {
     url: 'https://nextflat.in/flats/flats-in-pune',
     access: 'Public listing on NextFlat', parse: parseNextFlat,
@@ -547,6 +656,7 @@ const portal = {
 export async function fetchPortalSearch(
   handle: string, config: SourceConfig, fetcher: typeof fetch = fetch,
   backfill?: NextFlatBackfill,
+  alreadyIngested?: (ids: string[]) => Promise<ReadonlySet<string>>,
 ): Promise<ConnectorResult> {
   if (!Object.hasOwn(portal, handle)) return failed('Unknown portal connector')
   const source = portal[handle as keyof typeof portal]
@@ -560,7 +670,7 @@ export async function fetchPortalSearch(
     })
     if (denied.has(response.status)) return blocked('Portal returned HTTP ' + response.status, response.status)
     const html = await response.text()
-    if (boundary.test(html)) return blocked('Portal returned an access challenge', response.status)
+    if (boundary.test(handle === 'rentmeup_pune' ? html.match(/<title[^>]*>[^<]*/i)?.[0] ?? '' : html)) return blocked('Portal returned an access challenge', response.status)
     if (!response.ok) return failed('Portal returned HTTP ' + response.status, response.status)
     const access = accessFrom(config, source.access)
     const today = new Date().toISOString()
@@ -575,6 +685,7 @@ export async function fetchPortalSearch(
         items: parseNextFlat(html, access, today, recent),
       }
     }
+    if ('fetchDetails' in source) return await source.fetchDetails(html, access, response.status, fetcher, alreadyIngested)
     const items = await source.parse(html, access, today)
     for (const item of items) {
       if (!item.structured || item.structured.bhk !== null) continue

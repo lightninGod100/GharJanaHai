@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto'
 import { locations, provider, record, rows } from './commute-matrix.ts'
-import { fetchPortalSearch } from './ingest/connectors.ts'
+import { fetchPortalSearch, parseRentMeUpDetail, rentMeUpListingLink } from './ingest/connectors.ts'
 import { isMagicBricksPropertyPhoto, magicBricksPropertyId } from './ingest/magicbricks.ts'
 import { createIngestedPhotoStorage, downloadPhoto } from './ingested-photo.ts'
 import { moderateImage, scoreRoomPhoto } from './photo-guard.ts'
@@ -15,12 +15,12 @@ type Config = {
   fetcher?: typeof fetch
 }
 
-type Listing = { id: string; source_url: string; source_origin: 'nobroker' | 'magicbricks' | 'telegram' | 'nextflat' }
+type Listing = { id: string; source_url: string; source_origin: 'nobroker' | 'magicbricks' | 'telegram' | 'nextflat' | 'rentmeup' }
 type Cleanup = { lease: string; batch: string[][] }
 
 const photoHosts = [
   'telesco.pe', 'cdn-telegram.org', 'nobroker.in', 'magicbricks.com',
-  'staticmb.com', 'cloudfront.net', 'googleapis.com', 'redd.it', 'svc.nextflat.in',
+  'staticmb.com', 'cloudfront.net', 'googleapis.com', 'redd.it', 'svc.nextflat.in', 'rentmeup.in',
 ]
 
 const browserHeaders = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36' }
@@ -135,9 +135,11 @@ async function findPhotos(item: Listing, portalPhotos: Map<string, string>, fetc
   const url = new URL(item.source_url)
   const telegram = item.source_origin === 'telegram'
   const nextflat = item.source_origin === 'nextflat'
+  const rentMeUp = item.source_origin === 'rentmeup' ? rentMeUpListingLink(item.source_url) : null
+  if (item.source_origin === 'rentmeup' && !rentMeUp) return []
   if (nextflat) {
     if (!/^https:\/\/(?:www\.)?nextflat\.in\//i.test(item.source_url) || !nextFlatListingId(url)) return []
-  } else {
+  } else if (!rentMeUp) {
     const validHost = telegram ? url.hostname === 't.me' : /^(?:[\w-]+\.)*nobroker\.in$/.test(url.hostname)
     if (!validHost || url.protocol !== 'https:' || url.port || url.username || url.password) return []
   }
@@ -147,6 +149,11 @@ async function findPhotos(item: Listing, portalPhotos: Map<string, string>, fetc
   })
   if (!response.ok) throw new Error('Listing page request failed')
   const html = await response.text()
+  if (rentMeUp) {
+    const listing = parseRentMeUpDetail(html, rentMeUp, '')
+    if (!listing) throw new Error('RentMeUp listing data unavailable')
+    return listing.photo_urls ?? []
+  }
   if (nextflat) return nextFlatPhotos(html, url)
   if (!telegram) return noBrokerPhotos(html, url)
   for (const [tag] of html.matchAll(/<[\w-]+\b[^>]*>/gi)) {
@@ -272,7 +279,7 @@ export function createEnrichPhotos(config: Config) {
         let downloadFailed = false
         for (const url of photoUrls) {
           const photo = await downloadPhoto(url, fetcher, photoHosts).catch(error => {
-            if (item.source_origin !== 'nobroker' && item.source_origin !== 'nextflat') throw error
+            if (item.source_origin !== 'nobroker' && item.source_origin !== 'nextflat' && item.source_origin !== 'rentmeup') throw error
             downloadFailed = true
             return null
           })
@@ -281,6 +288,11 @@ export function createEnrichPhotos(config: Config) {
           if (moderation.flaggedCategories.includes('moderation_unavailable')) throw new Error('Photo moderation unavailable')
           if (!moderation.safe) {
             rejection = { status: 'flagged_nsfw', url }
+            break
+          }
+          if (item.source_origin === 'rentmeup') {
+            // Listing-matched gallery photos have passed format, dimensions and moderation checks.
+            approved = { photo, url, score: 3 }
             break
           }
           const score = await scoreRoomPhoto(photo.bytes, photo.mime, config.openAIKey, fetcher)

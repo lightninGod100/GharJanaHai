@@ -1,5 +1,6 @@
 import { isRecord } from '../import-gateway.ts'
 import { moderateImage, moderateListingText } from '../photo-guard.ts'
+import { parseRentMeUpDetail, rentMeUpListingLink } from './connectors.ts'
 import { redactPhones, safetyFlags } from './normalize.ts'
 
 const sale = /\b(?:for sale|sale only|resale|selling (?:my|our|this|the) (?:flat|apartment|property)|(?:asking|sale) price\s*[:₹\s]*\d[^,;\n]{0,12}\b(?:lakhs?|crores?|cr))\b/i
@@ -21,6 +22,7 @@ export function rentInSource(text: string, rent: number) {
 function sourceUrl(value: string) {
   if (!URL.canParse(value)) return null
   const url = new URL(value)
+  if (url.hostname === 'rentmeup.in') return rentMeUpListingLink(value) ? url : null
   const host = /^(?:(?:www\.|old\.|new\.)?(?:nobroker\.in|magicbricks\.com|nextflat\.in|flatmate\.in|reddit\.com|facebook\.com|zolostays\.com|stanzaliving\.com|whatsapp\.com)|t\.me)$/
   return url.protocol === 'https:' && !url.username && !url.password && !url.port && host.test(url.hostname) ? url : null
 }
@@ -69,7 +71,9 @@ export async function probeListing(value: string, fetcher: typeof fetch = fetch)
   if (url.hostname === 't.me') url.searchParams.set('embed', '1')
   try {
     const response = await fetcher(url.href, {
-      headers: { Accept: 'text/html' }, redirect: 'manual', signal: AbortSignal.timeout(6500),
+      headers: { Accept: 'text/html', ...(url.hostname === 'rentmeup.in' && {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36',
+      }) }, redirect: 'manual', signal: AbortSignal.timeout(6500),
     })
     if ([401, 403, 406, 429].includes(response.status)) {
       await response.body?.cancel()
@@ -103,6 +107,14 @@ export async function probeListing(value: string, fetcher: typeof fetch = fetch)
     if (unavailable.test(tags.slice(0, 3000)) || unavailable.test(text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')) ||
       headings.some(heading => /^(?:expired|occupied)\W*$/i.test(heading))) return { ...unknown, reason: 'removed_candidate', retry: false }
     if (saleEvidence(text)) return { ...unknown, reason: 'sale_candidate', retry: false }
+    const rentMeUpLink = rentMeUpListingLink(url.href)
+    if (rentMeUpLink) {
+      const listing = parseRentMeUpDetail(html, rentMeUpLink, '')
+      if (!listing) return unknown
+      if (saleEvidence(listing.raw_text)) return { ...unknown, reason: 'sale_candidate', retry: false }
+      if (unavailable.test(listing.raw_text)) return { ...unknown, reason: 'removed_candidate', retry: false }
+      return { reason: null, verifiedRental: true, retry: false, destination: null, postedAt: listing.posted_at }
+    }
     return { reason: null, verifiedRental: rental.test(text) || (url.hostname === 't.me' && /\brent\b/i.test(text)),
       retry: !text.trim(), destination: null, postedAt: explicitPostingDate(html, url) }
   } catch {

@@ -2,6 +2,12 @@
 
 Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Check the participant kit for the required submission format. [Official event page](https://www.geeksforgeeks.org/build-with-codex)
 
+## 2026-12-22 RentMeUp Pune
+
+- Added six-hour polling of the public Pune page. The connector skips known IDs, reads listing JSON-LD, and uses the posted date, original link, and gallery in the existing screening and publishing pipeline. Extraction and gallery selection use no generative model calls.
+- The read-only dry run parsed 9 of 9 listings with zero skips or request errors. Eight had gallery photos, and two sampled detail URLs passed the rental probe. The second page query returned the same IDs.
+- The build and 93 focused tests passed. A scratch PostgreSQL check passed for the seed, URL rule, platform classification, and photo queue. Hosted seed and curator filter checks await the migration. Repository lint reports 26 existing errors.
+
 ## 2026-12-21 · Portal photo recovery and Chrome capture
 
 - **Facebook capture metadata.** Added group permalink recovery from photo links and post metadata, a one-time hover probe that updates the captured draft in place, and timestamp extraction that skips hidden text. Six Chromium mock cases and all 16 timestamp examples passed.

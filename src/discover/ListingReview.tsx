@@ -33,6 +33,7 @@ const platformHosts = {
   nobroker: ['nobroker.in'],
   magicbricks: ['magicbricks.com'],
   nextflat: ['nextflat.in'],
+  rentmeup: ['rentmeup.in'],
   channel: ['whatsapp.com', 'wa.me'],
   flatmate: ['flatmate.in'],
 } satisfies Partial<Record<Platform, string[]>>

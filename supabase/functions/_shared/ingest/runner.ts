@@ -305,7 +305,7 @@ export function createIngestProcessor(config: IngestConfig) {
       if (name === 'ingest_reserve_budget' && result === true) stats.geocode_calls++
       return result
     }
-    const pin = await resolvePin(locality, extraction.society, trackGeoBudget, config.geoapifyKey, providerFetch, candidate.external_id)
+    const pin = await resolvePin(locality, extraction.society, trackGeoBudget, config.geoapifyKey, providerFetch, candidate.external_id, candidate.source_point)
     const rent = getRent(extraction.charges)
     const richness = rent === null ? scoreRentRichness(extraction, text, rawText, {
       precision: pin.precision, hasPhotos: Boolean(candidate.photo_urls?.length),
@@ -397,6 +397,16 @@ export function createIngestPollHandler(config: IngestConfig) {
     let cursor: Cursor | null = null
     let olderPage = false
     const stages: Partial<Record<ItemStage, number>> = {}
+    async function alreadyIngested(ids: string[]) {
+      const checks = await Promise.all(ids.map(async id => {
+        const result = await rpc('ingest_check_item', {
+          p_source_id: source.source_id, p_external_id: id, p_canonical_url: null,
+          p_text_hash: null, p_norm_text: null, p_phone_hashes: [],
+        })
+        return isRecord(result) && result.duplicate === true && result.reason === 'external_id' ? id : null
+      }))
+      return new Set(checks.filter((id): id is string => id !== null))
+    }
     try {
       if (!['tg_channel', 'portal_search', 'reddit_api'].includes(source.kind)) {
         throw new Error('Unsupported pull source kind')
@@ -404,17 +414,23 @@ export function createIngestPollHandler(config: IngestConfig) {
       const result = source.kind === 'tg_channel'
         ? await fetchTelegramChannel(source.handle, source.config, source.cursor, providerFetch)
         : source.kind === 'portal_search'
-          ? await fetchPortalSearch(source.handle, source.config, providerFetch, backfill)
+          ? await fetchPortalSearch(source.handle, source.config, providerFetch, backfill, alreadyIngested)
           : await fetchRedditOAuth(source.handle, source.config, source.cursor,
             { clientId: config.redditClientId, clientSecret: config.redditClientSecret }, providerFetch)
       stats.http_status = result.httpStatus
-      stats.fetched = result.items.length
+      stats.skipped_items = result.skippedItems ?? 0
+      stats.dup_items = result.duplicateItems ?? 0
+      stats.fetched = result.items.length + stats.skipped_items + stats.dup_items
       olderPage = result.olderPage === true
       if (result.status !== 'ok') {
         status = result.status === 'blocked' ? 'blocked' : 'failed'
         pauseReason = result.pauseReason ?? null
         stats.error = pauseReason ?? result.error ?? 'Source unavailable'
       } else {
+        if (result.failedItems) {
+          status = stats.fetched === 0 ? 'failed' : 'partial'
+          stats.error = 'RentMeUp detail requests failed: ' + result.failedItems
+        }
         // Cursor sources are oldest-first. A cap or a deferred item must not move the cursor past unread posts.
         let processed = 0
         const supportedPortal = source.kind === 'portal_search' &&

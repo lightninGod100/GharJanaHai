@@ -66,10 +66,14 @@ async function geoapify(
 
 export async function resolvePin(
   locality: Locality, societyName: string | null, rpc: Rpc, geoapifyKey?: string,
-  fetcher: typeof fetch = fetch, offsetSeed = '',
+  fetcher: typeof fetch = fetch, offsetSeed = '', sourcePoint?: Point,
 ): Promise<Pin> {
   const normName = societyName ? normSocietyName(societyName) : ''
   const fallback = () => approximate(locality, normName || offsetSeed)
+  // Portal coordinates are useful for placement but do not verify an exact society.
+  if (sourcePoint && withinLocality(locality, sourcePoint)) {
+    return { point: sourcePoint, precision: 'approx_area', society_id: null }
+  }
   if (!normName || !societyName) return fallback()
 
   const cached = await rpc('ingest_lookup_society', { p_locality_id: locality.id, p_norm_name: normName })

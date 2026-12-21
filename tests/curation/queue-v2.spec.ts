@@ -81,3 +81,16 @@ test('curator can save a comment and dismiss the submission in one click', async
     fixtureQuery(`delete from private.share_requests where id = '${id}'`)
   }
 })
+
+test('curator can select RentMeUp as a source platform', async ({ page }) => {
+  const { session } = await auth('CURATOR')
+  await page.addInitScript(({ key, session }) => {
+    localStorage.setItem(key, JSON.stringify(session))
+    localStorage.setItem('gharjanahai:disclaimer-v1', '1')
+  }, { key: 'sb-' + devRef + '-auth-token', session })
+  await page.goto('/curator?status=approved&platform=rentmeup&q=No+matching+RentMeUp+fixture')
+  const platform = page.getByLabel('Platform', { exact: true })
+  await expect(platform).toHaveValue('rentmeup')
+  await expect(platform.locator('option:checked')).toHaveText('RentMeUp (0)')
+  await expect(page.getByText('No listings match')).toBeVisible()
+})

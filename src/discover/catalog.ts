@@ -22,6 +22,7 @@ export const platforms = {
   nobroker: 'NoBroker',
   magicbricks: 'MagicBricks',
   nextflat: 'NextFlat',
+  rentmeup: 'RentMeUp',
   telegram: 'Telegram',
   reddit: 'Reddit',
   facebook: 'Facebook',
