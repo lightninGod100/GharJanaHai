@@ -100,3 +100,54 @@ it('moves stale pending and needs-changes submissions into the expired queue', a
       ('${expiredPending}', '${expiredNeedsChanges}', '${undatedPending}', '${freshNeedsChanges}')`)
   }
 }, 90_000)
+
+it('updates curator comments and dismisses pending and commented submissions, including expired ones', async () => {
+  const [curator, owner] = await Promise.all([auth('CURATOR'), auth('OWNER')])
+  const title = '[Test] Dismiss queue ' + randomUUID()
+  const pending = randomUUID()
+  const commented = randomUUID()
+  const expired = randomUUID()
+  fixtureQuery(`insert into private.share_requests (id, owner_id, create_key, state, input_kind, preview)
+    select ids.id, '${owner.session.user.id}', gen_random_uuid(), 'pending', 'paste',
+      jsonb_build_object('title', '${title}', 'posted_on', ids.posted_on)
+    from (values ('${pending}'::uuid, current_date), ('${commented}'::uuid, current_date),
+      ('${expired}'::uuid, current_date - 30)) ids(id, posted_on)`)
+  const review = (id: string, action: string, evidence = {}, jwt = curator.session.access_token) =>
+    rpc('review_share', { p_request: id, p_action: action, p_evidence: evidence }, jwt)
+  const list = async (status: string) => {
+    const response = await rpc('list_curation_v2', {
+      p_query: { status, q: title, show_test: true },
+    }, curator.session.access_token)
+    expect(response.status).toBe(200)
+    return response.data
+  }
+  try {
+    expect((await review(pending, 'dismiss', {}, owner.session.access_token)).status).toBe(403)
+    const before = await list('dismissed')
+    expect(before.items).toEqual([])
+    expect((await review(commented, 'needs_changes', { reason: 'Check the rent' })).status).toBe(200)
+    expect((await review(commented, 'needs_changes', { reason: 'Confirm the monthly rent' })).status).toBe(200)
+    expect((await list('needs_changes')).items).toEqual([
+      expect.objectContaining({ id: commented, reason: 'Confirm the monthly rent' }),
+    ])
+    for (const id of [pending, commented, expired]) {
+      const response = await review(id, 'dismiss')
+      expect(response.status).toBe(200)
+      expect(response.data).toEqual({ id, state: 'dismissed' })
+    }
+    const [dismissed, all, ...active] = await Promise.all(
+      ['dismissed', 'all', 'pending', 'needs_changes', 'expired'].map(list),
+    )
+    expect(dismissed.counts.dismissed).toBeGreaterThanOrEqual(before.counts.dismissed + 3)
+    expect(dismissed.counts.filtered_total).toBe(3)
+    expect(dismissed.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: pending, state: 'dismissed' }),
+      expect.objectContaining({ id: commented, state: 'dismissed', reason: 'Confirm the monthly rent' }),
+      expect.objectContaining({ id: expired, state: 'dismissed', flags: [] }),
+    ]))
+    expect(all.counts.filtered_total).toBe(3)
+    for (const page of active) expect(page.items).toEqual([])
+  } finally {
+    fixtureQuery(`delete from private.share_requests where id in ('${pending}', '${commented}', '${expired}')`)
+  }
+}, 90_000)

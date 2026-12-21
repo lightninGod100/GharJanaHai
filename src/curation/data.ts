@@ -5,7 +5,7 @@ import type { Category, Platform } from '../discover/catalog'
 export type PublicPreview={title:string;locality_id:string;category:Category;rent_basis:RentBasis|null;point:[number,number];charges:Charge[];
   precision:'approx_area'|'exact_society';source_url?:string;posted_on?:string;property_id?:string;broker_hint?:boolean;society?:string;
   bhk?:number|null;pg_sharing?:number|null;gender?:string|null;furnishing?:string|null}
-export type ReviewState='private'|'pending'|'needs_changes'|'approved'|'revoked'
+export type ReviewState='private'|'pending'|'needs_changes'|'approved'|'revoked'|'dismissed'
 export type ShareStatus={id:string;state:ReviewState;reason?:string|null;listing_id?:string|null}
 export type QueueItem=ShareStatus & {
   preview:PublicPreview; input_kind:string; flags:string[]; reviewer_contact:string|null; claimable:boolean;
@@ -28,13 +28,13 @@ async function call<T>(name:string,args:Record<string,unknown>,signal?:AbortSign
   return result.data as T
 }
 export const isCurator=(signal?:AbortSignal)=>call<boolean>('curation_role',{},signal)
-export type QueueStatus = 'pending' | 'needs_changes' | 'approved' | 'expired'
+export type QueueStatus = 'pending' | 'needs_changes' | 'approved' | 'dismissed' | 'expired'
 export type QueueCursor = { created_at: string; id: string }
 export type QueueFilters = { status: QueueStatus; q?: string; platform?: Platform; flag?: string; show_test?: boolean }
 export type QueuePage = {
   items: QueueItem[]
   next_cursor: QueueCursor | null
-  counts: Record<Exclude<QueueStatus, 'expired'> | 'filtered_total', number> & { expired?: number }
+  counts: Record<Exclude<QueueStatus, 'dismissed' | 'expired'> | 'filtered_total', number> & { dismissed?: number; expired?: number }
   available_flags: { flag: string; count: number }[]
   available_platforms?: { platform: Platform; count: number }[]
 }
@@ -63,7 +63,7 @@ export const submitShare=(lead:string,key:string,preview:PublicPreview,contact:s
   call<ShareStatus>('submit_share',{p_key:key,p_lead:lead,p_preview:preview,p_consent:true,p_reviewer_contact:contact})
 export const submitIntake=(draft:string,key:string,preview:PublicPreview)=>
   call<ShareStatus>('submit_intake',{p_key:key,p_draft:draft,p_preview:preview})
-export const decideShare=(id:string,action:'approve'|'needs_changes'|'revoke',evidence:object)=>
+export const decideShare=(id:string,action:'approve'|'needs_changes'|'dismiss'|'revoke',evidence:object)=>
   call<ShareStatus>('review_share',{p_request:id,p_action:action,p_evidence:evidence})
 export const claimShare=(id:string)=>call<boolean>('claim_curation',{p_request:id})
 export const getReports=(signal?:AbortSignal)=>call<ListingReport[]>('list_reports',{},signal)

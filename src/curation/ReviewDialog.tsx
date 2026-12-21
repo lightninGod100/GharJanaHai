@@ -6,7 +6,7 @@ import { claimShare, curationKey, decideShare, getCurationDetail, listingAction,
 import { categoryLabel, flagLabel, httpsUrl, postedLabel, rentLabel } from './presentation'
 
 type Props = { owner: string; item: QueueItem; close: () => void; fallbackFocus: RefObject<HTMLHeadingElement | null> }
-const statusLabel = { private: 'Private', pending: 'Pending', needs_changes: 'Needs changes', approved: 'Approved', revoked: 'Revoked' }
+const statusLabel = { private: 'Private', pending: 'Pending', needs_changes: 'Comments', approved: 'Approved', dismissed: 'Dismissed', revoked: 'Revoked' }
 
 export function ReviewDialog({ owner, item, close, fallbackFocus }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
@@ -74,12 +74,13 @@ function ReviewContents({ owner, item, close, busy, setBusy, locked }: Omit<Prop
   const original = httpsUrl(item.canonical_url) ?? httpsUrl(item.preview.source_url)
   const [kind, setKind] = useState<'source_url' | 'poster_permission'>(original ? 'source_url' : 'poster_permission')
   const [confirm, setConfirm] = useState<'changes' | 'revoke' | null>(null)
-  const [reason, setReason] = useState('')
+  const [reason, setReason] = useState(item.reason ?? '')
   const [error, setError] = useState('')
   const [claimed, setClaimed] = useState(false)
   const form = useRef<HTMLFormElement>(null)
   const prompt = useRef<HTMLTextAreaElement>(null)
   const toggle = useRef<HTMLButtonElement>(null)
+  const canTriage = item.state === 'pending' || item.state === 'needs_changes'
   const preview = item.preview
   const contact = detail.data?.reviewer_contact
   const sourceLabel = detail.data?.source_label ?? item.source_label
@@ -133,6 +134,10 @@ function ReviewContents({ owner, item, close, busy, setBusy, locked }: Omit<Prop
   return <>
     <div className="curation-dialog-body">
       <section className="curation-detail-panel" aria-label="Listing summary">
+        {item.reason && <section className="curation-saved-comment" aria-label="Saved comment">
+          <h3>Saved comment</h3>
+          <p>{item.reason}</p>
+        </section>}
         <h3>Listing summary</h3>
         <dl className="curation-summary">
           <dt>Category</dt><dd>{categoryLabel[preview.category]}</dd>
@@ -200,19 +205,22 @@ function ReviewContents({ owner, item, close, busy, setBusy, locked }: Omit<Prop
     <footer className="curation-dialog-footer">
       {error && <p role="alert">{error}</p>}
       {busy && <p role="status">Saving review…</p>}
-      {item.state === 'pending' && <div className="hunt-actions">
-        <button className="hunt-primary" type="button" disabled={busy || !!confirm} onClick={() => form.current?.requestSubmit()}>Approve</button>
+      {canTriage && <div className="hunt-actions">
+        {item.state === 'pending' && <button className="hunt-primary" type="button" disabled={busy || !!confirm}
+          onClick={() => form.current?.requestSubmit()}>Approve</button>}
         <button className="hunt-secondary" type="button" disabled={busy} ref={toggle} aria-expanded={confirm === 'changes'}
-          onClick={() => confirm ? cancelConfirmation() : setConfirm('changes')}>Needs changes</button>
+          onClick={() => confirm ? cancelConfirmation() : setConfirm('changes')}>Add comment</button>
+        <button className="hunt-secondary" type="button" disabled={busy}
+          onClick={() => void run(() => decideShare(item.id, 'dismiss', {}))}>Dismiss</button>
       </div>}
       {confirm === 'changes' && <form className="hunt-form" onSubmit={event => {
         event.preventDefault()
         if (reason.trim()) void run(() => decideShare(item.id, 'needs_changes', { reason: reason.trim() }))
       }}>
-        <label>Reason for changes<textarea ref={prompt} value={reason} required maxLength={500}
+        <label>Comment (shown to poster on user uploads; internal feedback note on scraped posts)<textarea ref={prompt} value={reason} required maxLength={500}
           disabled={busy} onChange={event => setReason(event.target.value)}/></label>
         <div className="hunt-actions">
-          <button className="hunt-primary" disabled={busy || !reason.trim()}>Submit reason</button>
+          <button className="hunt-primary" disabled={busy || !reason.trim()}>Save comment</button>
           <button className="hunt-secondary" type="button" disabled={busy} onClick={cancelConfirmation}>Cancel</button>
         </div>
       </form>}

@@ -9,7 +9,7 @@ import type { Charge,RentBasis } from '../domain/costs'
 import { curationLocalities, getShare, pgPlaces, submitIntake, submitShare, type PublicPreview } from './data'
 
 const statusCopy={private:'We’ll keep this lead private. Add a usable post link or allow a curator to contact the poster.',
-  pending:'Waiting for curator review.',needs_changes:'The curator requested changes.',approved:'Approved.',revoked:'The public listing was removed.'}
+  pending:'Waiting for curator review.',needs_changes:'The curator requested changes.',approved:'Approved.',dismissed:'The curator dismissed this submission.',revoked:'The public listing was removed.'}
 
 export function SharePanel({lead,owner}:{lead:HuntItem;owner:string}) {
   const [open,setOpen]=useState(false)

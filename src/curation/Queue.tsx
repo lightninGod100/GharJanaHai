@@ -21,8 +21,9 @@ export function CuratorNav({owner}:{owner:string}) {
 
 const tabs = {
   pending: 'Pending',
-  needs_changes: 'Needs changes',
+  needs_changes: 'Comments',
   approved: 'Approved',
+  dismissed: 'Dismissed',
   expired: 'Expired',
   incomplete: 'Incomplete',
   reports: 'Reports',
@@ -202,6 +203,7 @@ function QueueRow({ item, open }: { item: QueueItem; open: () => void }) {
         {item.duplicates.length > 0 && <span className="curation-chip issue">Possible duplicate</span>}
       </span>
       <span className="curation-muted curation-date">{postedLabel(item.posted_at ?? item.preview.posted_on)}</span>
+      {item.reason && <span className="curation-muted curation-row-comment">{item.reason}</span>}
     </button>
     {url && <a className="curation-original" href={url} target="_blank" rel="noopener noreferrer"
       onClick={event => event.stopPropagation()} aria-label={`Open original post for ${item.preview.title}`}>&#8599;</a>}

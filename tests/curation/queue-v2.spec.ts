@@ -1,3 +1,5 @@
+import { randomUUID } from 'node:crypto'
+import { query as fixtureQuery } from '../waitlist/fixtures'
 import { expect, test } from '@playwright/test'
 import { auth, devRef } from '../import/fixtures'
 
@@ -38,4 +40,44 @@ test('curator can open the Expired tab and search its queue', async ({ page }) =
   await page.getByRole('searchbox').fill('No matching expired curator fixture')
   await expect(page).toHaveURL(/status=expired&q=No\+matching\+expired\+curator\+fixture/)
   await expect(page.getByText('No listings match')).toBeVisible()
+})
+
+test('curator can save a comment and dismiss the submission in one click', async ({ page }) => {
+  const { session } = await auth('CURATOR')
+  const id = randomUUID()
+  const title = '[Test] Curator review ' + randomUUID()
+  const comment = 'Confirm the monthly rent'
+  await page.addInitScript(({ key, session }) => {
+    localStorage.setItem(key, JSON.stringify(session))
+    localStorage.setItem('gharjanahai:disclaimer-v1', '1')
+  }, { key: `sb-${devRef}-auth-token`, session })
+  fixtureQuery(`insert into private.share_requests (id, owner_id, create_key, state, input_kind, preview)
+    values ('${id}', '${session.user.id}', gen_random_uuid(), 'pending', 'paste',
+      jsonb_build_object('title', '${title}', 'category', 'room', 'charges', '[]'::jsonb))`)
+  try {
+    await page.goto('/curator?' + new URLSearchParams({ q: title, show_test: '1' }))
+    const row = page.getByRole('button', { name: 'Review ' + title })
+    const dialog = page.getByRole('dialog')
+    await row.click()
+    await dialog.getByRole('button', { name: 'Add comment' }).click()
+    await dialog.getByLabel(/^Comment \(shown to poster/).fill(comment)
+    await dialog.getByRole('button', { name: 'Save comment' }).click()
+    await expect(dialog).toBeHidden()
+
+    await page.getByRole('button', { name: /^Comments / }).click()
+    await expect(page.getByText(comment, { exact: true })).toBeVisible()
+    await row.click()
+    await expect(dialog.getByText(comment, { exact: true })).toBeVisible()
+    await dialog.getByRole('button', { name: 'Dismiss', exact: true }).click()
+    await expect(dialog).toBeHidden()
+    await expect(row).toHaveCount(0)
+
+    await page.getByRole('button', { name: /^Dismissed / }).click()
+    await expect(page).toHaveURL(/status=dismissed/)
+    await expect(row).toBeVisible()
+    await row.click()
+    await expect(dialog.getByRole('button', { name: 'Dismiss', exact: true })).toHaveCount(0)
+  } finally {
+    fixtureQuery(`delete from private.share_requests where id = '${id}'`)
+  }
 })
