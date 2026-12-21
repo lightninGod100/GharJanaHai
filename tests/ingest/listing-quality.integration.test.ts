@@ -22,7 +22,7 @@ it('keeps automated publication and scanner writes private', async () => {
       p_listing: listing.id, p_lease: lease, p_reason: 'suspicious_content', p_destination: null, p_retry: false,
     })
     expect(result.error).toBeNull()
-    const reviews = await rpc('dev_listing_review_queue', {}, curator)
+    const reviews = await rpc('dev_listing_review_queue', { p_include_test: true }, curator)
     const check = reviews.data.find((row: { listing_id: string }) => row.listing_id === listing.id)
     expect(check).toMatchObject({ reason: 'suspicious_content' })
     expect((await rpc('dev_keep_listing_review', { p_listing_id: listing.id, p_revision: check.revision }, curator)).data).toBe(true)

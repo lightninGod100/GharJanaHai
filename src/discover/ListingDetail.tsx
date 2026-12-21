@@ -38,8 +38,8 @@ function Head({l}:{l:Detail}){
   const magicBricks=isMagicBricksDetailUrl(l.source_url)
   return <div className="head"><div className="pills"><span className="pill cat">{categories[l.category]}</span>
     <span className={'pill '+(approx?'approx':'')}><i/>{approx?'Approx. area (~600 m)':place?'Exact location':'Exact society'}</span>
-    {place?<span className="pill dir">OpenStreetMap directory · Call to verify</span>:<span className="pill fresh"><i/>{magicBricks?'Availability unverified':l.last_confirmed_at?'Confirmed '+relative(l.last_confirmed_at):'Freshness unconfirmed'}</span>}
-    {l.is_broker&&<span className="pill broker">Broker listing</span>}{l.source_url&&<span className="pill src">{magicBricks?'MagicBricks':'Social media source'}</span>}
+    {place?<span className="pill dir">OpenStreetMap directory · Call to verify</span>:<span className="pill fresh"><i/>{magicBricks?'Availability unverified':l.last_confirmed_at?(l.posted_at?'Confirmed ':'Seen ')+relative(l.last_confirmed_at):'Freshness unconfirmed'}</span>}
+    {l.is_broker&&<span className="pill broker">Brokerage applicable</span>}{l.source_url&&<span className="pill src">{magicBricks?'MagicBricks':'Social media source'}</span>}
     {l.is_demo&&<span className="pill">Demo listing</span>}</div><h1 className="ttl"><span>{first}</span> <span className="t2">{second}</span></h1>
     <div className="sub"><span><I name="pin"/><span><b>{l.locality}</b>, Pune</span></span><span>{place?'OpenStreetMap directory entry':magicBricks?'Asking rent from MagicBricks':l.poster_name?'Posted by '+l.poster_name:l.source_url?'From a social media post':l.contact_kind==='tenant_request'?'Posted by a tenant':'Poster listing'}</span></div></div>
 }
@@ -53,7 +53,9 @@ function EngagementStrip({l,confirmed}:{l:Detail;confirmed:boolean}){
 }
 function Freshness({l}:{l:Detail}){
   const magicBricks=isMagicBricksDetailUrl(l.source_url)
-  return <div className="fresh3">{[[magicBricks?'First seen':'Posted',l.posted_at],['Bumped',l.bumped_at],['Last confirmed',magicBricks?null:l.last_confirmed_at]].map(([label,date])=>
+  const seen = magicBricks || (!l.posted_at && l.kind !== 'place')
+  return <div className="fresh3">{[[seen?'First seen':'Posted',l.posted_at??l.last_confirmed_at],
+    ['Bumped',l.bumped_at],['Last confirmed',seen?null:l.last_confirmed_at]].map(([label,date])=>
     <div key={label}><div className="eyebrow">{label}</div>{date?<><div className="v">{formatCatalogDate(date)} <small>· {new Date(date).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})}</small></div>
     <div className={'rel '+(Date.now()-Date.parse(date)<86400000?'hot':'')}><i/>{relative(date)}</div></>:<div className="v nc">{label==='Posted'&&l.kind==='place'?'Not posted · directory entry':label==='Bumped'?'Not bumped yet':'Not confirmed'}</div>}</div>)}</div>
 }

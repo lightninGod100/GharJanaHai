@@ -8,15 +8,16 @@ it('gates the review queue, keeps a listing published, and reopens only changed 
   const { session } = await auth('CURATOR')
   const jwt = session.access_token
   const listing = reviewFixture()
-  const queue = async () => {
-    const result = await rpc('dev_listing_review_queue', {}, jwt)
+  const queue = async (includeTest = true) => {
+    const result = await rpc('dev_listing_review_queue', includeTest ? { p_include_test: true } : {}, jwt)
     expect(result.status).toBe(200)
     return result.data.find((row: { listing_id: string }) => row.listing_id === listing.id)
   }
   try {
     expect((await listing.report()).error).toBeNull()
+    expect(await queue(false)).toBeUndefined()
     const flagged = await queue()
-    expect(flagged).toMatchObject({ reason: 'different_destination', final_url: destination })
+    expect(flagged).toMatchObject({ reason: 'different_destination', final_url: destination, is_test: true })
     const keep = await rpc('dev_keep_listing_review', { p_listing_id: listing.id, p_revision: flagged.revision }, jwt)
     expect(keep.data).toBe(true)
     expect((await listing.report()).error).toBeNull()
@@ -37,13 +38,14 @@ it('exposes pending reports and claims to devs and preserves claim restrictions'
   try {
     const claim = listing.addUserReport('claim')
     const report = listing.addUserReport('taken')
-    const queue = async () => {
-      const result = await rpc('dev_listing_report_queue', {}, jwt)
+    const queue = async (includeTest = true) => {
+      const result = await rpc('dev_listing_report_queue', includeTest ? { p_include_test: true } : {}, jwt)
       expect(result.status).toBe(200)
       return result.data.filter((row: { listing_id: string }) => row.listing_id === listing.id)
     }
+    expect(await queue(false)).toEqual([])
     expect(await queue()).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: claim, kind: 'claim', reason: 'Synthetic claim note' }),
+      expect.objectContaining({ id: claim, kind: 'claim', reason: 'Synthetic claim note', is_test: true }),
       expect.objectContaining({ id: report, kind: 'taken' }),
     ]))
     expect((await rpc('resolve_report', { p_report: claim, p_action: 'remove' }, jwt)).data?.code).toBe('22023')

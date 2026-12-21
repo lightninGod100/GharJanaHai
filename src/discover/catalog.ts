@@ -37,6 +37,7 @@ export type Card = Pin & {
   locality: string
   cost_complete: boolean
   is_demo: boolean
+  is_test?: boolean
   is_broker: boolean | null
   contact_kind: 'tenant_request' | 'source_url' | 'poster_permission' | null
   bhk: number | null
@@ -67,6 +68,7 @@ export type Filters = Partial<{
   has_contact: boolean
   has_photos: boolean
   photo_mode: 'with' | 'without'
+  show_test: boolean
   platform: Platform
   min_rent: number
   max_rent: number

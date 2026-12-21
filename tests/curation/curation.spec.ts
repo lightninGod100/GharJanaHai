@@ -57,6 +57,6 @@ test('S6-04 a visible vacancy exposes the three requested reporting actions',asy
 test('S6-02 curator can open a separate intake screen',async({page})=>{
   await session(page,'CURATOR')
   await page.goto('/curator')
-  await expect(page.getByRole('heading',{name:'Curation queue'})).toBeVisible()
+  await expect(page.getByRole('heading',{name:'Curation',exact:true})).toBeVisible()
   await expect(page.getByRole('link',{name:'Start source intake'})).toBeVisible()
 })

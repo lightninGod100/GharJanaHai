@@ -1,15 +1,16 @@
-﻿import { useRef, useState } from 'react'
+﻿import { useRef, useState, type RefObject } from 'react'
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { supabase } from '../supabase'
 import type { CatalogPage } from './catalog'
 import { Icon } from './ExploreIcon'
 import './dev-tools.css'
 
-export function DevUnpublish({ id, reportId, compact = false, onSuccess }: {
+export function DevUnpublish({ id, reportId, compact = false, onSuccess, reviewAction }: {
   id: string
   reportId?: string
   compact?: boolean
   onSuccess?: () => void
+  reviewAction?: { lock: RefObject<boolean>; busy: boolean; setBusy: (busy: boolean) => void }
 }) {
   const cache = useQueryClient()
   const locked = useRef(false)
@@ -17,9 +18,14 @@ export function DevUnpublish({ id, reportId, compact = false, onSuccess }: {
   const [pending, setPending] = useState(false)
   const [error, setError] = useState(false)
 
+  const actionLock = reviewAction?.lock ?? locked
+  const disabled = reviewAction?.busy ?? pending
+  const label = reviewAction ? 'Unpublish' : 'Delete listing'
+
   async function unpublish() {
-    if (!supabase || locked.current) return
-    locked.current = true
+    if (!supabase || actionLock.current) return
+    actionLock.current = true
+    reviewAction?.setBusy(true)
     setPending(true)
     setError(false)
     try {
@@ -38,26 +44,29 @@ export function DevUnpublish({ id, reportId, compact = false, onSuccess }: {
         pages: previous.pages.map(page => ({ ...page, cards: page.cards.filter(keep), pins: page.pins.filter(keep) })),
       }))
       cache.setQueryData(detailKey, null)
-      for (const key of [['explore'], ['catalog'], ['public-catalog'], ['city-summary'], ['similar-pool'], ['home', 'vacancies'], ['dev-listing-reviews']]) {
+      for (const key of [['explore'], ['catalog'], ['public-catalog'], ['city-summary'], ['similar-pool'], ['home', 'vacancies']]) {
         void cache.invalidateQueries({ queryKey: key })
       }
+      const reviews = cache.invalidateQueries({ queryKey: ['dev-listing-reviews'] })
+      if (reviewAction) await reviews
       onSuccess?.()
     } catch {
       setError(true)
     } finally {
-      locked.current = false
+      actionLock.current = false
+      reviewAction?.setBusy(false)
       setPending(false)
     }
   }
 
   return <div className="dev-unpublish">
     {confirming ? <>
-      <button type="button" className="dev-button" autoFocus disabled={pending}
-        onClick={e => { e.stopPropagation(); void unpublish() }}>{pending ? 'Deleting…' : 'Confirm'}</button>
-      <button type="button" className="dev-button" disabled={pending}
+      <button type="button" className="dev-button" autoFocus disabled={disabled}
+        onClick={e => { e.stopPropagation(); void unpublish() }}>{pending ? (reviewAction ? 'Unpublishing…' : 'Deleting…') : 'Confirm'}</button>
+      <button type="button" className="dev-button" disabled={disabled}
         onClick={e => { e.stopPropagation(); setConfirming(false); setError(false) }}>Cancel</button>
-    </> : <button type="button" className="dev-button" aria-label="Delete listing" title="Delete listing"
-      onClick={e => { e.stopPropagation(); setConfirming(true) }}>{compact ? <Icon name="trash"/> : 'Delete listing'}</button>}
-    {error && <span role="alert">Could not delete listing. Try again.</span>}
+    </> : <button type="button" className="dev-button" aria-label={label} title={label} disabled={disabled}
+      onClick={e => { e.stopPropagation(); setConfirming(true) }}>{compact ? <Icon name="trash"/> : label}</button>}
+    {error && <span role="alert">{reviewAction ? 'Could not unpublish listing. Try again.' : 'Could not delete listing. Try again.'}</span>}
   </div>
 }

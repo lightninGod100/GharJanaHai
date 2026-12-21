@@ -32,7 +32,9 @@ export function Discovery() {
   const { user, ready } = useAuth()
   const isDev = useIsDev()
   const reviewing = isDev && params.get('review') === '1'
-  const reviewQuery = useListingReviews(isDev ? user?.id : undefined)
+  const showTest = isDev && params.get('show_test') === '1'
+  const setShowTest = (enabled: boolean) => update({ show_test: enabled ? '1' : null, review: reviewing ? '1' : null, open: null })
+  const reviewQuery = useListingReviews(isDev ? user?.id : undefined, showTest)
   const rawPlatform = params.get('platform')
   const platform = isDev && rawPlatform && Object.hasOwn(platforms, rawPlatform) ? rawPlatform as Platform : undefined
   const rawPhotoMode = params.get('photo_mode')
@@ -95,8 +97,9 @@ export function Discovery() {
     delete next.has_photos
     if(platform)next.platform=platform
     if(photoMode)next.photo_mode=photoMode
+    if(showTest)next.show_test=true
     return next
-  },[filters,platform,photoMode])
+  },[filters,platform,photoMode,showTest])
   const hasBudget=filters.min_rent!==undefined||filters.max_rent!==undefined
   const hasPhotos=!photoMode && filters.has_photos===true
   const result=useInfiniteQuery({
@@ -222,7 +225,7 @@ export function Discovery() {
           setMapExpanded(false)
           update({review:reviewing?null:'1',open:null})
         }}>Needs review{reviewQuery.data ? ` (${reviewQuery.data.automated.length + reviewQuery.data.submitted.length})` : ''}</button>
-        <label>Platform <select value={platform??''} onChange={e=>update({platform:e.target.value||null})}>
+        {!reviewing&&<><label>Platform <select value={platform??''} onChange={e=>update({platform:e.target.value||null})}>
           <option value="">All platforms</option>
           {Object.entries(platforms).map(([value,label])=><option key={value} value={value}>{label}</option>)}
         </select></label>
@@ -231,9 +234,11 @@ export function Discovery() {
             <button key={value} type="button" aria-pressed={(photoMode??(hasPhotos?'with':''))===value}
               onClick={()=>update({photo_mode:value||null,has_photos:null})}>{label}</button>)}
         </div>
+        <label><input type="checkbox" checked={showTest}
+          onChange={event=>setShowTest(event.target.checked)}/>Show test data</label></>}
       </div></div>}
     </ExploreControls>
-    {reviewing?<ListingReviewList reviewQuery={reviewQuery}/>:<><main className={'ws'+(hidden&&!mobile?' nomap':'')}>
+    {reviewing?<ListingReviewList reviewQuery={reviewQuery} showTest={showTest} onShowTest={setShowTest}/>:<><main className={'ws'+(hidden&&!mobile?' nomap':'')}>
     <aside id="mapcol" className={'mapcol'+(placing?' dropping':'')+(mapExpanded?' expanded':'')}
       role={mapExpanded?'dialog':undefined} aria-modal={mapExpanded||undefined} aria-label="Pune map">
       {(mapExpanded||(mobile?mobileMap:!hidden))&&<ErrorBoundary variant="inline" message="Map couldn't load right now."><DiscoveryMap cards={pins} hubs={hubs} office={point} officeName={office}

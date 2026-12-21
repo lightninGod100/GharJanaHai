@@ -46,10 +46,10 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
   const cost = ledger(card)
   const sourceUrl = typeof card.source_url === 'string' && card.source_url.startsWith('https://') ? card.source_url : null
   const magicBricks = isMagicBricksDetailUrl(sourceUrl)
-  const date = magicBricks ? card.posted_at : card.last_confirmed_at ?? card.bumped_at ?? card.posted_at
+  const date = magicBricks ? card.posted_at ?? card.last_confirmed_at : card.last_confirmed_at ?? card.bumped_at ?? card.posted_at
   const tags = [card.bhk !== null && (card.bhk ? card.bhk + ' BHK' : 'Studio'),card.pg_sharing && card.pg_sharing+' sharing',
     card.furnishing?.replace('_',' '),card.gender && ({male:'Men',female:'Women',any:'Everyone'}[card.gender]),
-    card.available_on && 'From '+formatCatalogDate(card.available_on), card.attached_washroom && 'Attached bath',card.is_broker && 'Broker',
+    card.available_on && 'From '+formatCatalogDate(card.available_on), card.attached_washroom && 'Attached bath',
     card.kind === 'place' && 'Unverified']
   return <article id={'card-'+card.id} className={['card',card.kind==='place'?'dir':'',selected?'sel':'',hovered?'hl':''].join(' ')}
     onMouseEnter={() => onHover(card.id)} onMouseLeave={() => onHover(null)} onClick={e => {
@@ -58,7 +58,7 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
     <div className="ph"><Visual card={card}/><span className="cat-tag">{categories[card.category]}</span><Heart card={card}/>
       <span className={'prec '+(card.precision==='approx_area'?'approx':'')}><i/>{precisionLabel(card)}</span></div>
     <div className="body"><div className="meta"><span className="loc">{card.locality}</span><span className="fresh">
-      {card.kind==='place'?'OpenStreetMap':date && <time dateTime={date}>{magicBricks?'Seen ':''}{formatCatalogDate(date)}</time>}</span></div>
+      {card.kind==='place'?'OpenStreetMap':date && <time dateTime={date}>{magicBricks||(!card.posted_at&&card.last_confirmed_at)?'Seen ':''}{formatCatalogDate(date)}</time>}</span></div>
       <h3><Link to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}>{card.title}</Link></h3>
       <div className="ledger"><div><small>{cost.monthlyLabel}</small><b>{cost.monthly===null?'Ask for rent':formatMoney(cost.monthly)}{cost.monthly!==null && <span>/mo</span>}</b>
       <em>{magicBricks?'Availability unverified':cost.monthlyLabel==='Monthly total'?'Rent + monthly charges':cost.monthly===null?'No rent quoted':'Confirmed amounts only'}</em></div>
@@ -66,7 +66,9 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
       {office && <div className="commute"><Icon name="clock"/>{commute?.baseline?.car_seconds != null ? Math.round(commute.baseline.car_seconds/60)+' min drive' :
         commute?.straight_line_m != null ? (commute.straight_line_m/1000).toFixed(1)+' km straight-line' : 'Estimate unavailable'} · {office}</div>}
       <div className="foot"><div className="specs">{tags.filter(Boolean).map(t=><span className="spec" key={String(t)}>{t}</span>)}
-        {isDev&&card.platform&&<span className="spec dev-platform">{platforms[card.platform]}</span>}</div>
+        {card.is_broker&&<span className="spec warn">Brokerage applicable</span>}
+        {isDev&&card.platform&&<span className="spec dev-platform">{platforms[card.platform]}</span>}
+        {isDev&&(card.is_demo||card.is_test)&&<span className="spec dev-platform">Test</span>}</div>
         <div className="acts"><button className="act" onClick={onMap} aria-label={'Show '+card.title+' on map'}><Icon name="pin"/>Map</button>
         {sourceUrl&&<a className="act original-post" href={sourceUrl} title="Open original post" aria-label="Open original post"
           target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()}>&#8599;</a>}

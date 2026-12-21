@@ -140,6 +140,48 @@ describe('chrome push', () => {
     ))
   })
 
+  it('screens broker rentals and publishes only the one with confirmed rent', async () => {
+    const { post, drain, backendFetch, providerFetch } = setup()
+    const postedAt = now()
+    await post([
+      { ...offers[0], postedAt, text: offers[0]!.text + '. Brokerage applies.' },
+      { ...offers[1], postedAt, text: '2 BHK flat for rent in Kharadi. Brokerage applies.' },
+    ])
+
+    expect(await (await drain()).json()).toMatchObject({ published: 1, queued: 1, errors: 0 })
+    const saved = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_save_item'))
+      .map(([, init]) => JSON.parse(String(init?.body)).p_item)
+    expect(saved).toMatchObject([
+      { flags: ['broker'], would_auto_publish: true, preview: { broker_hint: true } },
+      { flags: ['broker', 'rent_unconfirmed'], would_auto_publish: false, preview: { broker_hint: true } },
+    ])
+    expect(providerFetch.mock.calls.filter(([url]) => String(url).endsWith('/moderations'))).toHaveLength(1)
+    expect(backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_auto_publish'))).toHaveLength(1)
+  })
+
+  it('estimates only chronological Facebook dates and still screens broker posts', async () => {
+    const { post, drain, backendFetch } = setup()
+    const captured_at = new Date(Date.now() - 60_000).toISOString()
+    await post(['CHRONOLOGICAL', 'CHRONOLOGICAL_LISTINGS', 'RECENT_ACTIVITY', ''].map((sort, i) => ({
+      ...offers[1], url: 'https://www.facebook.com/groups/pune/posts/' + (900 + i),
+      text: offers[1]!.text + ' Brokerage applies. Ref ' + i,
+      captured_at, sort,
+    })))
+
+    expect(await (await drain()).json()).toMatchObject({ published: 2, queued: 2, errors: 0 })
+    const saved = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_save_item'))
+      .map(([, init]) => JSON.parse(String(init?.body)).p_item)
+    expect(saved).toMatchObject([
+      ...Array.from({ length: 2 }, () => ({
+        posted_at: null, seen_at: captured_at, flags: ['broker', 'date_estimated'],
+        would_auto_publish: true, preview: { posted_on: null },
+      })),
+      ...Array.from({ length: 2 }, () => ({
+        posted_at: null, flags: ['broker', 'date_unconfirmed'], would_auto_publish: false,
+      })),
+    ])
+  })
+
   it.each([
     ['https://m.facebook.com/groups/pune/permalink/pfbid0AbC/?ref=share', 'groups/pune', 'pfbid0AbC'],
     ['https://www.facebook.com/rentals/posts/pfbid0XyZ/?__tn__=fixture', 'rentals', 'pfbid0XyZ'],

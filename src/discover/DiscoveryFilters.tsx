@@ -7,10 +7,10 @@ const categories: { label: string; value: Category | null }[] = [
   { label: 'PGs', value: 'pg' },
 ]
 
-type CheckFilter = 'veg_only' | 'no_smoking' | 'no_alcohol' | 'attached_washroom' | 'show_brokers'
+type CheckFilter = 'veg_only' | 'no_smoking' | 'no_alcohol' | 'attached_washroom'
 const checkFilters: [CheckFilter, string][] = [
   ['veg_only', 'Vegetarian only'], ['no_smoking', 'No smoking'], ['no_alcohol', 'No alcohol'],
-  ['attached_washroom', 'Attached washroom'], ['show_brokers', 'Show brokers'],
+  ['attached_washroom', 'Attached washroom'],
 ]
 
 type Props = {
@@ -24,7 +24,7 @@ type Props = {
 export function DiscoveryFilters({ category, filters, onCategory, onChange, onClear }: Props) {
   function set<Key extends keyof Filters>(key: Key, value: Filters[Key]) {
     const next = { ...filters }
-    if (value === undefined || value === false) delete next[key]
+    if (value === undefined || (value === false && key !== 'show_brokers')) delete next[key]
     else next[key] = value
     onChange(next)
   }
@@ -76,6 +76,8 @@ export function DiscoveryFilters({ category, filters, onCategory, onChange, onCl
         </select></label>
       </div>
       <div className="check-filters">
+        <label><input type="checkbox" checked={filters.show_brokers === false}
+          onChange={(event) => set('show_brokers', event.target.checked ? false : undefined)} />No brokerage only</label>
         {checkFilters.map(([name, label]) => (
           <label key={name}><input type="checkbox" checked={filters[name] ?? false}
             onChange={(event) => set(name, event.target.checked)} />{label}</label>

@@ -29,6 +29,12 @@
   "options_page": "options.html",
   "content_scripts": [
     {
+      "matches": ["https://*.facebook.com/*"],
+      "js": ["fb-main.js"],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
       "matches": [
         "https://www.facebook.com/*",
         "https://m.facebook.com/*",

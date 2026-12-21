@@ -66,18 +66,38 @@ for (const width of [1440, 390]) {
   })
 }
 
-test('Pune pagination, filter drawer, pin preview and custom office', async ({page, request}) => {
+test('No brokerage only is a URL-synced All filters option', async ({page}) => {
+  await page.goto('/explore')
+  await expect(page.locator('.cmd-row').getByRole('checkbox')).toHaveCount(0)
+  await page.locator('#allBtn').click()
+  const drawer=page.getByRole('dialog',{name:'All filters'})
+  const noBrokerage = drawer.getByRole('checkbox', { name: 'No brokerage only' })
+  await expect(noBrokerage).not.toBeChecked()
+  await drawer.getByText('No brokerage only', { exact: true }).click()
+  await expect(noBrokerage).toBeChecked()
+  await expect(page).toHaveURL(/show_brokers=false/)
+  await expect(page.locator('#allBadge')).toHaveText('1')
+  await page.reload()
+  await page.locator('#allBtn').click()
+  await expect(noBrokerage).toBeChecked()
+  await drawer.getByText('No brokerage only', { exact: true }).click()
+  await expect(noBrokerage).not.toBeChecked()
+  await expect(page).not.toHaveURL(/show_brokers=/)
+  await expect(page.locator('#allBadge')).toBeHidden()
+  await drawer.getByText('No brokerage only', { exact: true }).click()
+  await drawer.getByRole('button',{name:/Show .* homes/}).click()
+  await page.getByRole('button', { name: 'Remove No brokerage only' }).click()
+  await expect(page).not.toHaveURL(/show_brokers=/)
+  await expect(page.locator('#allBadge')).toBeHidden()
+})
+
+test('Pune pagination, pin preview and custom office', async ({page, request}) => {
   test.setTimeout(90_000) // infinite scroll walks the whole live Pune catalog (~300 cards, 24 per page)
   const {url,anonKey}=devEnv()
   const summary=await request.post(url+'/rest/v1/rpc/city_summary',{headers:{apikey:anonKey},data:{}})
   const count=(await summary.json() as {slug:string;live_count:number}[]).find(c=>c.slug==='pune')!.live_count
   await page.setViewportSize({width:1440,height:900})
   await page.goto('/explore')
-  await page.locator('#allBtn').click()
-  const drawer=page.getByRole('dialog',{name:'All filters'})
-  await drawer.getByText('Show brokers').click()
-  await drawer.getByRole('button',{name:/Show .* homes/}).click()
-  await expect(page.locator('#allBadge')).toHaveText('1')
   const cards=page.locator('#list .card')
   await expect(cards.first()).toBeVisible()
   while(await cards.count()<count){

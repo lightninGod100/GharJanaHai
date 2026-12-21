@@ -1,137 +1,276 @@
-import { useState,type ReactNode } from 'react'
-import { useMutation,useQuery,useQueryClient } from '@tanstack/react-query'
-import { Link, NavLink } from 'react-router-dom'
-import { claimShare,decideShare,getIncompleteIngest,getQueue,getReports,isCurator,listingAction,resolveReport,type QueueItem } from './data'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { Link, NavLink, useSearchParams } from 'react-router-dom'
+import { platforms, type Platform } from '../discover/catalog'
+import { curationKey, getIncompleteIngest, getQueue, isCurator, reportOptions, resolveReport, type QueueCursor, type QueueItem, type QueueStatus } from './data'
+import { categoryLabel, flagLabel, httpsUrl, postedLabel, rentLabel } from './presentation'
+import { ReviewDialog } from './ReviewDialog'
 import './curation.css'
 
 export function CuratorOnly({owner,children}:{owner:string;children:ReactNode}) {
   const role=useQuery({queryKey:['hunt',owner,'curator-role'],queryFn:({signal})=>isCurator(signal),retry:false})
-  if (role.isPending) return <p role="status">Checking curator access…</p>
+  if (role.isPending) return <p role="status">Checking curator accessâ€¦</p>
   if (!role.data) return <section className="hunt-panel"><h1>Curator access required</h1><Link to="/hunt">Back to My Hunt</Link></section>
   return <>{children}</>
 }
+
 export function CuratorNav({owner}:{owner:string}) {
   const role=useQuery({queryKey:['hunt',owner,'curator-role'],queryFn:({signal})=>isCurator(signal),retry:false})
-  return role.data ? <NavLink className={({isActive})=>isActive ? "nav-a active" : "nav-a"} to="/curator">Curation</NavLink> : null
+  return role.data ? <NavLink className={({isActive})=>isActive ? 'nav-a active' : 'nav-a'} to="/curator">Curation</NavLink> : null
 }
 
-export function CuratorQueue({owner}:{owner:string}) {
-  const cache=useQueryClient()
-  const key=['hunt',owner,'curation']
-  const queue=useQuery({queryKey:key,queryFn:({signal})=>getQueue(signal),retry:false})
-  const incomplete=useQuery({queryKey:['hunt',owner,'incomplete-ingest'],queryFn:({signal})=>getIncompleteIngest(signal),retry:false})
-  async function refresh() {
-    await Promise.all([cache.invalidateQueries({queryKey:key}),cache.invalidateQueries({queryKey:['public-catalog']}),
-      cache.invalidateQueries({queryKey:['public-listing']})])
+const tabs = {
+  pending: 'Pending',
+  needs_changes: 'Needs changes',
+  approved: 'Approved',
+  incomplete: 'Incomplete',
+  reports: 'Reports',
+} as const
+type Tab = keyof typeof tabs
+const platformOrder: Platform[] = ['facebook', 'reddit', 'telegram', 'nobroker', 'magicbricks', 'nextflat', 'channel', 'flatmate', 'direct']
+
+export function CuratorQueue({ owner }: { owner: string }) {
+  const [params, setParams] = useSearchParams()
+  const requested = params.get('status') ?? ''
+  const tab = Object.hasOwn(tabs, requested) ? requested as Tab : 'pending'
+  const mainTab = tab !== 'incomplete' && tab !== 'reports'
+  const status: QueueStatus = mainTab ? tab : 'pending'
+  const q = params.get('q') ?? ''
+  const selectedPlatform = params.get('platform') ?? ''
+  const platform = Object.hasOwn(platforms, selectedPlatform) ? selectedPlatform as Platform : undefined
+  const flag = params.get('flag') ?? ''
+  const showTest = params.get('show_test') === '1'
+  const [input, setInput] = useState({ urlValue: q, value: q })
+  if (input.urlValue !== q) setInput({ urlValue: q, value: q })
+  const search = input.urlValue === q ? input.value : q
+  const [selection, setSelection] = useState<QueueItem | null>(null)
+  const fallbackFocus = useRef<HTMLHeadingElement>(null)
+  const sentinel = useRef<HTMLDivElement>(null)
+  const filters = { status, q: q || undefined, platform, flag: flag || undefined, show_test: showTest || undefined }
+  const queue = useInfiniteQuery({
+    queryKey: [...curationKey(owner), filters],
+    initialPageParam: null as QueueCursor | null,
+    queryFn: ({ pageParam, signal }) => getQueue(filters, pageParam, signal),
+    getNextPageParam: page => page.next_cursor ?? undefined,
+    placeholderData: keepPreviousData,
+    retry: false,
+  })
+  const incomplete = useQuery({
+    queryKey: ['hunt', owner, 'incomplete-ingest', showTest],
+    queryFn: ({ signal }) => getIncompleteIngest(showTest, signal), retry: false,
+  })
+  const reports = useQuery(reportOptions(owner, showTest))
+  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, isPlaceholderData } = queue
+  const first = queue.data?.pages[0]
+  const items = isPlaceholderData ? [] : queue.data?.pages.flatMap(page => page.items) ?? []
+  const counts = { ...(isPlaceholderData ? undefined : first?.counts), incomplete: incomplete.data?.length, reports: reports.data?.length }
+  const activeFilters = !!(search || q || selectedPlatform || flag || showTest)
+  const availableFlags = isPlaceholderData ? [] : first?.available_flags ?? []
+  const availablePlatforms = isPlaceholderData ? undefined : first?.available_platforms
+  const platformCounts = new Map(availablePlatforms?.map(({ platform, count }) => [platform, count]))
+
+  useEffect(() => {
+    const nextQuery = search.trim()
+    if (nextQuery === q) return
+    const timeout = window.setTimeout(() => {
+      const next = new URLSearchParams(params)
+      if (nextQuery) next.set('q', nextQuery)
+      else next.delete('q')
+      setParams(next, { replace: true, preventScrollReset: true })
+    }, 300)
+    return () => window.clearTimeout(timeout)
+  }, [params, q, search, setParams])
+
+  useEffect(() => {
+    if (!mainTab || !sentinel.current || !hasNextPage || isFetching || isFetchNextPageError || isPlaceholderData) return
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) void fetchNextPage({ cancelRefetch: false })
+    }, { rootMargin: '400px' })
+    observer.observe(sentinel.current)
+    return () => observer.disconnect()
+  }, [fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, isPlaceholderData, mainTab])
+
+  function update(values: Record<string, string>) {
+    const next = new URLSearchParams(params)
+    for (const [key, value] of Object.entries(values)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
+    if (next.toString() !== params.toString()) setParams(next, { preventScrollReset: true })
   }
+
+  function clear() {
+    setInput({ urlValue: q, value: '' })
+    if (selection?.is_test) setSelection(null)
+    update({ q: '', platform: '', flag: '', show_test: '' })
+  }
+
   return <div className="curation-shell">
-    <div className="hunt-title"><h1>Curation queue</h1><Link className="hunt-primary" to="/curator/intake">Start source intake</Link></div>
-    {queue.isPending && <p role="status">Loading submissions…</p>}
-    {queue.error && <p role="alert">{queue.error.message}</p>}
-    {queue.data?.length===0 && <p>No submissions yet.</p>}
-    {queue.data?.map(item=><QueueCard key={item.id} item={item} refresh={refresh}/>)}
-    <section className="hunt-panel" aria-labelledby="incomplete-intake">
-      <h2 id="incomplete-intake">Incomplete imports</h2>
-      {incomplete.isPending && <p role="status">Loading incomplete imports…</p>}
-      {incomplete.isError && <p role="alert">Could not load incomplete imports. <button className="hunt-secondary" onClick={()=>void incomplete.refetch()}>Try again</button></p>}
-      {incomplete.data?.length===0 && <p>No incomplete imports.</p>}
-      <ul>{incomplete.data?.map(item=><li key={item.id}>
-        <strong>{item.source}</strong>
-        <p>{item.flags.map(flag=>flag.replaceAll('_',' ')).join(', ') || 'Extraction needs review'}</p>
-        {item.excerpt&&<p>{item.excerpt}</p>}
-        {item.canonical_url&&<a href={item.canonical_url} target="_blank" rel="noopener noreferrer">Open original</a>}
-      </li>)}</ul>
-    </section>
-    <ListingReports owner={owner}/>
+    <header className="curation-header">
+      <h1 tabIndex={-1} ref={fallbackFocus}>Curation</h1>
+      <Link className="hunt-primary" to="/curator/intake">Start source intake</Link>
+    </header>
+    <div className="curation-toolbar">
+      <nav className="curation-tabs" aria-label="Curation status">
+        {(Object.keys(tabs) as Tab[]).map(value => <button key={value} type="button"
+          aria-pressed={tab === value} onClick={() => update({ status: value })}>
+          {tabs[value]} <span>{counts[value] ?? 'â€“'}</span>
+        </button>)}
+      </nav>
+      <div className="curation-filters">
+        {mainTab && <>
+          <label>Search<input type="search" value={search} placeholder="Title, locality or URL"
+            onChange={event => setInput({ urlValue: q, value: event.target.value })}/></label>
+          <label>Platform<select aria-label="Platform" value={platform ?? ''} onChange={event => update({ platform: event.target.value })}>
+            <option value="">All platforms</option>
+            {platformOrder.map(value => {
+              const count = platformCounts.get(value) ?? 0
+              if (availablePlatforms && count === 0 && value !== platform) return null
+              return <option key={value} value={value}>
+                {availablePlatforms ? `${platforms[value]} (${count})` : platforms[value]}
+              </option>
+            })}
+          </select></label>
+          <label>Issue<select aria-label="Issue" value={flag} onChange={event => update({ flag: event.target.value })}>
+            <option value="">All issues</option>
+            {flag && !availableFlags.some(issue => issue.flag === flag) && <option value={flag}>
+              {flagLabel(flag)}{first && !isPlaceholderData ? ' (0)' : ''}
+            </option>}
+            {availableFlags.map(issue => <option key={issue.flag} value={issue.flag}>{flagLabel(issue.flag)} ({issue.count})</option>)}
+          </select></label>
+        </>}
+        <label className="curation-check"><input type="checkbox" checked={showTest}
+          onChange={event => {
+            if (!event.target.checked && selection?.is_test) setSelection(null)
+            update({ show_test: event.target.checked ? '1' : '' })
+          }}/>Show test data</label>
+        {mainTab && activeFilters && <button className="hunt-secondary" type="button" onClick={clear}>Clear</button>}
+        {mainTab && first && !isPlaceholderData && <span className="curation-count" role="status">Showing {items.length} of {first.counts.filtered_total} listings</span>}
+      </div>
+    </div>
+    {mainTab && <section className="curation-results" aria-label={tabs[tab]}>
+      {(queue.isPending || isPlaceholderData) && <QueueSkeleton/>}
+      {queue.isError && !isFetchNextPageError && <QueueError retry={() => void queue.refetch()}/>}
+      {queue.isSuccess && !isPlaceholderData && items.length === 0 && <EmptyQueue clear={activeFilters ? clear : undefined}/>}
+      {items.map(item => <QueueRow key={item.id} item={item} open={() => setSelection(item)}/>)}
+      {hasNextPage && !isPlaceholderData && <div ref={sentinel} className="curation-sentinel" aria-hidden="true"/>}
+      {queue.isFetchingNextPage && <p role="status">Loading more listingsâ€¦</p>}
+      {isFetchNextPageError && <QueueError retry={() => void fetchNextPage()}/>}
+    </section>}
+    {tab === 'incomplete' && <section className="curation-results" aria-label="Incomplete imports">
+      {incomplete.isPending && <QueueSkeleton/>}
+      {incomplete.isError && <QueueError retry={() => void incomplete.refetch()}/>}
+      {incomplete.data?.length === 0 && <EmptyQueue/>}
+      {incomplete.data?.map(item => {
+        const url = httpsUrl(item.canonical_url)
+        return <article className="curation-incomplete" key={item.id}>
+          <strong>{item.source.replace(/whatsapp/gi, 'Channel')}</strong>
+          <div className="curation-chips">{item.is_test && <span className="curation-chip">Test</span>}{item.flags.map(flag => <span key={flag} className="curation-chip issue">{flagLabel(flag)}</span>)}</div>
+          {item.excerpt && <p>{item.excerpt}</p>}
+          {url && <a href={url} target="_blank" rel="noopener noreferrer">Open original â†—</a>}
+        </article>
+      })}
+    </section>}
+    {tab === 'reports' && <ListingReports owner={owner} showState includeTest={showTest}/>}
+    {selection && (showTest || !selection.is_test) && <ReviewDialog key={selection.id} owner={owner}
+      item={items.find(item => item.id === selection.id) ?? selection}
+      close={() => setSelection(null)} fallbackFocus={fallbackFocus}/>}
   </div>
 }
 
-function QueueCard({item,refresh}:{item:QueueItem;refresh:()=>Promise<void>}) {
-  const [kind,setKind]=useState<'source_url'|'poster_permission'>(item.preview.source_url?'source_url':'poster_permission')
-  const [reason,setReason]=useState('')
-  const command=useMutation({mutationFn:async(action:()=>Promise<unknown>)=>{await action();await refresh()}})
-  return <article className="hunt-panel curation-card">
-    <h2>{item.preview.title}</h2>
-    <p>{item.input_kind} · {item.state.replace('_',' ')} · {item.preview.category}</p>
-    <p>{item.preview.posted_on ? `Posted ${item.preview.posted_on}` : 'Original posting date unknown'}</p>
-    <p>Public pin {item.preview.point.join(', ')}</p>
-    {!!item.preview.charges.length && <ul>{item.preview.charges.map((charge,index)=><li key={index}>
-      {charge.type}: {charge.amount_inr!==null ? `₹${charge.amount_inr.toLocaleString('en-IN')}`
-        : charge.multiplier_months!==null ? `${charge.multiplier_months}× rent` : charge.state}
-    </li>)}</ul>}
-    {!!item.flags.length && <p>Review flags: {item.flags.map(flag=>flag.replace('_',' ')).join(', ')}</p>}
-    {!!item.duplicates.length && <ul aria-label="Possible duplicate listings">{item.duplicates.map(duplicate=><li key={duplicate.id}>
-      <Link to={`/listing/${duplicate.id}`}>{duplicate.title}</Link>
-    </li>)}</ul>}
-    {item.claimable && <button className="hunt-secondary" disabled={command.isPending} onClick={()=>command.mutate(()=>claimShare(item.id))}>
-      Assign verification to me
-    </button>}
-    {item.reviewer_contact && <p>Reviewer-only contact: {item.reviewer_contact}</p>}
-    {item.state==='pending' && <form className="hunt-form" onSubmit={event=>{
-      event.preventDefault()
-      const data=new FormData(event.currentTarget)
-      const evidence=kind==='source_url'
-        ? {kind,url:String(data.get('url')).trim(),access:String(data.get('access')),verified:data.get('verified')==='on'}
-        : {kind,channel:data.get('channel'),handle:String(data.get('handle')).trim(),permission:String(data.get('permission')).trim()}
-      command.mutate(()=>decideShare(item.id,'approve',{...evidence,confirmed_on:data.get('confirmed')||null}))
-    }}>
-      <label>Verification method<select value={kind} onChange={event=>setKind(event.target.value as typeof kind)}>
-        <option value="source_url">Verified source post</option><option value="poster_permission">Documented poster permission</option>
-      </select></label>
-      {kind==='source_url' ? <>
-        <label>Verified post URL<input name="url" type="url" maxLength={512} defaultValue={item.preview.source_url}/></label>
-        <label>Source access label<input name="access" placeholder="Open post, group access required…" maxLength={120}/></label>
-        <label className="curation-check"><input type="checkbox" name="verified"/> I opened this specific post and verified a usable contact route</label>
-      </> : <>
-        <label>Contact channel<select name="channel" defaultValue="telegram">
-          <option value="telegram">Telegram</option><option value="whatsapp">Social media</option>
-          <option value="linkedin">LinkedIn</option><option value="instagram">Instagram</option>
-        </select></label>
-        <label>Poster-approved handle<input name="handle" maxLength={180}/></label>
-        <label>Permission evidence<input name="permission" maxLength={500}/></label>
-      </>}
-      <label>Availability confirmed on<input type="date" name="confirmed"/></label>
-      <label>Reason to request changes<input maxLength={500} value={reason} onChange={event=>setReason(event.target.value)}/></label>
-      <div className="hunt-actions">
-        <button className="hunt-primary" disabled={command.isPending} type="submit">Approve publication</button>
-        <button className="hunt-secondary" disabled={command.isPending} type="button"
-          onClick={()=>command.mutate(()=>decideShare(item.id,'needs_changes',{reason}))}>Request changes</button>
-      </div>
-    </form>}
-    {item.state==='approved' && item.listing_id && <div className="hunt-actions">
-      <Link to={`/listing/${item.listing_id}`}>View published vacancy</Link>
-      <button type="button" className="hunt-secondary" disabled={command.isPending}
-        onClick={()=>command.mutate(()=>listingAction(item.listing_id!,'bump'))}>Bump</button>
-      <button type="button" className="hunt-secondary" disabled={command.isPending}
-        onClick={()=>command.mutate(()=>listingAction(item.listing_id!,'reconfirm'))}>Reconfirm availability</button>
-      <button type="button" className="hunt-secondary" disabled={command.isPending}
-        onClick={()=>command.mutate(()=>decideShare(item.id,'revoke',{}))}>Revoke contact and hide</button>
-    </div>}
-    {command.error && <p role="alert">{command.error.message}</p>}
+function QueueRow({ item, open }: { item: QueueItem; open: () => void }) {
+  const rent = rentLabel(item.preview)
+  const url = httpsUrl(item.canonical_url) ?? httpsUrl(item.preview.source_url)
+  const flags = [...new Set(item.flags)].filter(flag => rent !== null || flag !== 'rent_unconfirmed')
+  return <article className="curation-row">
+    <button type="button" className="curation-row-open" onClick={open} aria-label={`Review ${item.preview.title}`}>
+      <span className="curation-row-heading">
+        <strong>{item.preview.title}</strong>
+        {item.locality_name && <span className="curation-muted">{item.locality_name}</span>}
+        <span className="curation-chip">{categoryLabel[item.preview.category]}</span>
+      </span>
+      <span className="curation-rent">{rent ?? <span className="curation-chip issue">Rent missing</span>}</span>
+      <span className="curation-chips">
+        <span className="curation-chip platform">{platforms[item.platform]}</span>
+        {item.is_test && <span className="curation-chip">Test</span>}
+        {flags.slice(0, 3).map(flag => <span key={flag} className="curation-chip issue">{flagLabel(flag)}</span>)}
+        {flags.length > 3 && <span className="curation-chip">+{flags.length - 3}</span>}
+        {item.duplicates.length > 0 && <span className="curation-chip issue">Possible duplicate</span>}
+      </span>
+      <span className="curation-muted curation-date">{postedLabel(item.posted_at ?? item.preview.posted_on)}</span>
+    </button>
+    {url && <a className="curation-original" href={url} target="_blank" rel="noopener noreferrer"
+      onClick={event => event.stopPropagation()} aria-label={`Open original post for ${item.preview.title}`}>â†—</a>}
   </article>
 }
 
-export function ListingReports({owner}:{owner:string}) {
-  const cache=useQueryClient()
-  const key=['hunt',owner,'reports']
-  const reports=useQuery({queryKey:key,queryFn:({signal})=>getReports(signal),retry:false})
-  const handle=useMutation({mutationFn:async ({id,action}:{id:string;action:'dismiss'|'taken'|'remove'})=>{
-    await resolveReport(id,action)
-    await Promise.all([cache.invalidateQueries({queryKey:key}),cache.invalidateQueries({queryKey:['public-catalog']}),
-      cache.invalidateQueries({queryKey:['public-listing']}),cache.invalidateQueries({queryKey:['hunt',owner,'owned-listings']})])
-  }})
-  if(!reports.data?.length) return null
+function EmptyQueue({ clear }: { clear?: () => void }) {
+  return <div className="curation-empty">
+    <p>{clear ? 'No listings match' : 'Queue is clear'}</p>
+    {clear && <button className="hunt-secondary" type="button" onClick={clear}>Clear</button>}
+  </div>
+}
+
+function QueueError({ retry }: { retry: () => void }) {
+  return <div className="curation-error" role="alert">
+    Could not load this queue. <button className="hunt-secondary" type="button" onClick={retry}>Try again</button>
+  </div>
+}
+
+function QueueSkeleton() {
+  return <div className="curation-skeletons" role="status" aria-label="Loading listings">
+    {Array.from({ length: 6 }, (_, index) => <div className="curation-skeleton" aria-hidden="true" key={index}><span/><span/></div>)}
+  </div>
+}
+
+
+export function ListingReports({ owner, showState = false, includeTest }: {
+  owner: string; showState?: boolean; includeTest?: boolean
+}) {
+  const cache = useQueryClient()
+  const options = reportOptions(owner, includeTest)
+  const reports = useQuery(options)
+  const locked = useRef(false)
+  const handle = useMutation({
+    mutationFn: async ({ id, action }: { id: string; action: 'dismiss' | 'taken' | 'remove' }) => {
+      try {
+        await resolveReport(id, action)
+        await Promise.all([
+          cache.invalidateQueries({ queryKey: ['hunt', owner, 'reports'] }),
+          cache.invalidateQueries({ queryKey: ['dev-listing-reviews'] }),
+          cache.invalidateQueries({ queryKey: curationKey(owner) }),
+          cache.invalidateQueries({ queryKey: ['public-catalog'] }),
+          cache.invalidateQueries({ queryKey: ['public-listing'] }),
+          cache.invalidateQueries({ queryKey: ['hunt', owner, 'owned-listings'] }),
+        ])
+      } finally {
+        locked.current = false
+      }
+    },
+  })
+
+  function act(id: string, action: 'dismiss' | 'taken' | 'remove') {
+    if (locked.current) return
+    locked.current = true
+    handle.mutate({ id, action })
+  }
+
+  if (showState && reports.isPending) return <QueueSkeleton/>
+  if (showState && reports.isError) return <QueueError retry={() => void reports.refetch()}/>
+  if (!reports.data?.length) return showState ? <EmptyQueue/> : null
+
   return <section className="hunt-panel curation-card" aria-label="Listing reports">
-    <h2>Listing reports</h2>
-    <ul>{reports.data.map(report=><li key={report.id}>
+    {!showState && <h2>Listing reports</h2>}
+    <ul>{reports.data.map(report => <li key={report.id}>
       <strong>{report.title} · {report.kind}</strong>
+      {report.is_test && <span className="curation-chip">Test</span>}
       {report.reason && <p>{report.reason}</p>}
-      {report.kind==='claim' && <p>A claim does not change the current owner.</p>}
+      {report.kind === 'claim' && <p>A claim does not change the current owner.</p>}
       <div className="hunt-actions">
-        <button className="hunt-secondary" disabled={handle.isPending} onClick={()=>handle.mutate({id:report.id,action:'dismiss'})}>Dismiss</button>
-        {report.kind!=='claim' && <>
-          <button className="hunt-secondary" disabled={handle.isPending} onClick={()=>handle.mutate({id:report.id,action:'taken'})}>Confirm taken</button>
-          <button className="hunt-secondary" disabled={handle.isPending} onClick={()=>handle.mutate({id:report.id,action:'remove'})}>Remove vacancy</button>
+        <button className="hunt-secondary" disabled={handle.isPending} onClick={() => act(report.id, 'dismiss')}>Dismiss</button>
+        {report.kind !== 'claim' && <>
+          <button className="hunt-secondary" disabled={handle.isPending} onClick={() => act(report.id, 'taken')}>Confirm taken</button>
+          <button className="hunt-secondary" disabled={handle.isPending} onClick={() => act(report.id, 'remove')}>Remove vacancy</button>
         </>}
       </div>
     </li>)}</ul>

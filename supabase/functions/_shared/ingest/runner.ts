@@ -184,7 +184,9 @@ export function createIngestProcessor(config: IngestConfig) {
 
   async function processCandidate(
     source: { source_id: string; run_id: string | null },
-    candidate: Omit<RawCandidate, 'posted_at'> & { posted_at: string | null; verification_url?: string },
+    candidate: Omit<RawCandidate, 'posted_at'> & {
+      posted_at: string | null; verification_url?: string; seenAt?: string; allowDateEstimate?: boolean
+    },
     localities: Locality[],
     stats: Pick<Stats, 'llm_calls' | 'llm_tokens' | 'geocode_calls'>, providerFetch: typeof fetch,
     { skipSourceFetch = false } = {},
@@ -205,12 +207,13 @@ export function createIngestProcessor(config: IngestConfig) {
     }
     if (check.duplicate && check.reason === 'external_id') return { stage: 'duplicate' }
 
+    const seenAt = candidate.seenAt ?? new Date().toISOString()
     let postedAt = candidate.posted_at
     let sourceDated = candidate.source_dated === true
     const base = {
       source_id: source.source_id, run_id: source.run_id, external_id: candidate.external_id,
       canonical_url: candidate.canonical_url || null,
-      raw_text: rawText, norm_text: normalized, text_hash: textHash, phone_hashes: phones,
+      seen_at: seenAt, raw_text: rawText, norm_text: normalized, text_hash: textHash, phone_hashes: phones,
     }
 
     async function save(stage: ItemStage, fields: object = {}, ready = false): Promise<ItemResult> {
@@ -304,6 +307,7 @@ export function createIngestProcessor(config: IngestConfig) {
     const pin = await resolvePin(locality, extraction.society, trackGeoBudget, config.geoapifyKey, providerFetch, candidate.external_id)
     const rent = getRent(extraction.charges)
     const title = titleFor(category, locality.name, extraction.bhk).slice(0, 180)
+    const hasOnlyPublishableFlags = () => flags.every(flag => flag === 'broker' || flag === 'date_estimated')
     const shadowEligible = flags.length === 0 && rent !== null && rent > 0 && pin.precision === 'exact_society' &&
       candidate.access.startsWith('Public') && Boolean(candidate.canonical_url)
     if (config.autoPublish) {
@@ -311,7 +315,7 @@ export function createIngestProcessor(config: IngestConfig) {
       if (saleEvidence(text)) flags.push('sale_candidate')
       const verificationUrl = candidate.verification_url ?? candidate.canonical_url
       if (!verificationUrl) flags.push(skipSourceFetch ? 'source_link_missing' : 'source_unverified')
-      if (!flags.length && !skipSourceFetch) {
+      if (hasOnlyPublishableFlags() && !skipSourceFetch) {
         const sourceCheck = await probeListing(verificationUrl, providerFetch)
         if (!sourceCheck.verifiedRental) flags.push(sourceCheck.reason ?? 'source_unverified')
         if (source.run_id !== null && !sourceDated && sourceCheck.verifiedRental && sourceCheck.postedAt) {
@@ -320,14 +324,20 @@ export function createIngestProcessor(config: IngestConfig) {
         }
       }
       const posted = Date.parse(postedAt ?? '')
-      if (!sourceDated || !Number.isFinite(posted)) flags.push('date_unconfirmed')
-      else if (posted > Date.now() || posted < Date.now() - 29 * 86_400_000) flags.push('date_outside_publish_window')
-      if (!flags.length) {
+      const now = Date.now()
+      const seen = Date.parse(seenAt)
+      if (!sourceDated || !Number.isFinite(posted)) {
+        if (postedAt === null && candidate.allowDateEstimate && seen <= now && seen >= now - 7 * 86_400_000) {
+          flags.push('date_estimated')
+        } else flags.push('date_unconfirmed')
+      }
+      else if (posted > now || posted < now - 29 * 86_400_000) flags.push('date_outside_publish_window')
+      if (hasOnlyPublishableFlags()) {
         const result = await checkListingText(text, config.openAIKey ?? '', providerFetch)
         if (result.reason || result.retry) flags.push(result.reason ?? 'moderation_unavailable')
       }
     }
-    const ready = config.autoPublish === true && flags.length === 0
+    const ready = config.autoPublish === true && hasOnlyPublishableFlags()
 
     return save('queued', {
       ...extracted, ...pin, locality_id: locality.id, category, rent_inr: rent, bhk: extraction.bhk,
@@ -389,12 +399,19 @@ export function createIngestPollHandler(config: IngestConfig) {
       } else {
         // Cursor sources are oldest-first. A cap or a deferred item must not move the cursor past unread posts.
         let processed = 0
+        const supportedPortal = source.kind === 'portal_search' &&
+          /^(nobroker|magicbricks|nextflat|flatmate)_/.test(source.handle)
+        const seenAt = new Date().toISOString()
         for (const candidate of result.items) {
           if (stats.new_items >= (backfill ? 20 : maxItems) || budgetSignal.aborted) {
             status = 'partial'
             break
           }
-          const outcome = await processCandidate(source, candidate, localities, stats, providerFetch)
+          const outcome = await processCandidate(source, {
+            ...candidate,
+            posted_at: supportedPortal && !candidate.source_dated ? null : candidate.posted_at,
+            seenAt, allowDateEstimate: supportedPortal && !backfill,
+          }, localities, stats, providerFetch)
           if ('defer' in outcome) {
             status = outcome.failed && processed === 0 ? 'failed' : 'partial'
             stats.error = outcome.defer

@@ -34,7 +34,7 @@ const accessLabels = {
   facebook: 'Facebook group post',
   wa_channel: 'Channel post',
 }
-type InboxItem = NonNullable<Awaited<ReturnType<typeof normalizePost>>> & { id: string; attempts: number }
+type InboxItem = NonNullable<Awaited<ReturnType<typeof normalizePost>>> & { id: string; attempts: number; created_at?: string }
 
 async function normalizePost(value: unknown) {
   if (!isRecord(value) || typeof value.text !== 'string' || !value.text.trim()) return null
@@ -86,12 +86,20 @@ async function normalizePost(value: unknown) {
 
   const text = value.text.trim().slice(0, 12_000).replace(/\u0000|\p{Surrogate}/gu, '').trim()
   if (!text) return null
+  const receivedAt = Date.now()
+  const capturedAt = Date.parse(postedDate(value.captured_at) ?? '')
+  const seenAt = Number.isFinite(capturedAt)
+    ? new Date(Math.min(receivedAt, Math.max(receivedAt - 48 * 3_600_000, capturedAt))).toISOString() : null
   return {
     source_handle: handle,
     platform: platform as keyof typeof accessLabels,
     canonical_url: canonical || null,
     external_id: externalId || 'capture:' + await sha256Hex(normText(text)),
     posted_at: postedDate(value.postedAt),
+    seen_at: seenAt,
+    sort: typeof value.sort === 'string' ? value.sort.slice(0, 64) : null,
+    date_source: value.dateSource === 'graphql' || value.dateSource === 'fiber' || value.dateSource === 'dom'
+      ? value.dateSource : null,
     raw_text: text,
     photos: Array.isArray(value.photos) ? value.photos.slice(0, 20)
       .filter((photo): photo is string => parseUrl(photo) !== null) : [],
@@ -173,6 +181,9 @@ export function createChromePushHandler(config: IngestConfig) {
           external_id: item.external_id,
           posted_at: item.posted_at,
           source_dated: item.posted_at !== null,
+          seenAt: item.seen_at ?? item.created_at,
+          allowDateEstimate: item.platform === 'facebook' &&
+            (item.sort === 'CHRONOLOGICAL' || item.sort === 'CHRONOLOGICAL_LISTINGS'),
           raw_text: item.raw_text,
           access: accessLabels[item.platform],
           photo_urls: item.photos,

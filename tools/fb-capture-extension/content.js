@@ -23,7 +23,10 @@
   const expandedButtons = new WeakSet()
   const expansionDrafts = new WeakMap()
   const expansionTimers = new Set()
-  const timestampProbes = new WeakSet()
+  const timestampProbes = new WeakMap()
+  const fiberProbes = new WeakMap()
+  const metaByPostId = new Map()
+  const metaByTextHash = new Map()
   const timestampDrafts = new WeakMap()
   let timestampTimer = 0
   let activeTimestampProbe = null
@@ -44,6 +47,41 @@
     return (h >>> 0).toString(36)
   }
   const norm = (s) => s.replace(/\s+/g, ' ').trim()
+  const metaHash = text => text ? hash(norm(text).slice(0, 500).toLowerCase()) : ''
+  const dateRank = { dom: 1, fiber: 2, graphql: 3 }
+
+  function epochDate(epoch) {
+    const now = Date.now() / 1000
+    return Number.isInteger(epoch) && epoch >= now - 3 * 365.25 * 86400 && epoch <= now + 60
+      ? new Date(epoch * 1000).toISOString() : null
+  }
+
+  if (platform === 'facebook') {
+    window.addEventListener('message', event => {
+      if (event.source !== window || event.origin !== location.origin) return
+      if (event.data?.type === 'gjh-fb-fiber-ready') {
+        requestScan()
+        return
+      }
+      if (event.data?.type !== 'gjh-fb-meta' || !Array.isArray(event.data.items)) return
+      for (const item of event.data.items.slice(0, 200)) {
+        if (!epochDate(item?.epoch)) continue
+        for (const [index, key] of [[metaByPostId, item.postId], [metaByTextHash, item.textHash]]) {
+          if (typeof key !== 'string' || !key || key.length > 160) continue
+          index.set(key, item.epoch)
+          if (index.size > 4000) index.delete(index.keys().next().value)
+        }
+      }
+      for (const post of posts.values()) {
+        const date = epochDate(metaByPostId.get(post.postId) ?? metaByTextHash.get(metaHash(post.text)))
+        if (!date || (post.postedAt === date && post.dateSource === 'graphql')) continue
+        Object.assign(post, { postedAt: date, dateSource: 'graphql' })
+        save()
+      }
+      requestScan()
+    })
+    window.postMessage({ type: 'gjh-fb-request-meta' }, location.origin)
+  }
   const own = (container, el) => {
     const boundary = el.closest(cardBoundary)
     return !boundary || boundary.contains(container)
@@ -222,8 +260,18 @@
       }
       if (hasLayout && style.display !== 'contents' &&
           ![...el.getClientRects()].some(rect => rect.width > 0 && rect.height > 0)) return ''
-      return [...el.childNodes].map(node => node.nodeType === Node.TEXT_NODE ? node.data
-        : node.nodeType === Node.ELEMENT_NODE ? read(node) : '').join('')
+      const children = [...el.childNodes].map(node => ({
+        text: node.nodeType === Node.TEXT_NODE ? node.data : node.nodeType === Node.ELEMENT_NODE ? read(node) : '',
+        rect: hasLayout && node.nodeType === Node.ELEMENT_NODE && node.matches('span')
+          ? node.getBoundingClientRect() : null,
+      }))
+      const spans = children.filter(child => child.text && child.rect?.width > 0)
+      if (spans.length > 1 && spans.every(({ rect }) =>
+        rect.top < spans[0].rect.bottom && rect.bottom > spans[0].rect.top)) {
+        spans.sort((a, b) => a.rect.left - b.rect.left)
+        return children.map(child => child.text && child.rect?.width > 0 ? spans.shift().text : child.text).join('')
+      }
+      return children.map(child => child.text).join('')
     }
     return read(element)
   }
@@ -262,16 +310,17 @@
   }
 
   function probeTimestamp(container) {
-    if (activeTimestampProbe || timestampProbes.has(container)) return false
+    const attempts = timestampProbes.get(container) || 0
+    if (activeTimestampProbe || attempts >= 3) return false
     const links = headerElements(container, 'a[href], a[role="link"], a[aria-label], a[title], a[aria-describedby]')
       .filter(link => !link.closest('h2, h3, h4, strong') && !/\/(?:user\/|profile\.php\b)/i.test(link.pathname))
     const link = links.find(el => postPath.test(el.pathname) || displayTimestamp(visibleText(el), Date.now())) ||
       links.find(el => el.getAttribute('href') === '#' || el.matches('[role="link"], [aria-label], [title], [aria-describedby]'))
     if (!link) return false
-    timestampProbes.add(container)
+    timestampProbes.set(container, attempts + 1)
     activeTimestampProbe = {
       container,
-      expiresAt: Date.now() + 400,
+      expiresAt: Date.now() + 900,
       previousTooltips: new Map(portalTooltips().map(el => [el, visibleText(el)])),
     }
     link.dispatchEvent(new window.PointerEvent('pointerover', { bubbles: true }))
@@ -281,16 +330,26 @@
 
   function facebookPost(container) {
     const { url, postId } = permalinkOf(container)
-    const epoch = [...container.querySelectorAll('abbr[data-utime]')].find(el => own(container, el))?.dataset.utime
-    const iso = [...container.querySelectorAll('time[datetime]')].find(el => own(container, el))?.dateTime
-    const postedAt = timestamp(iso) || (/^\d{10}$/.test(epoch || '') ? new Date(Number(epoch) * 1000).toISOString() : facebookDisplayTimestamp(container))
-    return { url, postId, postedAt, text: textOf(container, Boolean(url)), photos: photosOf(container), author: authorOf(container) }
+    const text = textOf(container, Boolean(url))
+    const graphql = epochDate(metaByPostId.get(postId) ?? metaByTextHash.get(metaHash(text)))
+    const fiber = epochDate(Number(container.dataset.gjhCtime))
+    let postedAt = graphql || fiber
+    let dateSource = graphql ? 'graphql' : fiber ? 'fiber' : null
+    if (!postedAt) {
+      const epoch = [...container.querySelectorAll('abbr[data-utime]')].find(el => own(container, el))?.dataset.utime
+      const iso = [...container.querySelectorAll('time[datetime]')].find(el => own(container, el))?.dateTime
+      postedAt = timestamp(iso) || (/^\d{10}$/.test(epoch || '') ? new Date(Number(epoch) * 1000).toISOString() : facebookDisplayTimestamp(container))
+      if (postedAt) dateSource = 'dom'
+    }
+    const sort = new URLSearchParams(location.search).get('sorting_setting') || ''
+    return { url, postId, postedAt, dateSource, sort, text, photos: photosOf(container), author: authorOf(container) }
   }
 
   function scanFacebook() {
     const cards = new Set()
     const previousProbe = activeTimestampProbe
     let expanded = false
+    let probeFiber = false
     for (const container of document.querySelectorAll(facebookCards)) {
       if (container.parentElement?.closest('[role="article"]') || container.matches('[aria-busy="true"]')) continue
       let ancestor = container.parentElement?.closest(facebookCards)
@@ -300,6 +359,11 @@
       const post = facebookPost(container)
       if (!post.text && !post.photos.length) continue
       cards.add(container)
+      const identity = post.postId || metaHash(post.text)
+      if (!container.dataset.gjhCtime && fiberProbes.get(container) !== identity) {
+        fiberProbes.set(container, identity)
+        probeFiber = true
+      }
 
       // A linkless excerpt and its full text hash differently.
       const draft = expansionDrafts.get(container)
@@ -315,11 +379,12 @@
         if (!timestampTimer) timestampTimer = setTimeout(() => {
           timestampTimer = 0
           requestScan()
-        }, 275)
+        }, 900)
       }
       if (expandSeeMore(container, post)) expanded = true
     }
-    // Finish reading this card's tooltip before dispatching a hover for another card.
+    if (probeFiber) window.postMessage({ type: 'gjh-fb-probe-fiber' }, location.origin)
+    // Keep harvesting while a hover is pending, including cards that unmount on fast scroll.
     if (previousProbe && !timestampTimer) {
       activeTimestampProbe = null
       requestScan()
@@ -410,10 +475,13 @@
       const text = post.text.length > existing.text.length ? post.text : existing.text
       const url = post.url || existing.url
       const postId = post.postId || existing.postId
-      const postedAt = post.postedAt || existing.postedAt
+      const upgradeDate = post.postedAt && (platform !== 'facebook' || !existing.postedAt ||
+        (dateRank[post.dateSource] || 0) > (dateRank[existing.dateSource] || 0))
+      const postedAt = upgradeDate ? post.postedAt : existing.postedAt
+      const dateSource = upgradeDate ? post.dateSource : existing.dateSource
       if (photos.length !== existing.photos.length || text !== existing.text ||
-          url !== existing.url || postId !== existing.postId || postedAt !== existing.postedAt) {
-        Object.assign(existing, { text, url, postId, postedAt, photos })
+          url !== existing.url || postId !== existing.postId || postedAt !== existing.postedAt || dateSource !== existing.dateSource) {
+        Object.assign(existing, { text, url, postId, postedAt, dateSource, photos })
         if (th) textIndex.set(th, existingKey)
         save()
       }
@@ -507,8 +575,8 @@
   }
 
   function payload(post) {
-    const { url, postId, postedAt, text, photos, group, author, captured_at } = post
-    return { platform, url, postId, postedAt: postedAt || null, text, photos, group, author, captured_at }
+    const { url, postId, postedAt, text, photos, group, author, captured_at, sort, dateSource } = post
+    return { platform, url, postId, postedAt: postedAt || null, text, photos, group, author, captured_at, sort, dateSource }
   }
 
   function download() {

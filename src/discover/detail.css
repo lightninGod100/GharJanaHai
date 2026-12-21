@@ -61,7 +61,7 @@ img{display:block;max-width:100%}
 .pill.approx{background:var(--sienna-wash);border-color:#ecd3ba;color:var(--sienna)}
 .pill.approx i{background:transparent;border:1.5px dashed var(--sienna)}
 .pill.fresh i{background:var(--gold-deep);box-shadow:0 0 0 3px var(--gold-wash)}
-.pill.broker{background:var(--sienna);border-color:var(--sienna);color:#fff}
+.pill.broker{background:#fbf1e6;border-color:#e2b98f;color:var(--sienna)}
 .pill.src{background:var(--parchment)}
 .pill.live-viewers{background:#e7f5ed;border-color:#acd8bf;color:#14613c}
 .pill.live-viewers i{background:#168454}
