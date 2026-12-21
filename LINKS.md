@@ -36,7 +36,7 @@
 | NoBroker Pune (`nobroker_pune`) | Active automated pull (`6h`, JSON-LD `ItemList`, zero LLM cost) | [Pune flats](https://www.nobroker.in/flats-for-rent-in-pune_pune) |
 | NoBroker Pune PGs (`nobroker_pg_pune`) | Active automated pull (`6h`, HTML detail link parser, zero LLM cost) | [Pune PGs](https://www.nobroker.in/pg-in-pune_pune) |
 | MagicBricks Pune (`magicbricks_pune`) | Active automated pull (`6h`, JSON-LD `ItemList`, zero LLM cost) | [Pune rentals](https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune) |
-| RentMeUp Pune (`rentmeup_pune`) | Connector in progress (public Pune page + detail-page JSON-LD `Apartment`, zero LLM cost). `/property-listing` AJAX is disallowed by robots.txt. | [Pune flats & rooms](https://rentmeup.in/flats-and-rooms-in-pune) |
+| RentMeUp Pune (`rentmeup_pune`) | Active automated pull (`6h`, public Pune page + detail-page JSON-LD `Apartment`, zero LLM cost). `/property-listing` AJAX is disallowed by robots.txt. | [Pune flats & rooms](https://rentmeup.in/flats-and-rooms-in-pune) |
 | Housing.com Pune | Direct fetch blocked (`HTTP 406`). Manual Chrome capture only. | [Pune flats](https://housing.com/rent/flats-for-rent-in-pune-maharashtra-P2r4v3l89o8g8k0) |
 | 99acres Pune | Direct fetch blocked (`HTTP 410`). Manual Chrome capture only. | [Pune rentals](https://www.99acres.com/rent-property-in-pune-ffid) |
 | ZoloStays Pune PGs | Direct fetch timed out. Manual capture or future feed. | [Pune PGs](https://www.zolostays.com/pgs-in-pune) |
