@@ -21,3 +21,21 @@ test('curator filters are reflected in the URL and can be cleared', async ({ pag
   await expect(page.getByText('No listings match')).toBeVisible()
   await expect(page.getByLabel('Platform').locator('option:checked')).toHaveText('Reddit (0)')
 })
+
+test('curator can open the Expired tab and search its queue', async ({ page }) => {
+  const { session } = await auth('CURATOR')
+  await page.addInitScript(({ key, session }) => {
+    localStorage.setItem(key, JSON.stringify(session))
+    localStorage.setItem('gharjanahai:disclaimer-v1', '1')
+  }, { key: `sb-${devRef}-auth-token`, session })
+  await page.goto('/curator')
+  const expired = page.getByRole('button', { name: /^Expired / })
+  await expired.click()
+  await expect(expired).toHaveAttribute('aria-pressed', 'true')
+  await expect(page).toHaveURL(/status=expired/)
+  await expect(page.getByLabel('Platform', { exact: true })).toBeVisible()
+  await expect(page.getByLabel('Issue', { exact: true })).toBeVisible()
+  await page.getByRole('searchbox').fill('No matching expired curator fixture')
+  await expect(page).toHaveURL(/status=expired&q=No\+matching\+expired\+curator\+fixture/)
+  await expect(page.getByText('No listings match')).toBeVisible()
+})

@@ -23,6 +23,7 @@ const tabs = {
   pending: 'Pending',
   needs_changes: 'Needs changes',
   approved: 'Approved',
+  expired: 'Expired',
   incomplete: 'Incomplete',
   reports: 'Reports',
 } as const

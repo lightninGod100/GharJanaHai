@@ -49,3 +49,54 @@ it('hides synthetic submissions from the queue and facets until opted in', async
     fixtureQuery(`delete from private.share_requests where id = '${id}' and owner_id = '${session.user.id}'`)
   }
 }, 90_000)
+
+it('moves stale pending and needs-changes submissions into the expired queue', async () => {
+  const { session } = await auth('CURATOR')
+  const title = '[Test] Expired queue ' + randomUUID()
+  const expiredPending = randomUUID()
+  const expiredNeedsChanges = randomUUID()
+  const undatedPending = randomUUID()
+  const freshNeedsChanges = randomUUID()
+  fixtureQuery(`insert into private.share_requests (id, owner_id, create_key, state, input_kind, flags, preview)
+    select fixtures.id, '${session.user.id}', gen_random_uuid(), fixtures.state, 'paste', array['broker'],
+      jsonb_build_object('title', '${title}', 'posted_on', fixtures.posted_on)
+    from (values
+      ('${expiredPending}'::uuid, 'pending', current_date - 30),
+      ('${expiredNeedsChanges}'::uuid, 'needs_changes', current_date - 30),
+      ('${undatedPending}'::uuid, 'pending', null),
+      ('${freshNeedsChanges}'::uuid, 'needs_changes', current_date)
+    ) fixtures(id, state, posted_on)`)
+  try {
+    const list = async (status: string, filters: object = {}) => {
+      const response = await rpc('list_curation_v2', {
+        p_query: { status, q: title, show_test: true, ...filters },
+      }, session.access_token)
+      expect(response.status).toBe(200)
+      return response.data
+    }
+    const [pending, needsChanges, expired, all, hidden] = await Promise.all([
+      list('pending'),
+      list('needs_changes'),
+      list('expired', { platform: 'direct', flag: 'expired' }),
+      list('all'),
+      list('expired', { show_test: false }),
+    ])
+    expect(pending.items.map((item: { id: string }) => item.id)).toEqual([undatedPending])
+    expect(needsChanges.items.map((item: { id: string }) => item.id)).toEqual([freshNeedsChanges])
+    expect(expired.items).toHaveLength(2)
+    expect(expired.items).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: expiredPending, state: 'pending', flags: ['broker', 'expired'] }),
+      expect.objectContaining({ id: expiredNeedsChanges, state: 'needs_changes', flags: ['broker', 'expired'] }),
+    ]))
+    for (const item of expired.items) expect(item).not.toHaveProperty('is_expired')
+    expect(expired.counts.filtered_total).toBe(2)
+    expect(expired.counts.expired).toBeGreaterThanOrEqual(2)
+    expect(expired.available_flags).toEqual([{ flag: 'broker', count: 2 }, { flag: 'expired', count: 2 }])
+    expect(expired.available_platforms).toEqual([{ platform: 'direct', count: 2 }])
+    expect(all.counts.filtered_total).toBe(4)
+    expect(hidden.items).toEqual([])
+  } finally {
+    fixtureQuery(`delete from private.share_requests where id in
+      ('${expiredPending}', '${expiredNeedsChanges}', '${undatedPending}', '${freshNeedsChanges}')`)
+  }
+}, 90_000)

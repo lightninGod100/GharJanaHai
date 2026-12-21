@@ -28,13 +28,13 @@ async function call<T>(name:string,args:Record<string,unknown>,signal?:AbortSign
   return result.data as T
 }
 export const isCurator=(signal?:AbortSignal)=>call<boolean>('curation_role',{},signal)
-export type QueueStatus = 'pending' | 'needs_changes' | 'approved'
+export type QueueStatus = 'pending' | 'needs_changes' | 'approved' | 'expired'
 export type QueueCursor = { created_at: string; id: string }
 export type QueueFilters = { status: QueueStatus; q?: string; platform?: Platform; flag?: string; show_test?: boolean }
 export type QueuePage = {
   items: QueueItem[]
   next_cursor: QueueCursor | null
-  counts: Record<QueueStatus | 'filtered_total', number>
+  counts: Record<Exclude<QueueStatus, 'expired'> | 'filtered_total', number> & { expired?: number }
   available_flags: { flag: string; count: number }[]
   available_platforms?: { platform: Platform; count: number }[]
 }
