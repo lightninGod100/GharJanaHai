@@ -2,6 +2,12 @@
 
 Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Check the participant kit for the required submission format. [Official event page](https://www.geeksforgeeks.org/build-with-codex)
 
+## 2026-12-22 RentMeUp detail-ID backfill
+
+- Added a dry-run-first detail walker. It submits only new Pune listings within the existing 29-day window to the regular ingest runner. Bangalore listings use a Postgres-owned private archive with source photo URLs and no public database interface.
+- The read-only live walk covered IDs 1–1046 in 534.746 seconds. It found 1,007 listings, 39 missing IDs, and zero errors. Of 167 Pune listings, 13 were within the publication window and five were new (964, 965, 967, 974, 975). It found 357 Bangalore listings for the archive.
+- Production build, changed-file ESLint, and 101 ingest tests passed, including the hosted RentMeUp source check. PostgreSQL 17 passed archive access checks for anon, authenticated, and curator roles and preserved Unicode and first-seen time on upsert. The hosted archive test reached Dev and returned relation missing before migration. Repository-wide ESLint reports 26 existing errors.
+
 ## 2026-12-22 RentMeUp Pune
 
 - Added six-hour polling of the public Pune page. The connector skips known IDs, reads listing JSON-LD, and uses the posted date, original link, and gallery in the existing screening and publishing pipeline. Extraction and gallery selection use no generative model calls.

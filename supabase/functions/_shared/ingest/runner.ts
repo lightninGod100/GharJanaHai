@@ -7,6 +7,7 @@ import {
 } from './connectors.ts'
 import { resolvePin, type Rpc } from './geocode.ts'
 import { checkListingText, probeListing, recheckPendingIngest, rentInSource, runLiveListingChecks, saleEvidence } from './listing-quality.ts'
+import { fetchRentMeUpBackfillDetail, inPublishWindow } from './rentmeup-backfill.ts'
 import { scoreRentRichness } from './richness.ts'
 import {
   bhkFromText, extractIndianPhones, hmacHex, isRentalRelevant, matchLocality, normText, redactPhones,
@@ -349,7 +350,7 @@ export function createIngestProcessor(config: IngestConfig) {
           flags.push('date_estimated')
         } else flags.push('date_unconfirmed')
       }
-      else if (posted > now || posted < now - 29 * 86_400_000) flags.push('date_outside_publish_window')
+      else if (!inPublishWindow(posted, now)) flags.push('date_outside_publish_window')
       if (hasOnlyPublishableFlags()) {
         const result = await checkListingText(text, config.openAIKey ?? '', providerFetch)
         if (result.reason || result.retry) flags.push(result.reason ?? 'moderation_unavailable')
@@ -386,7 +387,7 @@ export function createIngestPollHandler(config: IngestConfig) {
 
   async function runSource(
     source: Source, localities: Locality[], budgetSignal: AbortSignal, providerFetch: typeof fetch,
-    backfill?: NextFlatBackfill,
+    backfill?: NextFlatBackfill, rentMeUpCandidate?: RawCandidate,
   ) {
     const stats: Stats = {
       http_status: null, fetched: 0, new_items: 0, dup_items: 0, skipped_items: 0,
@@ -411,7 +412,9 @@ export function createIngestPollHandler(config: IngestConfig) {
       if (!['tg_channel', 'portal_search', 'reddit_api'].includes(source.kind)) {
         throw new Error('Unsupported pull source kind')
       }
-      const result = source.kind === 'tg_channel'
+      const result = rentMeUpCandidate
+        ? { status: 'ok' as const, items: [rentMeUpCandidate], httpStatus: 200 }
+        : source.kind === 'tg_channel'
         ? await fetchTelegramChannel(source.handle, source.config, source.cursor, providerFetch)
         : source.kind === 'portal_search'
           ? await fetchPortalSearch(source.handle, source.config, providerFetch, backfill, alreadyIngested)
@@ -527,17 +530,40 @@ export function createIngestPollHandler(config: IngestConfig) {
       try { return reply(await recheckPendingIngest(rpc, handle, after, config.openAIKey, providerFetch), 200) }
       catch { return reply({ error: 'Pending ingest check failed' }, 503) }
     }
+    let rentMeUpCandidate: RawCandidate | undefined
+    if (body.action === 'rentmeup_backfill') {
+      const id = body.id
+      if (typeof id !== 'string' || !/^[1-9]\d{0,14}$/.test(id) || backfill !== undefined) {
+        return reply({ error: 'Invalid RentMeUp backfill request' }, 400)
+      }
+      try {
+        const detail = await fetchRentMeUpBackfillDetail(id, providerFetch, Date.now())
+        if (detail.kind !== 'pune') return reply({ status: 'skipped' }, 200)
+        rentMeUpCandidate = detail.candidate
+      } catch {
+        return reply({ error: 'RentMeUp detail unavailable' }, 502)
+      }
+    }
     let sources: Source[]
     let localities: Locality[]
     try {
       localities = await loadLocalities()
       const claims = await rpc('ingest_claim_sources', {
-        p_force: backfill ? true : body.force ?? false, p_handles: backfill ? ['nextflat_pune'] : body.handles ?? null,
+        p_force: backfill || rentMeUpCandidate ? true : body.force ?? false,
+        p_handles: rentMeUpCandidate ? ['rentmeup_pune'] : backfill ? ['nextflat_pune'] : body.handles ?? null,
       })
       if (!Array.isArray(claims) || !claims.every(isSource)) throw new Error('Invalid ingest claims')
       sources = claims
     } catch {
       return reply({ error: 'Ingest queue unavailable' }, 503)
+    }
+
+    if (rentMeUpCandidate) {
+      const source = sources.find(source => source.handle === 'rentmeup_pune' && source.kind === 'portal_search')
+      if (!source) return reply({ error: 'RentMeUp source is busy, paused, or disabled' }, 409)
+      const run = await runSource(source, localities, budgetSignal, providerFetch, undefined, rentMeUpCandidate)
+      const status = Object.keys(run.stages)[0] ?? run.status
+      return reply({ status }, !run.finalized || run.status !== 'ok' ? 503 : 200)
     }
 
     const runs = await Promise.all(sources.map((source) => runSource(source, localities, budgetSignal, providerFetch, backfill)))

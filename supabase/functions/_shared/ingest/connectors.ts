@@ -64,7 +64,7 @@ export function isNextFlatBackfill(value: unknown): value is NextFlatBackfill {
 
 const recentMs = 29 * 24 * 60 * 60 * 1000
 const handlePattern = /^[a-z0-9_]+$/i
-const portalHeaders = {
+export const portalHeaders = {
   Accept: 'text/html',
   'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
 }
@@ -533,21 +533,47 @@ export function rentMeUpListingLink(value: string) {
   return match?.[1] ? { id: match[1], url: url.origin + url.pathname.replace(/\/$/, '') } : null
 }
 
-export function parseRentMeUpDetail(html: string, link: NonNullable<ReturnType<typeof rentMeUpListingLink>>, access: string): RawCandidate | null {
+export type RentMeUpLink = NonNullable<ReturnType<typeof rentMeUpListingLink>>
+
+export function readRentMeUpData(html: string, id: string) {
   const data = jsonScripts(html, tag => attr(tag, 'type').toLowerCase() === 'application/ld+json')
     .find(value => isRecord(value) && value['@type'] === 'Apartment' &&
-      rentMeUpListingLink(textValue(value.url))?.id === link.id)
-  if (!isRecord(data) || !isRecord(data.offers)) return null
-  const day = textValue(data.offers.validFrom)
+      rentMeUpListingLink(textValue(value.url))?.id === id)
+  return isRecord(data) ? data : null
+}
+
+export function rentMeUpFields(data: Record<string, unknown>) {
+  const offers = isRecord(data.offers) ? data.offers : {}
+  const day = textValue(offers.validFrom)
   const utcDay = new Date(day + 'T00:00:00Z')
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !Number.isFinite(utcDay.getTime()) || utcDay.toISOString().slice(0, 10) !== day) return null
-  const { businessFunction, priceCurrency } = data.offers
+  const postedAt = /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(utcDay.getTime()) &&
+      utcDay.toISOString().slice(0, 10) === day ? new Date(day + 'T00:00:00+05:30').toISOString() : null
+  const photoUrls = new Set<string>()
+  for (const raw of Array.isArray(data.image) ? data.image : [data.image]) {
+    if (typeof raw !== 'string' || !raw.trim() || !URL.canParse(raw, rentMeUpOrigin)) continue
+    const url = new URL(raw, rentMeUpOrigin)
+    if (url.protocol === 'https:' && !url.username && !url.password) photoUrls.add(url.href)
+  }
+  const { longitude, latitude } = isRecord(data.geo) ? data.geo : {}
+  return {
+    offers, postedAt, photoUrls: [...photoUrls],
+    title: textValue(data.name), description: decodeEntities(textValue(data.description)),
+    address: isRecord(data.address) ? data.address : {},
+    rent: rentAmount(offers.price),
+    longitude: typeof longitude === 'number' && Number.isFinite(longitude) ? longitude : null,
+    latitude: typeof latitude === 'number' && Number.isFinite(latitude) ? latitude : null,
+  }
+}
+
+export function parseRentMeUpDetail(html: string, link: RentMeUpLink, access: string,
+  data = readRentMeUpData(html, link.id)): RawCandidate | null {
+  if (!data) return null
+  const { offers, postedAt, title, description, address, rent, photoUrls, longitude, latitude } = rentMeUpFields(data)
+  if (!postedAt) return null
+  const { businessFunction, priceCurrency } = offers
   if ((textValue(priceCurrency) && priceCurrency !== 'INR') ||
     (textValue(businessFunction) && !/[/#]LeaseOut$/i.test(textValue(businessFunction)))) return null
 
-  const title = textValue(data.name)
-  const description = decodeEntities(textValue(data.description))
-  const address = isRecord(data.address) ? data.address : {}
   const locality = textValue(address.addressLocality)
   const street = textValue(address.streetAddress)
   const stats = new Map<string, string>()
@@ -559,21 +585,15 @@ export function parseRentMeUpDetail(html: string, link: NonNullable<ReturnType<t
   const category: Category = /\b(?:pg|paying guest|hostel)\b/i.test(categoryText) ? 'pg'
     : /\broom\b/i.test(categoryText) && !/\bflat\b/i.test(categoryText) ? 'room' : 'flat'
   const furnishing = (stats.get('furnishing') ?? '').toLowerCase().replace(/[\s-]/g, '')
-  const rent = rentAmount(data.offers.price)
-  const photoUrls = new Set<string>()
-  for (const raw of Array.isArray(data.image) ? data.image : [data.image]) {
-    if (typeof raw !== 'string' || !raw.trim() || !URL.canParse(raw, rentMeUpOrigin)) continue
-    const url = new URL(raw, rentMeUpOrigin)
-    if (url.origin === rentMeUpOrigin && !url.username && !url.password &&
-      /^\/assets\/images\/uploads\/[a-z0-9_-]+\.(?:jpe?g|webp)$/i.test(url.pathname)) photoUrls.add(url.href)
-    if (photoUrls.size === 3) break
-  }
-  const { longitude, latitude } = isRecord(data.geo) ? data.geo : {}
+  const candidatePhotos = photoUrls.filter(raw => {
+    const url = new URL(raw)
+    return url.origin === rentMeUpOrigin && /^\/assets\/images\/uploads\/[a-z0-9_-]+\.(?:jpe?g|webp)$/i.test(url.pathname)
+  }).slice(0, 3)
   return {
     external_id: link.id, canonical_url: link.url, access,
-    posted_at: new Date(day + 'T00:00:00+05:30').toISOString(), source_dated: true,
+    posted_at: postedAt, source_dated: true,
     raw_text: [title, locality, street, rent === null ? '' : 'Rent: \u20b9' + rent, description].filter(Boolean).join('\n'),
-    ...(photoUrls.size && { photo_urls: [...photoUrls] }),
+    ...(candidatePhotos.length && { photo_urls: candidatePhotos }),
     ...(typeof longitude === 'number' && typeof latitude === 'number' && Number.isFinite(longitude) && Number.isFinite(latitude)
       && { source_point: [longitude, latitude] }),
     structured: {
