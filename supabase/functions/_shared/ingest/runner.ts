@@ -7,6 +7,7 @@ import {
 } from './connectors.ts'
 import { resolvePin, type Rpc } from './geocode.ts'
 import { checkListingText, probeListing, recheckPendingIngest, rentInSource, runLiveListingChecks, saleEvidence } from './listing-quality.ts'
+import { scoreRentRichness } from './richness.ts'
 import {
   bhkFromText, extractIndianPhones, hmacHex, isRentalRelevant, matchLocality, normText, redactPhones,
   safetyFlags, sha256Hex, type Locality,
@@ -306,12 +307,18 @@ export function createIngestProcessor(config: IngestConfig) {
     }
     const pin = await resolvePin(locality, extraction.society, trackGeoBudget, config.geoapifyKey, providerFetch, candidate.external_id)
     const rent = getRent(extraction.charges)
+    const richness = rent === null ? scoreRentRichness(extraction, text, rawText, {
+      precision: pin.precision, hasPhotos: Boolean(candidate.photo_urls?.length),
+      hasPhone: phones.length > 0, isBroker: flags.includes('broker'),
+    }) : null
     const title = titleFor(category, locality.name, extraction.bhk).slice(0, 180)
-    const hasOnlyPublishableFlags = () => flags.every(flag => flag === 'broker' || flag === 'date_estimated')
+    const hasOnlyPublishableFlags = () => flags.every(flag =>
+      flag === 'broker' || flag === 'date_estimated' || flag === 'rent_on_request')
     const shadowEligible = flags.length === 0 && rent !== null && rent > 0 && pin.precision === 'exact_society' &&
       candidate.access.startsWith('Public') && Boolean(candidate.canonical_url)
     if (config.autoPublish) {
-      if (rent === null || !rentInSource(text, rent)) flags.push('rent_unconfirmed')
+      if (rent === null) flags.push(richness?.qualifies ? 'rent_on_request' : 'rent_unconfirmed')
+      else if (!rentInSource(text, rent)) flags.push('rent_unconfirmed')
       if (saleEvidence(text)) flags.push('sale_candidate')
       const verificationUrl = candidate.verification_url ?? candidate.canonical_url
       if (!verificationUrl) flags.push(skipSourceFetch ? 'source_link_missing' : 'source_unverified')
@@ -341,6 +348,9 @@ export function createIngestProcessor(config: IngestConfig) {
 
     return save('queued', {
       ...extracted, ...pin, locality_id: locality.id, category, rent_inr: rent, bhk: extraction.bhk,
+      extraction: richness ? {
+        ...extraction, richness_score: richness.richness_score, amenity_count: richness.amenity_count,
+      } : extraction,
       would_auto_publish: config.autoPublish ? ready : shadowEligible,
       preview: {
         title, locality_id: locality.id, category, rent_basis: extraction.rent_basis,

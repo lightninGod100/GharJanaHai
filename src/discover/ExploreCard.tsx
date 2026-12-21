@@ -12,7 +12,7 @@ import { isMagicBricksDetailUrl } from '../../supabase/functions/_shared/ingest/
 
 export function ledger(card: Card) {
   const { monthly, signing } = calculateCosts(card.charges,card.rent_basis)
-  const knownMonthly = card.rent_inr !== null ? Math.max(monthly.amount,card.rent_inr) : monthly.amount || null
+  const knownMonthly = card.rent_inr === null ? null : Math.max(monthly.amount,card.rent_inr)
   return {
     monthly: knownMonthly, signing: signing.complete || signing.amount > 0 ? signing.amount : null,
     monthlyLabel: knownMonthly === null ? 'Rent on inquiry' : card.cost_complete && monthly.complete ? 'Monthly total' : 'Known monthly',

@@ -32,7 +32,11 @@ function setup({ duplicates = 0, defer = false, photoFailure }: {
       case 'claim_chrome_push_batch': return Response.json(inbox.slice(0, params.p_limit))
       case 'finish_chrome_push_item': return Response.json(true)
       case 'ingest_chrome_source': return Response.json(params.p_handle)
-      case 'ingest_localities': return Response.json([{ id: 'kharadi', name: 'Kharadi', lng: 73.94, lat: 18.55, aliases: [] }])
+      case 'ingest_localities': return Response.json([
+        { id: 'kharadi', name: 'Kharadi', lng: 73.94, lat: 18.55, aliases: [] },
+        { id: 'aundh', name: 'Aundh', lng: 73.81, lat: 18.56, aliases: [] },
+        { id: 'viman-nagar', name: 'Viman Nagar', lng: 73.91, lat: 18.57, aliases: [] },
+      ])
       case 'ingest_check_item': return Response.json({ duplicate: false, reason: 'external_id', phone_clusters_30d: 0 })
       case 'ingest_reserve_budget': return Response.json(!defer)
       case 'ingest_save_item': return Response.json({ id: 'item', stage: params.p_item.stage })
@@ -55,14 +59,14 @@ function setup({ duplicates = 0, defer = false, photoFailure }: {
     if (url.endsWith('/responses')) {
       const rent = Number(String(init?.body).match(/Rent (\d+)/)?.[1])
       const extraction = {
-        post_intent: 'rent_offer', category: 'flat', locality: 'Kharadi', rent_basis: 'flat',
+        post_intent: 'rent_offer', category: 'flat', locality: null, rent_basis: 'flat',
         title: null, city: 'Pune', society: null, phone: null,
         charges: rent ? [{
           type: 'rent', state: 'amount', amount_inr: rent, due: 'monthly',
           multiplier_months: null, multiplier_basis: null, first_payment_at_signing: null,
         }] : [],
         household: {
-          gender: null, furnishing: null, diet: null, vibe: null,
+          gender: null, furnishing: String(init?.body).includes('Fully furnished') ? 'furnished' : null, diet: null, vibe: null,
           no_smoking: null, no_alcohol: null, attached_washroom: null,
         },
       }
@@ -84,6 +88,36 @@ function setup({ duplicates = 0, defer = false, photoFailure }: {
 }
 
 describe('chrome push', () => {
+  it('publishes a detailed unpriced listing but holds sparse posts and missed rent amounts', async () => {
+    const { post, drain, backendFetch, providerFetch } = setup()
+    const detailed = 'Fully furnished 1BHK flat for rent in Aundh, near the fire station. Direct owner, no brokers. ' +
+      'Available from 2027-01-01 for a working couple. Wardrobe, cupboard, fridge, washing machine, AC, geyser, sofa and bed. ' +
+      'The bedroom faces the courtyard and the kitchen has a separate utility area. DM for rent or call 9876543210.'
+    await post([
+      { ...offers[0], postedAt: now(), text: detailed },
+      { ...offers[1], postedAt: now(), text: '1 bhk for rent in viman nagar' },
+      { ...offers[2], postedAt: now(), text: detailed + ' Rent: ₹18,000.' },
+    ])
+
+    expect(await (await drain()).json()).toMatchObject({ published: 1, queued: 2, errors: 0 })
+    const saved = Object.fromEntries(backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_save_item'))
+      .map(([, init]) => {
+        const item = JSON.parse(String(init?.body)).p_item
+        return [item.external_id, item]
+      }))
+    const { ab12: rich, '123': sparse, 'abc:12': missed } = saved
+    expect(rich).toMatchObject({
+      flags: ['rent_on_request'], would_auto_publish: true, rent_inr: null, preview: { charges: [] },
+      extraction: { amenity_count: 7 },
+    })
+    expect(rich.extraction.richness_score).toBeGreaterThanOrEqual(12)
+    expect(sparse).toMatchObject({ flags: ['rent_unconfirmed'], would_auto_publish: false })
+    expect(sparse.extraction.richness_score).toBeLessThanOrEqual(3)
+    expect(missed).toMatchObject({ flags: ['rent_unconfirmed'], would_auto_publish: false, rent_inr: null })
+    expect(missed.extraction.richness_score).toBeGreaterThanOrEqual(12)
+    expect(providerFetch.mock.calls.filter(([url]) => String(url).endsWith('/moderations'))).toHaveLength(1)
+  })
+
   it('allows preflight without credentials and rejects an invalid secret', async () => {
     const { handler, post, drain } = setup()
     const preflight = await handler(new Request('https://edge.example', { method: 'OPTIONS' }))
@@ -171,6 +205,7 @@ describe('chrome push', () => {
     expect(await (await drain()).json()).toMatchObject({ published: 2, queued: 2, errors: 0 })
     const saved = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_save_item'))
       .map(([, init]) => JSON.parse(String(init?.body)).p_item)
+      .sort((a, b) => a.external_id.localeCompare(b.external_id))
     expect(saved).toMatchObject([
       ...Array.from({ length: 2 }, () => ({
         posted_at: null, seen_at: captured_at, flags: ['broker', 'date_estimated'],
