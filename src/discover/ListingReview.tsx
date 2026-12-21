@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState, type RefObject } from 'react'
+import { useRef, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { resolveReport, type ListingReport } from '../curation/data'
-import { flagLabel, httpsUrl, postedLabel } from '../curation/presentation'
+import { flagLabel, httpsUrl } from '../curation/presentation'
 import { supabase } from '../supabase'
 import { DevUnpublish } from './DevUnpublish'
 import { platforms, type Platform } from './catalog'
@@ -127,108 +127,14 @@ function PlatformBadge({ platform }: { platform?: Platform }) {
   return platform && <span className="curation-chip platform">{platforms[platform]}</span>
 }
 
-function ReviewRow({ entry, open }: { entry: Entry; open: (button: HTMLButtonElement) => void }) {
-  return <article className="curation-row">
-    <button type="button" className="curation-row-open dev-review-row" aria-haspopup="dialog"
-      onClick={event => open(event.currentTarget)}>
-      <span className="curation-row-heading"><strong>{entry.title}</strong><PlatformBadge platform={entry.platform}/></span>
-      <span className="curation-chips">
-        <span className="curation-chip issue">{entry.label}</span>
-        {entry.isTest && <span className="curation-chip">Test</span>}
-        {!entry.available && <span className="curation-chip dev-review-unavailable">Listing unavailable</span>}
-      </span>
-      <time className="curation-date curation-muted" dateTime={entry.timestamp}>{postedLabel(entry.timestamp)}</time>
-    </button>
-    {entry.source && <a className="curation-original" href={entry.source} target="_blank" rel="noopener noreferrer"
-      aria-label={`Open original post for ${entry.title}`} onClick={event => event.stopPropagation()}>↗</a>}
-  </article>
-}
-
 const timestampFormat = new Intl.DateTimeFormat('en-IN', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
 })
 
-function ListingReviewDialog({ entry, close, opener, fallbackFocus }: {
-  entry: Entry
-  close: () => void
-  opener: HTMLButtonElement
-  fallbackFocus: RefObject<HTMLHeadingElement | null>
-}) {
-  const dialog = useRef<HTMLDialogElement>(null)
-  const closeButton = useRef<HTMLButtonElement>(null)
-  const backdrop = useRef(false)
+function ReviewRow({ entry }: { entry: Entry }) {
+  const cache = useQueryClient()
   const lock = useRef(false)
   const [busy, setBusy] = useState(false)
-
-  useEffect(() => {
-    const element = dialog.current
-    if (!element) return
-    element.showModal()
-    closeButton.current?.focus()
-    return () => {
-      element.close()
-      if (opener.isConnected) opener.focus()
-      else fallbackFocus.current?.focus()
-    }
-  }, [opener, fallbackFocus])
-
-  function dismiss() {
-    if (!lock.current) close()
-  }
-
-  return <dialog ref={dialog} className="curation-dialog dev-review-dialog" aria-labelledby="dev-review-dialog-title"
-    onCancel={event => { event.preventDefault(); dismiss() }}
-    onPointerDown={event => { backdrop.current = event.target === event.currentTarget }}
-    onClick={event => {
-      if (backdrop.current && event.target === event.currentTarget) dismiss()
-      backdrop.current = false
-    }}>
-    <div className="curation-dialog-layout">
-      <header className="curation-dialog-header">
-        <div>
-          <h2 id="dev-review-dialog-title">{entry.title}</h2>
-          <div className="curation-chips">
-            <PlatformBadge platform={entry.platform}/>
-            <span className="curation-chip issue">{entry.label}</span>
-            {!entry.available && <span className="curation-chip dev-review-unavailable">Listing unavailable</span>}
-          </div>
-          {entry.available && <a className="curation-context-link" href={'/listing/' + entry.listingId}
-            target="_blank" rel="noopener noreferrer">Open live listing ↗</a>}
-        </div>
-        <button ref={closeButton} type="button" className="curation-dialog-close" aria-label="Close review"
-          disabled={busy} onClick={dismiss}>×</button>
-      </header>
-      <ErrorBoundary variant="inline" message="Could not open this review.">
-        <div className="curation-dialog-body dev-review-dialog-body">
-          <section className="curation-detail-panel" aria-label="Review evidence">
-            <p>{entry.explanation}</p>
-            <dl className="curation-summary">
-              <dt>{'revision' in entry.action ? 'Checked' : 'Reported'}</dt>
-              <dd><time dateTime={entry.timestamp}>{Number.isFinite(Date.parse(entry.timestamp))
-                ? timestampFormat.format(new Date(entry.timestamp)) + ' IST' : 'Date unknown'}</time></dd>
-              {entry.source && <>
-                <dt>Original source</dt>
-                <dd><a href={entry.source} target="_blank" rel="noopener noreferrer">{entry.source}</a></dd>
-              </>}
-              {entry.destination && entry.destination !== entry.source && <>
-                <dt>Final destination</dt>
-                <dd><a className={entry.issue === 'different_destination' ? 'curation-issue-text' : undefined}
-                  href={entry.destination} target="_blank" rel="noopener noreferrer">{entry.destination}</a></dd>
-              </>}
-            </dl>
-            {entry.note && <><h3>Report note</h3><p className="dev-review-note">{entry.note}</p></>}
-          </section>
-        </div>
-        <ReviewActions entry={entry} close={close} lock={lock} busy={busy} setBusy={setBusy}/>
-      </ErrorBoundary>
-    </div>
-  </dialog>
-}
-
-function ReviewActions({ entry, close, lock, busy, setBusy }: {
-  entry: Entry; close: () => void; lock: RefObject<boolean>; busy: boolean; setBusy: (busy: boolean) => void
-}) {
-  const cache = useQueryClient()
   const [error, setError] = useState('')
   const action = entry.action
   const automated = 'revision' in action
@@ -246,14 +152,13 @@ function ReviewActions({ entry, close, lock, busy, setBusy }: {
         if (error) throw error
         if (data !== true) {
           await cache.invalidateQueries({ queryKey: reviewKey })
-          setError('This review changed. Close it and check the latest evidence.')
+          setError('This review changed. Check the latest evidence.')
           return
         }
       } else {
         await resolveReport(action.reportId, 'dismiss')
       }
       await cache.invalidateQueries({ queryKey: reviewKey })
-      close()
     } catch {
       setError(automated ? 'Could not keep the listing. Try again.' : 'Could not dismiss this report. Try again.')
     } finally {
@@ -262,17 +167,49 @@ function ReviewActions({ entry, close, lock, busy, setBusy }: {
     }
   }
 
-  return <footer className="curation-dialog-footer">
-    {error && <p role="alert">{error}</p>}
-    {busy && <p role="status">Saving review…</p>}
-    <div className="dev-review-actions">
-      <button type="button" className="dev-review-secondary" disabled={busy} onClick={() => void resolve()}>
-        {automated ? 'Keep listing' : 'Dismiss'}
-      </button>
-      {(automated || (action.kind !== 'claim' && entry.available)) && <DevUnpublish id={entry.listingId}
-        reportId={automated ? undefined : action.reportId} reviewAction={{ lock, busy, setBusy }} onSuccess={close}/>}
+  return <article className="curation-row dev-review-row">
+    <div className="dev-review-evidence">
+      <div className="curation-row-heading"><strong>{entry.title}</strong></div>
+      <div className="curation-chips">
+        <PlatformBadge platform={entry.platform}/>
+        <span className="curation-chip issue">{entry.label}</span>
+        {entry.isTest && <span className="curation-chip">Test</span>}
+        {!entry.available && <span className="curation-chip dev-review-unavailable">Listing unavailable</span>}
+      </div>
+      <p>{entry.explanation}</p>
+      {entry.note && <p className="dev-review-note">{entry.note}</p>}
+      <div className="dev-review-links">
+        {entry.source && <a href={entry.source} target="_blank" rel="noopener noreferrer"
+          aria-label={`Open original post for ${entry.title}`}>Open original post ↗</a>}
+        {entry.available && <a href={'/listing/' + entry.listingId} target="_blank" rel="noopener noreferrer">
+          Open live listing ↗</a>}
+      </div>
+      {entry.destination && entry.destination !== entry.source && <p className="curation-muted">
+        Final destination <a className={entry.issue === 'different_destination' ? 'curation-issue-text' : undefined}
+          href={entry.destination} target="_blank" rel="noopener noreferrer">{entry.destination}</a>
+      </p>}
     </div>
-  </footer>
+    <div className="dev-review-controls">
+      <p className="curation-muted">
+        <span>{automated ? 'Checked' : 'Reported'}</span>{' '}
+        <time dateTime={entry.timestamp}>{Number.isFinite(Date.parse(entry.timestamp))
+          ? timestampFormat.format(new Date(entry.timestamp)) + ' IST' : 'Date unknown'}</time>
+      </p>
+      <div className="dev-review-actions">
+        <button type="button" className="dev-review-secondary" disabled={busy} onClick={() => void resolve()}>
+          {automated ? 'Keep listing' : 'Dismiss'}
+        </button>
+        {(automated || (action.kind !== 'claim' && entry.available)) && <DevUnpublish id={entry.listingId}
+          reportId={automated ? undefined : action.reportId}
+          reviewAction={{ lock, busy, setBusy: pending => {
+            if (pending) setError('')
+            setBusy(pending)
+          } }}/>}
+      </div>
+      {busy && <p className="curation-muted" role="status">Saving review…</p>}
+      {error && <p className="dev-review-error" role="alert">{error}</p>}
+    </div>
+  </article>
 }
 
 export function ListingReviewList({ reviewQuery, showTest, onShowTest }: {
@@ -282,8 +219,6 @@ export function ListingReviewList({ reviewQuery, showTest, onShowTest }: {
 }) {
   const [tab, setTab] = useState<Tab>('automated')
   const [byTab, setByTab] = useState({ automated: emptyFilters, submitted: emptyFilters })
-  const [selected, setSelected] = useState<{ entry: Entry; opener: HTMLButtonElement } | null>(null)
-  const heading = useRef<HTMLHeadingElement>(null)
   const filters = byTab[tab]
   const automated = reviewQuery.data?.automated ?? []
   const submitted = reviewQuery.data?.submitted ?? []
@@ -306,23 +241,19 @@ export function ListingReviewList({ reviewQuery, showTest, onShowTest }: {
   const filtered = platformMatches.filter(entry => !filters.issue || entry.issue === filters.issue)
   const active = Boolean(filters.search || filters.platform || filters.issue || showTest)
   const counts = { automated: automated.length, submitted: submitted.length }
-  const changeShowTest = (enabled: boolean) => {
-    setSelected(null)
-    onShowTest(enabled)
-  }
   const clear = () => {
     setByTab(previous => ({ ...previous, [tab]: emptyFilters }))
-    if (showTest) changeShowTest(false)
+    if (showTest) onShowTest(false)
   }
   const change = (field: keyof Filters, value: string) =>
     setByTab(previous => ({ ...previous, [tab]: { ...previous[tab], [field]: value } }))
 
   return <main className="curation-shell dev-review-list">
-    <header className="curation-header"><h1 ref={heading} tabIndex={-1}>Listings to review</h1></header>
+    <header className="curation-header"><h1>Listings to review</h1></header>
     <div className="curation-toolbar">
       <div className="curation-tabs" role="group" aria-label="Review queues">
         {tabs.map(({ id, label }) => <button type="button" key={id} aria-pressed={tab === id}
-          onClick={() => setTab(id)}>{label} ({counts[id]})</button>)}
+          onClick={() => setTab(id)}>{label} <span>{counts[id]}</span></button>)}
       </div>
       <div className="curation-filters">
         <label>Search<input type="search" value={filters.search} onChange={event => change('search', event.target.value)}/></label>
@@ -345,9 +276,9 @@ export function ListingReviewList({ reviewQuery, showTest, onShowTest }: {
             <option key={value} value={value}>{label} ({count})</option>)}
         </select></label>
         <label className="curation-check"><input type="checkbox" checked={showTest}
-          onChange={event => changeShowTest(event.target.checked)}/>Show test data</label>
+          onChange={event => onShowTest(event.target.checked)}/>Show test data</label>
         {active && <button type="button" className="dev-review-secondary" onClick={clear}>Clear</button>}
-        {reviewQuery.data && <span className="curation-count" role="status">Showing {filtered.length} of {entries.length}</span>}
+        {reviewQuery.data && <span className="curation-count" role="status">Showing {filtered.length} of {entries.length} listings</span>}
       </div>
     </div>
     <section className="curation-results" aria-label={tabs.find(item => item.id === tab)?.label}>
@@ -356,13 +287,12 @@ export function ListingReviewList({ reviewQuery, showTest, onShowTest }: {
       </div> : reviewQuery.isError ? <div className="curation-error" role="alert">
         Could not load reviews. <button type="button" className="dev-review-secondary"
           disabled={reviewQuery.isFetching} onClick={() => void reviewQuery.refetch()}>Try again</button>
-      </div> : filtered.length ? filtered.map(entry => <ReviewRow key={entry.key} entry={entry}
-        open={opener => setSelected({ entry, opener })}/>) : <div className="curation-empty">
+      </div> : filtered.length ? filtered.map(entry => <ErrorBoundary key={entry.key} variant="inline" message="Could not show this review.">
+        <ReviewRow entry={entry}/>
+      </ErrorBoundary>) : <div className="curation-empty">
         <p>{active ? 'No reviews match' : tab === 'automated' ? 'No flagged listings' : 'No user reports'}</p>
         {active && <button type="button" className="dev-review-secondary" onClick={clear}>Clear</button>}
       </div>}
     </section>
-    {selected && (showTest || !selected.entry.isTest) && <ListingReviewDialog entry={selected.entry} opener={selected.opener}
-      close={() => setSelected(null)} fallbackFocus={heading}/>}
   </main>
 }

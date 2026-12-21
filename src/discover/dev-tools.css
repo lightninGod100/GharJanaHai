@@ -6,15 +6,24 @@
 .detail-dev-actions{margin-top:12px}
 .dev-button[aria-pressed="true"]{background:#863c2f;color:#fff;border-color:#863c2f}
 .dev-review-list { width: 100%; min-height: 0; overflow: auto; padding: 20px 16px 40px; }
-.dev-review-row { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto; }
-.dev-review-unavailable { background: #faebe7; color: #863c2f; }
-.dev-review-dialog { width: min(42rem, calc(100% - 2rem)); }
-.dev-review-dialog-body { grid-template-columns: minmax(0, 1fr); }
-.dev-review-dialog-body p { margin: 0 0 .65rem; }
-.dev-review-dialog-body p:last-child { margin-bottom: 0; }
-.dev-review-dialog-body a { text-decoration: underline; text-underline-offset: 2px; }
-.dev-review-note { white-space: pre-wrap; overflow-wrap: anywhere; }
-.dev-review-actions { display: flex; align-items: flex-start; flex-wrap: wrap; gap: .5rem; }
+.dev-review-row {
+  align-items: start;
+  grid-template-columns: minmax(0, 1fr) minmax(13rem, auto);
+  gap: .75rem 1.25rem;
+  padding: .65rem .8rem;
+}
+.dev-review-evidence, .dev-review-controls { display: grid; gap: .35rem; }
+.dev-review-controls { justify-items: end; }
+.dev-review-row p { margin: 0; overflow-wrap: anywhere; }
+.dev-review-row .dev-review-unavailable { background: #faebe7; color: #863c2f; }
+.dev-review-links, .dev-review-actions { display: flex; flex-wrap: wrap; gap: .35rem .65rem; }
+.dev-review-links:empty { display: none; }
+.dev-review-row a { text-decoration: underline; text-underline-offset: 2px; }
+.dev-review-links, .dev-review-note { font-size: .85rem; }
+.dev-review-note { white-space: pre-wrap; }
+.dev-review-actions { align-items: start; justify-content: end; }
+.dev-review-actions .dev-unpublish { max-width: 13rem; }
+.dev-review-error { color: #863c2f; font-size: .85rem; }
 .dev-review-secondary {
   min-height: 2rem;
   padding: .3rem .6rem;
@@ -27,11 +36,9 @@
   cursor: pointer;
 }
 .dev-review-secondary:disabled { cursor: wait; opacity: .65; }
-.dev-review-dialog .curation-issue-text { font-weight: 650; }
 
 @media (max-width: 560px) {
-  .dev-review-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .dev-review-row .curation-row-heading { grid-column: 1 / -1; }
-  .dev-review-dialog { width: calc(100% - 1rem); }
-  .dev-review-dialog .curation-summary { grid-template-columns: minmax(0, 1fr); }
+  .dev-review-row { grid-template-columns: minmax(0, 1fr); }
+  .dev-review-controls { justify-items: start; }
+  .dev-review-actions, .dev-review-actions .dev-unpublish { justify-content: start; }
 }
