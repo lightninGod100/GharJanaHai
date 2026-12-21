@@ -24,6 +24,8 @@ export const platforms = {
   nextflat: 'NextFlat',
   telegram: 'Telegram',
   reddit: 'Reddit',
+  facebook: 'Facebook',
+  channel: 'Channel',
   flatmate: 'FlatMate.in',
   direct: 'Direct',
 } as const
