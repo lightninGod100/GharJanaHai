@@ -535,6 +535,16 @@ export function rentMeUpListingLink(value: string) {
 
 export type RentMeUpLink = NonNullable<ReturnType<typeof rentMeUpListingLink>>
 
+export function parseRentMeUpListingLinks(html: string, limit = Infinity): RentMeUpLink[] {
+  const links = new Map<string, RentMeUpLink>()
+  for (const [tag] of html.matchAll(/<a\b[^>]*>/gi)) {
+    const link = rentMeUpListingLink(decodeEntities(attr(tag, 'href')))
+    if (link && !links.has(link.id)) links.set(link.id, link)
+    if (links.size === limit) break
+  }
+  return [...links.values()]
+}
+
 export function readRentMeUpData(html: string, id: string) {
   const data = jsonScripts(html, tag => attr(tag, 'type').toLowerCase() === 'application/ld+json')
     .find(value => isRecord(value) && value['@type'] === 'Apartment' &&
@@ -613,14 +623,9 @@ async function fetchRentMeUpDetails(
   html: string, access: string, httpStatus: number, fetcher: typeof fetch,
   alreadyIngested?: (ids: string[]) => Promise<ReadonlySet<string>>,
 ): Promise<ConnectorResult> {
-  const links = new Map<string, NonNullable<ReturnType<typeof rentMeUpListingLink>>>()
-  for (const [tag] of html.matchAll(/<a\b[^>]*>/gi)) {
-    const link = rentMeUpListingLink(decodeEntities(attr(tag, 'href')))
-    if (link && !links.has(link.id)) links.set(link.id, link)
-    if (links.size === 20) break
-  }
-  const seen = await alreadyIngested?.([...links.keys()])
-  const pending = [...links.values()].filter(link => !seen?.has(link.id))
+  const links = parseRentMeUpListingLinks(html, 20)
+  const seen = await alreadyIngested?.(links.map(link => link.id))
+  const pending = links.filter(link => !seen?.has(link.id))
   const items: RawCandidate[] = []
   let skippedItems = 0
   let failedItems = 0
@@ -642,7 +647,7 @@ async function fetchRentMeUpDetails(
       else skippedItems++
     }
   }
-  return { status: 'ok', httpStatus, items, skippedItems, failedItems, duplicateItems: links.size - pending.length }
+  return { status: 'ok', httpStatus, items, skippedItems, failedItems, duplicateItems: links.length - pending.length }
 }
 
 const portal = {

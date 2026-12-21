@@ -8,6 +8,7 @@ import {
 import { resolvePin, type Rpc } from './geocode.ts'
 import { checkListingText, probeListing, recheckPendingIngest, rentInSource, runLiveListingChecks, saleEvidence } from './listing-quality.ts'
 import { fetchRentMeUpBackfillDetail, inPublishWindow } from './rentmeup-backfill.ts'
+import { collectRentMeUpBangalore, type RentMeUpArchiveStore } from './rentmeup-bangalore.ts'
 import { scoreRentRichness } from './richness.ts'
 import {
   bhkFromText, extractIndianPhones, hmacHex, isRentalRelevant, matchLocality, normText, redactPhones,
@@ -27,6 +28,7 @@ export type IngestConfig = {
   autoPublish?: boolean
   backendFetch?: typeof fetch
   providerFetch?: typeof fetch
+  rentMeUpArchive?: RentMeUpArchiveStore
 }
 
 type Source = {
@@ -494,8 +496,6 @@ export function createIngestPollHandler(config: IngestConfig) {
     if (!matchesSecret(request.headers.get('x-ingest-secret'), config.invocationSecret)) {
       return reply({ error: 'Unauthorized' }, 401)
     }
-    if (!config.url || !config.serviceKey || !config.phonePepper) return reply({ error: 'Ingest not configured' }, 503)
-
     let body: unknown
     try {
       const text = await request.text()
@@ -515,6 +515,16 @@ export function createIngestPollHandler(config: IngestConfig) {
     const providerFetch: typeof fetch = (input, init) => externalFetch(input, {
       ...init, signal: init?.signal ? AbortSignal.any([init.signal, budgetSignal]) : budgetSignal,
     })
+    if (body.action === 'rentmeup_bangalore_archive') {
+      if (!config.rentMeUpArchive) return reply({ error: 'RentMeUp archive unavailable' }, 503)
+      try {
+        const result = await collectRentMeUpBangalore(config.rentMeUpArchive, providerFetch)
+        return reply(result, result.failed && !result.archived && !result.skipped ? 502 : 200)
+      } catch {
+        return reply({ error: 'RentMeUp Bangalore archive run failed' }, 503)
+      }
+    }
+    if (!config.url || !config.serviceKey || !config.phonePepper) return reply({ error: 'Ingest not configured' }, 503)
     if (body.action === 'scan_live_listings') {
       try { return reply(await runLiveListingChecks(rpc, config.url, config.openAIKey ?? '', providerFetch), 200) }
       catch { return reply({ error: 'Live listing scan could not start' }, 503) }

@@ -1,6 +1,6 @@
 import {
   parseRentMeUpDetail, portalHeaders, readRentMeUpData, rentMeUpFields, rentMeUpListingLink,
-  type RawCandidate,
+  type RawCandidate, type RentMeUpLink,
 } from './connectors.ts'
 
 const origin = 'https://rentmeup.in'
@@ -37,10 +37,12 @@ type Detail =
   | { kind: 'archive'; city: 'bangalore'; archive: RentMeUpArchive }
 
 export async function fetchRentMeUpBackfillDetail(
-  id: string, fetcher: typeof fetch, now: number,
+  id: string, fetcher: typeof fetch, now: number, listing?: RentMeUpLink,
 ): Promise<Detail> {
   if (!/^[1-9]\d*$/.test(id)) throw new Error('Invalid RentMeUp ID')
-  const url = origin + '/property/details/' + id
+  const parsed = listing && rentMeUpListingLink(listing.url)
+  if (listing && parsed?.id !== id) throw new Error('Invalid RentMeUp listing URL')
+  const url = parsed?.url ?? origin + '/property/details/' + id
   const request = (input: string) => fetcher(input, {
     headers: portalHeaders, redirect: 'manual', signal: AbortSignal.timeout(12_000),
   })
