@@ -32,6 +32,8 @@ export function Discovery() {
   const { user, ready } = useAuth()
   const isDev = useIsDev()
   const reviewing = isDev && params.get('review') === '1'
+  const reviewLock = useRef(false)
+  const [reviewBusy, setReviewBusy] = useState(false)
   const showTest = isDev && params.get('show_test') === '1'
   const setShowTest = (enabled: boolean) => update({ show_test: enabled ? '1' : null, review: reviewing ? '1' : null, open: null })
   const reviewQuery = useListingReviews(isDev ? user?.id : undefined, showTest)
@@ -221,7 +223,8 @@ export function Discovery() {
     <ExploreControls inert={mapExpanded} {...{category,filters,params,update,clear,hubs,office}} count={pins.length} onHub={setHub} onLocation={setLocation} onPlace={()=>{showMap();setPlacing(true)}}>
       {isDev&&<div className="dev-rail"><div className="dev-toolbar" role="group" aria-label="Dev filters">
         <span className="dev-badge">DEV</span>
-        <button type="button" className="dev-button" aria-pressed={reviewing} onClick={()=>{
+        <button type="button" className="dev-button" aria-pressed={reviewing} disabled={reviewBusy} onClick={()=>{
+          if (reviewLock.current) return
           setMapExpanded(false)
           update({review:reviewing?null:'1',open:null})
         }}>Needs review{reviewQuery.data ? ` (${reviewQuery.data.automated.length + reviewQuery.data.submitted.length})` : ''}</button>
@@ -238,7 +241,8 @@ export function Discovery() {
           onChange={event=>setShowTest(event.target.checked)}/>Show test data</label></>}
       </div></div>}
     </ExploreControls>
-    {reviewing?<ListingReviewList reviewQuery={reviewQuery} showTest={showTest} onShowTest={setShowTest}/>:<><main className={'ws'+(hidden&&!mobile?' nomap':'')}>
+    {reviewing?<ListingReviewList reviewQuery={reviewQuery} showTest={showTest} onShowTest={setShowTest}
+      lock={reviewLock} busy={reviewBusy} onBusy={setReviewBusy}/>:<><main className={'ws'+(hidden&&!mobile?' nomap':'')}>
     <aside id="mapcol" className={'mapcol'+(placing?' dropping':'')+(mapExpanded?' expanded':'')}
       role={mapExpanded?'dialog':undefined} aria-modal={mapExpanded||undefined} aria-label="Pune map">
       {(mapExpanded||(mobile?mobileMap:!hidden))&&<ErrorBoundary variant="inline" message="Map couldn't load right now."><DiscoveryMap cards={pins} hubs={hubs} office={point} officeName={office}

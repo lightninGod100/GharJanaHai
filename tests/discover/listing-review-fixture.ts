@@ -5,9 +5,9 @@ import { query } from '../waitlist/fixtures'
 export const source = 'https://www.magicbricks.com/propertyDetails/Test-FOR-Rent-Pune&id=4d423836343436333337'
 export const destination = 'https://www.magicbricks.com/test-project-pdpid-4d4235303232343535'
 
-export function reviewFixture() {
+export function reviewFixture(group = 'Review fixture') {
   const id = randomUUID()
-  const title = 'Review fixture ' + id
+  const title = group + ' ' + id
   query(`with listing as (
     insert into private.listings (id, locality_id, point, title, category, source_kind, precision, state, expires_at, is_test)
     select '${id}', locality_id, point, '${title}', 'flat', 'curated', precision, 'published', now() + interval '1 hour', true

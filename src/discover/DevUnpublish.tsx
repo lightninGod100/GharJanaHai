@@ -1,7 +1,7 @@
 ﻿import { useRef, useState, type RefObject } from 'react'
-import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import { supabase } from '../supabase'
-import type { CatalogPage } from './catalog'
+import { refreshUnpublishedListings, unpublishListing } from './unpublishListing'
 import { Icon } from './ExploreIcon'
 import './dev-tools.css'
 
@@ -10,7 +10,7 @@ export function DevUnpublish({ id, reportId, compact = false, onSuccess, reviewA
   reportId?: string
   compact?: boolean
   onSuccess?: () => void
-  reviewAction?: { lock: RefObject<boolean>; busy: boolean; setBusy: (busy: boolean) => void }
+  reviewAction?: { lock: RefObject<boolean>; disabled: boolean; setBusy: (busy: boolean) => void }
 }) {
   const cache = useQueryClient()
   const locked = useRef(false)
@@ -20,7 +20,7 @@ export function DevUnpublish({ id, reportId, compact = false, onSuccess, reviewA
   const [error, setError] = useState(false)
 
   const actionLock = reviewAction?.lock ?? locked
-  const disabled = reviewAction?.busy ?? pending
+  const disabled = reviewAction?.disabled ?? pending
   const label = reviewAction ? 'Unpublish' : 'Delete listing'
   const confirmLabel = reviewAction ? 'Confirm unpublish' : 'Confirm'
   const pendingLabel = reviewAction ? 'Unpublishing…' : 'Deleting…'
@@ -32,24 +32,8 @@ export function DevUnpublish({ id, reportId, compact = false, onSuccess, reviewA
     setPending(true)
     setError(false)
     try {
-      const { error } = reportId
-        ? await supabase.rpc('resolve_report', { p_report: reportId, p_action: 'remove' })
-        : await supabase.rpc('dev_unpublish_listing', { p_listing_id: id })
-      if (error) throw error
-      const detailKey = ['public-listing', 'vacancy', id]
-      await Promise.all([
-        cache.cancelQueries({ queryKey: ['explore'] }),
-        cache.cancelQueries({ queryKey: detailKey }),
-      ])
-      const keep = (entry: { kind: string; id: string }) => entry.kind !== 'vacancy' || entry.id !== id
-      cache.setQueriesData<InfiniteData<CatalogPage>>({ queryKey: ['explore'] }, previous => previous && ({
-        ...previous,
-        pages: previous.pages.map(page => ({ ...page, cards: page.cards.filter(keep), pins: page.pins.filter(keep) })),
-      }))
-      cache.setQueryData(detailKey, null)
-      for (const key of [['explore'], ['catalog'], ['public-catalog'], ['city-summary'], ['similar-pool'], ['home', 'vacancies']]) {
-        void cache.invalidateQueries({ queryKey: key })
-      }
+      await unpublishListing(id, reportId)
+      await refreshUnpublishedListings(cache, new Set([id]))
       const reviews = cache.invalidateQueries({ queryKey: ['dev-listing-reviews'] })
       if (reviewAction) await reviews
       onSuccess?.()

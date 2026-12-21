@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { randomUUID } from 'node:crypto'
 import { auth, devRef } from '../import/fixtures'
 import { destination, reviewFixture, source } from './listing-review-fixture'
 
@@ -88,4 +89,68 @@ test('only devs can open the review filter and keep a flagged rental', async ({ 
     await expect(taken).toContainText('Synthetic taken note')
     await expect(taken.getByRole('button', { name: 'Unpublish' })).toBeEnabled()
   } finally { listing.remove() }
+})
+
+test('bulk moderation applies to the filtered test rows', async ({ page }) => {
+  test.setTimeout(120_000)
+  const { session } = await auth('CURATOR')
+  await page.addInitScript(({ key, session }) => {
+    localStorage.setItem('gharjanahai:disclaimer-v1', '1')
+    localStorage.setItem(key, JSON.stringify(session))
+  }, { key: `sb-${devRef}-auth-token`, session })
+
+  const group = 'Bulk review fixture ' + randomUUID()
+  const fixtures: ReturnType<typeof reviewFixture>[] = []
+  try {
+    for (let index = 0; index < 2; index++) {
+      const listing = reviewFixture(group)
+      fixtures.push(listing)
+      expect((await listing.report()).error).toBeNull()
+      listing.addUserReport('claim')
+      listing.addUserReport('taken')
+    }
+    await page.goto('/explore')
+    await page.getByRole('button', { name: /Needs review/ }).click()
+    const toolbar = page.locator('.curation-filters')
+    const search = toolbar.getByRole('searchbox', { name: 'Search' })
+    const confirm = toolbar.getByRole('button', { name: 'Confirm', exact: true })
+    const keep = toolbar.getByRole('button', { name: 'Keep all (2)', exact: true })
+    await search.fill(group)
+    await expect(toolbar.getByRole('button', { name: 'Keep all (0)', exact: true })).toBeDisabled()
+    const showTest = toolbar.getByRole('checkbox', { name: 'Show test data' })
+    await showTest.press('Space')
+    await expect(showTest).toBeChecked()
+    await toolbar.getByLabel('Platform').selectOption('magicbricks')
+    await toolbar.getByLabel('Issue').selectOption('different_destination')
+    await keep.click()
+    await expect(confirm).toBeFocused()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await toolbar.getByRole('button', { name: 'Cancel', exact: true }).click()
+    await expect(keep).toBeFocused()
+    await keep.press('Enter')
+    await confirm.press('Enter')
+    await expect(toolbar.getByText('2 kept', { exact: true })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Automated flags' }).getByRole('article')).toHaveCount(0)
+
+    await page.getByRole('button', { name: /User reports/ }).click()
+    await search.fill(group)
+    await toolbar.getByLabel('Issue').selectOption('claim')
+    await expect(toolbar.getByRole('button', { name: 'Unpublish all (0)', exact: true })).toBeDisabled()
+    await toolbar.getByRole('button', { name: 'Dismiss all (2)', exact: true }).click()
+    await expect(toolbar.getByText('Dismiss 2 reports?', { exact: true })).toBeVisible()
+    await confirm.click()
+    await expect(toolbar.getByText('2 dismissed', { exact: true })).toBeVisible()
+    const reports = page.getByRole('region', { name: 'User reports' })
+    await expect(reports.getByRole('article')).toHaveCount(0)
+
+    await toolbar.getByLabel('Issue').selectOption('taken')
+    await expect(reports.getByRole('article')).toHaveCount(2)
+    await toolbar.getByRole('button', { name: 'Unpublish all (2)', exact: true }).click()
+    await expect(toolbar.getByText('Unpublish 2 listings?', { exact: true })).toBeVisible()
+    await confirm.click()
+    await expect(toolbar.getByText('2 unpublished', { exact: true })).toBeVisible()
+    await expect(reports.getByRole('article')).toHaveCount(0)
+  } finally {
+    for (const listing of fixtures) listing.remove()
+  }
 })

@@ -1,10 +1,11 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { resolveReport, type ListingReport } from '../curation/data'
 import { flagLabel, httpsUrl } from '../curation/presentation'
 import { supabase } from '../supabase'
 import { DevUnpublish } from './DevUnpublish'
+import { refreshUnpublishedListings, unpublishListing } from './unpublishListing'
 import { platforms, type Platform } from './catalog'
 import '../curation/curation.css'
 import './dev-tools.css'
@@ -80,6 +81,29 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'submitted', label: 'User reports' },
 ]
 const reviewKey = ['dev-listing-reviews']
+const bulkActions = {
+  keep: { label: 'Keep', progress: 'Keeping', result: 'kept', item: 'listing' },
+  dismiss: { label: 'Dismiss', progress: 'Dismissing', result: 'dismissed', item: 'report' },
+  unpublish: { label: 'Unpublish', progress: 'Unpublishing', result: 'unpublished', item: 'listing' },
+}
+type BulkAction = keyof typeof bulkActions
+
+function canUnpublish(entry: Entry) {
+  return 'revision' in entry.action || (entry.action.kind !== 'claim' && entry.available)
+}
+
+async function resolveEntry({ action, listingId }: Entry) {
+  if ('reportId' in action) {
+    await resolveReport(action.reportId, 'dismiss')
+    return true
+  }
+  if (!supabase) throw new Error('Supabase is unavailable')
+  const { data, error } = await supabase.rpc('dev_keep_listing_review', {
+    p_listing_id: listingId, p_revision: action.revision,
+  })
+  if (error) throw error
+  return data === true
+}
 
 function automatedEntry(review: Review): Entry {
   const [label, explanation] = automatedIssues[review.reason] ?? [flagLabel(review.reason), 'This listing needs verification.']
@@ -131,39 +155,36 @@ const timestampFormat = new Intl.DateTimeFormat('en-IN', {
   dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata',
 })
 
-function ReviewRow({ entry }: { entry: Entry }) {
+function ReviewRow({ entry, lock, disabled, onBusy }: {
+  entry: Entry
+  lock: RefObject<boolean>
+  disabled: boolean
+  onBusy: (busy: boolean) => void
+}) {
   const cache = useQueryClient()
-  const lock = useRef(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const action = entry.action
   const automated = 'revision' in action
+  function updateBusy(pending: boolean) {
+    if (pending) setError('')
+    setBusy(pending)
+    onBusy(pending)
+  }
 
   async function resolve() {
     if (!supabase || lock.current) return
     lock.current = true
-    setBusy(true)
-    setError('')
+    updateBusy(true)
     try {
-      if ('revision' in action) {
-        const { data, error } = await supabase.rpc('dev_keep_listing_review', {
-          p_listing_id: entry.listingId, p_revision: action.revision,
-        })
-        if (error) throw error
-        if (data !== true) {
-          await cache.invalidateQueries({ queryKey: reviewKey })
-          setError('This review changed. Check the latest evidence.')
-          return
-        }
-      } else {
-        await resolveReport(action.reportId, 'dismiss')
-      }
+      const resolved = await resolveEntry(entry)
       await cache.invalidateQueries({ queryKey: reviewKey })
+      if (!resolved) setError('This review changed. Check the latest evidence.')
     } catch {
       setError(automated ? 'Could not keep the listing. Try again.' : 'Could not dismiss this report. Try again.')
     } finally {
       lock.current = false
-      setBusy(false)
+      updateBusy(false)
     }
   }
 
@@ -196,15 +217,12 @@ function ReviewRow({ entry }: { entry: Entry }) {
           ? timestampFormat.format(new Date(entry.timestamp)) + ' IST' : 'Date unknown'}</time>
       </p>
       <div className="dev-review-actions">
-        <button type="button" className="dev-review-secondary" disabled={busy} onClick={() => void resolve()}>
+        <button type="button" className="dev-review-secondary" disabled={disabled} onClick={() => void resolve()}>
           {automated ? 'Keep listing' : 'Dismiss'}
         </button>
-        {(automated || (action.kind !== 'claim' && entry.available)) && <DevUnpublish id={entry.listingId}
+        {canUnpublish(entry) && <DevUnpublish id={entry.listingId}
           reportId={automated ? undefined : action.reportId}
-          reviewAction={{ lock, busy, setBusy: pending => {
-            if (pending) setError('')
-            setBusy(pending)
-          } }}/>}
+          reviewAction={{ lock, disabled, setBusy: updateBusy }}/>}
       </div>
       {busy && <p className="curation-muted" role="status">Saving review…</p>}
       {error && <p className="dev-review-error" role="alert">{error}</p>}
@@ -212,11 +230,23 @@ function ReviewRow({ entry }: { entry: Entry }) {
   </article>
 }
 
-export function ListingReviewList({ reviewQuery, showTest, onShowTest }: {
+export function ListingReviewList({ reviewQuery, showTest, onShowTest, lock, busy, onBusy }: {
   reviewQuery: ReturnType<typeof useListingReviews>
   showTest: boolean
   onShowTest: (enabled: boolean) => void
+  lock: RefObject<boolean>
+  busy: boolean
+  onBusy: (busy: boolean) => void
 }) {
+  const cache = useQueryClient()
+  const restoreBulkFocus = useRef<BulkAction | null>(null)
+  const confirmButton = useRef<HTMLButtonElement>(null)
+  const [confirmation, setConfirmation] = useState<{ action: BulkAction; entries: Entry[] } | null>(null)
+  const [bulkRunning, setBulkRunning] = useState(false)
+  const [bulkMessage, setBulkMessage] = useState({ text: '', failed: false })
+  useEffect(() => {
+    if (confirmation) confirmButton.current?.focus()
+  }, [confirmation])
   const [tab, setTab] = useState<Tab>('automated')
   const [byTab, setByTab] = useState({ automated: emptyFilters, submitted: emptyFilters })
   const filters = byTab[tab]
@@ -239,6 +269,10 @@ export function ListingReviewList({ reviewQuery, showTest, onShowTest }: {
     }
   }
   const filtered = platformMatches.filter(entry => !filters.issue || entry.issue === filters.issue)
+  const unpublishable = filtered.filter(canUnpublish)
+  const primaryAction = tab === 'automated' ? 'keep' : 'dismiss'
+  const filtersDisabled = !!confirmation || bulkRunning
+  const actionsDisabled = filtersDisabled || busy || reviewQuery.isError
   const active = Boolean(filters.search || filters.platform || filters.issue || showTest)
   const counts = { automated: automated.length, submitted: submitted.length }
   const clear = () => {
@@ -248,16 +282,83 @@ export function ListingReviewList({ reviewQuery, showTest, onShowTest }: {
   const change = (field: keyof Filters, value: string) =>
     setByTab(previous => ({ ...previous, [tab]: { ...previous[tab], [field]: value } }))
 
+  function confirmBulk(action: BulkAction, targets: Entry[]) {
+    if (lock.current || confirmation || !targets.length) return
+    setBulkMessage({ text: '', failed: false })
+    setConfirmation({ action, entries: targets })
+  }
+
+  async function runBulk() {
+    if (lock.current || !confirmation) return
+    const { action, entries: targets } = confirmation
+    const current = action === 'unpublish' ? unpublishable : filtered
+    const currentKeys = new Set(current.map(entry => entry.key))
+    if (reviewQuery.isError || current.length !== targets.length || targets.some(entry => !currentKeys.has(entry.key))) {
+      setConfirmation(null)
+      setBulkMessage({ text: 'The visible reviews changed. Choose the bulk action again.', failed: true })
+      return
+    }
+
+    lock.current = true
+    onBusy(true)
+    setBulkRunning(true)
+    setConfirmation(null)
+    const copy = bulkActions[action]
+    const unpublished = new Set<string>()
+    const queue = targets.values()
+    let completed = 0
+    let succeeded = 0
+    let skipped = 0
+    let failed = 0
+    const progress = () => setBulkMessage({ text: `${copy.progress} ${completed} of ${targets.length}…`, failed: false })
+    progress()
+
+    async function worker() {
+      for (const entry of queue) {
+        try {
+          if (action === 'unpublish') {
+            await unpublishListing(entry.listingId, 'reportId' in entry.action ? entry.action.reportId : undefined)
+            unpublished.add(entry.listingId)
+            succeeded++
+          } else if (await resolveEntry(entry)) {
+            succeeded++
+          } else {
+            skipped++
+          }
+        } catch {
+          failed++
+        }
+        completed++
+        progress()
+      }
+    }
+
+    try {
+      await Promise.all(Array.from({ length: Math.min(4, targets.length) }, worker))
+      if (unpublished.size) await refreshUnpublishedListings(cache, unpublished)
+      await cache.invalidateQueries({ queryKey: reviewKey })
+      const summary = [`${succeeded} ${copy.result}`]
+      if (skipped) summary.push(`${skipped} skipped`)
+      if (failed) summary.push(`${failed} failed`)
+      setBulkMessage({ text: summary.join(', '), failed: failed > 0 })
+    } finally {
+      lock.current = false
+      onBusy(false)
+      setBulkRunning(false)
+    }
+  }
+
   return <main className="curation-shell dev-review-list">
     <header className="curation-header"><h1>Listings to review</h1></header>
     <div className="curation-toolbar">
       <div className="curation-tabs" role="group" aria-label="Review queues">
         {tabs.map(({ id, label }) => <button type="button" key={id} aria-pressed={tab === id}
-          onClick={() => setTab(id)}>{label} <span>{counts[id]}</span></button>)}
+          disabled={filtersDisabled} onClick={() => setTab(id)}>{label} <span>{counts[id]}</span></button>)}
       </div>
       <div className="curation-filters">
-        <label>Search<input type="search" value={filters.search} onChange={event => change('search', event.target.value)}/></label>
-        {tab === 'automated' && <label>Platform<select value={filters.platform}
+        <label>Search<input type="search" value={filters.search} disabled={filtersDisabled}
+          onChange={event => change('search', event.target.value)}/></label>
+        {tab === 'automated' && <label>Platform<select value={filters.platform} disabled={filtersDisabled}
           onChange={event => change('platform', event.target.value)}>
           <option value="">All platforms</option>
           {(Object.keys(platforms) as Platform[]).map(value => {
@@ -266,7 +367,7 @@ export function ListingReviewList({ reviewQuery, showTest, onShowTest }: {
             return <option key={value} value={value}>{platforms[value]} ({count})</option>
           })}
         </select></label>}
-        <label>Issue<select value={filters.issue} onChange={event => change('issue', event.target.value)}>
+        <label>Issue<select value={filters.issue} disabled={filtersDisabled} onChange={event => change('issue', event.target.value)}>
           <option value="">All issues</option>
           {filters.issue && !issues.has(filters.issue) && <option value={filters.issue}>
             {(tab === 'automated' ? automatedIssues[filters.issue]?.[0] : reportIssues[filters.issue as ListingReport['kind']]?.[0])
@@ -275,10 +376,48 @@ export function ListingReviewList({ reviewQuery, showTest, onShowTest }: {
           {[...issues].sort((a, b) => a[1].label.localeCompare(b[1].label)).map(([value, { label, count }]) =>
             <option key={value} value={value}>{label} ({count})</option>)}
         </select></label>
-        <label className="curation-check"><input type="checkbox" checked={showTest}
+        <label className="curation-check"><input type="checkbox" checked={showTest} disabled={filtersDisabled}
           onChange={event => onShowTest(event.target.checked)}/>Show test data</label>
-        {active && <button type="button" className="dev-review-secondary" onClick={clear}>Clear</button>}
+        {active && <button type="button" className="dev-review-secondary" disabled={filtersDisabled} onClick={clear}>Clear</button>}
         {reviewQuery.data && <span className="curation-count" role="status">Showing {filtered.length} of {entries.length} listings</span>}
+        <div className="dev-review-bulk" role="group" aria-label="Bulk review actions">
+          {confirmation ? <>
+            <span id="dev-review-bulk-confirm">
+              {bulkActions[confirmation.action].label} {confirmation.entries.length}{' '}
+              {bulkActions[confirmation.action].item}{confirmation.entries.length === 1 ? '' : 's'}?
+            </span>
+            <button type="button" ref={confirmButton} aria-describedby="dev-review-bulk-confirm"
+              className={confirmation.action === 'unpublish' ? 'dev-button' : 'dev-review-secondary'}
+              onClick={() => void runBulk()}>Confirm</button>
+            <button type="button" className="dev-review-secondary" onClick={() => {
+              restoreBulkFocus.current = confirmation.action
+              setConfirmation(null)
+            }}>Cancel</button>
+          </> : <>
+            <button type="button" className="dev-review-secondary" disabled={actionsDisabled || !filtered.length}
+              ref={button => {
+                if (button && restoreBulkFocus.current === primaryAction) {
+                  restoreBulkFocus.current = null
+                  button.focus()
+                }
+              }}
+              onClick={() => confirmBulk(primaryAction, filtered)}>
+              {bulkActions[primaryAction].label} all ({filtered.length})
+            </button>
+            <button type="button" className="dev-button" disabled={actionsDisabled || !unpublishable.length}
+              ref={button => {
+                if (button && restoreBulkFocus.current === 'unpublish') {
+                  restoreBulkFocus.current = null
+                  button.focus()
+                }
+              }}
+              onClick={() => confirmBulk('unpublish', unpublishable)}>
+              Unpublish all ({unpublishable.length})
+            </button>
+          </>}
+          <span role="status">{bulkMessage.failed ? '' : bulkMessage.text}</span>
+          {bulkMessage.failed && <span className="dev-review-error" role="alert">{bulkMessage.text}</span>}
+        </div>
       </div>
     </div>
     <section className="curation-results" aria-label={tabs.find(item => item.id === tab)?.label}>
@@ -288,10 +427,10 @@ export function ListingReviewList({ reviewQuery, showTest, onShowTest }: {
         Could not load reviews. <button type="button" className="dev-review-secondary"
           disabled={reviewQuery.isFetching} onClick={() => void reviewQuery.refetch()}>Try again</button>
       </div> : filtered.length ? filtered.map(entry => <ErrorBoundary key={entry.key} variant="inline" message="Could not show this review.">
-        <ReviewRow entry={entry}/>
+        <ReviewRow entry={entry} lock={lock} disabled={actionsDisabled} onBusy={onBusy}/>
       </ErrorBoundary>) : <div className="curation-empty">
         <p>{active ? 'No reviews match' : tab === 'automated' ? 'No flagged listings' : 'No user reports'}</p>
-        {active && <button type="button" className="dev-review-secondary" onClick={clear}>Clear</button>}
+        {active && <button type="button" className="dev-review-secondary" disabled={filtersDisabled} onClick={clear}>Clear</button>}
       </div>}
     </section>
   </main>

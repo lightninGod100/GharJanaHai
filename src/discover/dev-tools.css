@@ -23,6 +23,9 @@
 .dev-review-note { white-space: pre-wrap; }
 .dev-review-actions { align-items: start; justify-content: end; }
 .dev-review-actions .dev-unpublish { max-width: 13rem; }
+.dev-review-bulk { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem .65rem; flex-basis: 100%; }
+.dev-review-bulk [role="status"]:empty { position: absolute; }
+.dev-review-bulk button:disabled { cursor: default; }
 .dev-review-error { color: #863c2f; font-size: .85rem; }
 .dev-review-secondary {
   min-height: 2rem;
