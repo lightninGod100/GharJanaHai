@@ -242,15 +242,18 @@ export function Home() {
         <a href="/waitlist">For Landlords / PG Owners</a>
         <a href="#brokers">Connect with brokers</a>
       </div>
+      <div className="ed-foot-col" role="navigation" aria-label="Help and legal">
+        <h3>Help &amp; legal</h3>
+        <Link to="/faq">FAQ</Link>
+        <Link to="/support">Support &amp; removal</Link>
+        <Link to="/terms">Terms &amp; Conditions</Link>
+        <Link to="/privacy">Privacy Policy</Link>
+      </div>
       <div className="ed-foot-col">
         <h3>Our promise</h3>
         <span>Honest cost · Direct first</span>
         <span>Phone stays private</span>
         <span>Brokers kept separate</span>
-        <a href="/faq">FAQ</a>
-        <a href="/support">Support &amp; removal</a>
-        <Link to="/terms">Terms &amp; Conditions</Link>
-        <Link to="/privacy">Privacy Policy</Link>
       </div>
     </div>
     <div className="ed-foot-bottom">
