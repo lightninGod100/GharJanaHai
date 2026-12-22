@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bucketDays, filterRows, nextRefresh, percent, seriesPoints, stackSegments, trackedDays, captureSource, captureTime, relativeCaptureTime, pollDuration, totalPollCounts } from './model'
+import { bucketDays, filterRows, inventoryTrendPoints, nextRefresh, percent, seriesPoints, stackSegments, trackedDays, captureSource, captureTime, relativeCaptureTime, pollDuration, totalPollCounts } from './model'
 
 describe('analytics calculations', () => {
   it('uses inclusive windows, Monday weeks, and the snapshot day at Kolkata midnight', () => {
@@ -41,6 +41,19 @@ describe('analytics calculations', () => {
   it('aligns cache freshness to minute 7 of the next applicable hour', () => {
     expect(new Date(nextRefresh(Date.parse('2026-12-22T08:03:00Z'))).toISOString()).toBe('2026-12-22T08:07:30.000Z')
     expect(new Date(nextRefresh(Date.parse('2026-12-22T08:08:00Z'))).toISOString()).toBe('2026-12-22T09:07:30.000Z')
+  })
+
+  it('reconstructs daily total live alongside added and removed including churned exits', () => {
+    const buckets = bucketDays('2026-12-22', '7d')
+    const points = inventoryTrendPoints(
+      [['2026-12-20', 'facebook', 'pune', '', 7], ['2026-12-22', 'reddit', 'pune', '', 5]],
+      [['2026-12-21', 'facebook', 'pune', 'taken', 1], ['2026-12-22', 'facebook', 'pune', 'expired', 2]],
+      buckets,
+      10,
+    )
+    expect(points.map(point => point.values.added)).toEqual([0, 0, 0, 0, 7, 0, 5])
+    expect(points.map(point => point.values.removed)).toEqual([0, 0, 0, 0, 0, 1, 2])
+    expect(points.map(point => point.values.total)).toEqual([1, 1, 1, 1, 8, 7, 10])
   })
 })
 

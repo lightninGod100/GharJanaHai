@@ -13,6 +13,7 @@ const reasonColors: Record<string, string> = {
   expired: '#806415', taken: '#39725e', unpublished: '#92502f', duplicate: '#416487',
   skipped_prefilter: '#725a42', rejected_intent: '#855070', failed: '#a34440',
   incomplete: '#456b73', dismissed: '#6b5288', expired_before_publish: '#565f34',
+  total: '#26364f', added: '#245747', removed: '#a34440',
 }
 export function seriesColor(key: string) {
   const fixed = reasonColors[key]
@@ -86,6 +87,73 @@ export function StackedBarChart(props: Omit<VerticalProps, 'line'>) {
 
 export function ComboBarLineChart(props: VerticalProps) {
   return <VerticalChart {...props} />
+}
+
+type LineSeries = { key: string; axis?: 'left' | 'right'; dashed?: boolean }
+
+export function MultiLineChart({ title, points, series, dualAxis = false }: {
+  title: string
+  points: Point[]
+  series: LineSeries[]
+  dualAxis?: boolean
+}) {
+  const { root, width, inspection, setInspection } = useChart()
+  const height = width < 500 ? 218 : 260
+  const hasRight = dualAxis && series.some(item => item.axis === 'right') && series.some(item => item.axis !== 'right')
+  const left = 40
+  const right = width - (hasRight ? 40 : 12)
+  const top = 14
+  const bottom = height - 27
+  const column = (right - left) / Math.max(1, points.length)
+  const leftSeries = hasRight ? series.filter(item => item.axis !== 'right') : series
+  const rightSeries = hasRight ? series.filter(item => item.axis === 'right') : []
+  const maxFor = (group: LineSeries[]) => Math.max(0, ...points.flatMap(point =>
+    group.map(item => point.values[item.key] ?? 0)))
+  const leftTicks = chartTicks(0, maxFor(leftSeries))
+  const rightTicks = hasRight ? chartTicks(0, maxFor(rightSeries)) : leftTicks
+  const toY = (value: number, marks: number[]) => {
+    const min = marks[0] ?? 0
+    const max = marks.at(-1) ?? 1
+    return bottom - (value - min) / (max - min) * (bottom - top)
+  }
+  const x = (index: number) => left + column * (index + .5)
+  const labelEvery = Math.ceil(points.length / Math.max(2, Math.floor((right - left) / 55)))
+  const active = points.some(point => point.key === inspection?.key) ? inspection : null
+  const activeIndex = active ? points.findIndex(point => point.key === active.key) : -1
+  return <div className="analytics-chart" ref={root}>
+    <svg viewBox={`0 0 ${width} ${height}`} width={width} height={height} role="group" aria-label={title}>
+      {leftTicks.map(tick => <g key={tick} className="analytics-axis">
+        <line x1={left} x2={right} y1={toY(tick, leftTicks)} y2={toY(tick, leftTicks)} data-baseline={tick === 0} />
+        <text x={left - 7} y={toY(tick, leftTicks)} textAnchor="end" dominantBaseline="middle">{axisNumber.format(tick)}</text>
+      </g>)}
+      {hasRight && rightTicks.map(tick => <text className="analytics-axis" key={tick} x={right + 6}
+        y={toY(tick, rightTicks)} dominantBaseline="middle">{axisNumber.format(tick)}</text>)}
+      {points.map((point, index) => index % labelEvery === 0 && <text key={point.key} className="analytics-axis"
+        x={x(index)} y={height - 7} textAnchor="middle">{bucketLabel(point.key)}</text>)}
+      {series.map(item => {
+        const marks = hasRight && item.axis === 'right' ? rightTicks : leftTicks
+        const stroke = seriesColor(item.key)
+        const coords = points.map((point, index) => `${x(index)},${toY(point.values[item.key] ?? 0, marks)}`).join(' ')
+        return <g key={item.key}>
+          {points.length > 1 && <polyline points={coords} fill="none" stroke={stroke}
+            strokeWidth={item.key === 'total' ? '2.4' : '2'} strokeLinejoin="round" strokeLinecap="round"
+            strokeDasharray={item.dashed ? '5 4' : undefined} />}
+          {points.map((point, index) => (points.length <= 14 || index === activeIndex) && (
+            <circle key={point.key} cx={x(index)} cy={toY(point.values[item.key] ?? 0, marks)}
+              r={index === activeIndex ? 4 : 2.5} fill={stroke} />
+          ))}
+        </g>
+      })}
+      {points.map((point, index) => {
+        const values: Inspection['values'] = series.map(item => [labelFor(item.key), count(point.values[item.key] ?? 0)])
+        if (!values.length) values.push(['Total', '0'])
+        return <rect className="analytics-chart-target" key={point.key} x={left + column * index} y={top}
+          width={column} height={bottom - top} data-active={active?.key === point.key}
+          {...targets({ key: point.key, label: point.label, values, x: x(index), y: top }, setInspection)} />
+      })}
+    </svg>
+    <ChartReadout inspection={active} width={width} />
+  </div>
 }
 
 function VerticalChart({ title, points, keys, line }: VerticalProps) {

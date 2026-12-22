@@ -103,6 +103,7 @@ export function labelFor(key: string) {
     page_view: 'Page Views', listing_view: 'Listing Views', contact_click: 'Outbound Clicks',
     source_link_hold_expired: 'Source link hold expired',
     published: 'Published', signups: 'Signups', source_link_missing: 'Missing source link',
+    total: 'Total live', added: 'Added', removed: 'Removed (churned)',
   }
   return labels[key] ?? key.replace(/(^|[_-])(\w)/g, (_, separator: string, letter: string) =>
     (separator ? ' ' : '') + letter.toUpperCase())
@@ -169,6 +170,27 @@ export function seriesPoints(rows: DailyRow[], buckets: Bucket[], dimension: Dim
     key,
     label: first === last ? bucketLabel(first) : `${bucketLabel(first)} – ${bucketLabel(last)}`,
     values: groupRows(rows.filter(([day]) => day >= first && day <= last), dimension),
+  }))
+}
+
+export function inventoryTrendPoints(addedRows: DailyRow[], removedRows: DailyRow[], buckets: Bucket[], liveNow: number): Point[] {
+  const added = buckets.map(({ first, last }) => sumRows(addedRows.filter(([day]) => day >= first && day <= last)))
+  const removed = buckets.map(({ first, last }) => sumRows(removedRows.filter(([day]) => day >= first && day <= last)))
+  const totals = new Array<number>(buckets.length).fill(0)
+  if (buckets.length > 0) {
+    totals[buckets.length - 1] = Math.max(0, liveNow)
+    for (let index = buckets.length - 2; index >= 0; index--) {
+      totals[index] = Math.max(0, totals[index + 1]! - added[index + 1]! + removed[index + 1]!)
+    }
+  }
+  return buckets.map(({ key, first, last }, index) => ({
+    key,
+    label: first === last ? bucketLabel(first) : `${bucketLabel(first)} – ${bucketLabel(last)}`,
+    values: {
+      total: totals[index] ?? 0,
+      added: added[index] ?? 0,
+      removed: removed[index] ?? 0,
+    },
   }))
 }
 

@@ -5,14 +5,17 @@ import { useAuth } from '../auth/session'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { Navbar } from '../components/Navbar'
 import { supabase } from '../supabase'
-import { ComboBarLineChart, HorizontalStackedBars, seriesColor, StackedBarChart } from './charts'
-import { bucketDays, captureSource, captureTime, count, filterRows, groupRows, inBuckets, labelFor, nextRefresh, pct, percent, ranges,
+import { ComboBarLineChart, HorizontalStackedBars, MultiLineChart, seriesColor, StackedBarChart } from './charts'
+import { bucketDays, captureSource, captureTime, count, filterRows, groupRows, inBuckets, inventoryTrendPoints, labelFor, nextRefresh, pct, percent, ranges,
   pollDuration, relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, totalPollCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type PollActivity, type PollCounts, type PollRun, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
 import './analytics.css'
 
 type Row = DailyRow | TotalRow
 type Segment = 'source' | 'city'
+type RemovedSegment = Segment | 'reason'
 const segments = [{ key: 'source', label: 'By Source' }, { key: 'city', label: 'By City' }] as const
+const removedSegments = [{ key: 'source', label: 'By Source' }, { key: 'city', label: 'By City' }, { key: 'reason', label: 'By Reason' }] as const
+const axisModes = [{ key: 'dual', label: 'Dual axis' }, { key: 'shared', label: 'Shared axis' }] as const
 const units = [{ key: 'count', label: 'Count' }, { key: 'rate', label: 'Waste %' }] as const
 const activityTabs = [{ key: 'capture', label: 'Capture Pushes' }, { key: 'polls', label: 'Automated Polls' }] as const
 type ActivityTab = typeof activityTabs[number]['key']
@@ -112,6 +115,38 @@ function Breakdown({ rows }: { rows: Row[] }) {
 }
 
 type Timeline = { rows: DailyRow[]; totals: Row[]; buckets: ReturnType<typeof bucketDays> }
+function InventoryTrend({ added, removed, buckets, liveNow }: {
+  added: DailyRow[]; removed: DailyRow[]; buckets: Timeline['buckets']; liveNow: number
+}) {
+  const [axisMode, setAxisMode] = useState<'dual' | 'shared'>('dual')
+  const [hidden, setHidden] = useState<string[]>([])
+  const points = inventoryTrendPoints(added, removed, buckets, liveNow)
+  const periodAdded = sumRows(added)
+  const periodRemoved = sumRows(removed)
+  const allSeries = [
+    { key: 'total', axis: 'left' as const, summary: `${count(liveNow)} live` },
+    { key: 'added', axis: 'right' as const, summary: `${count(periodAdded)} in chart` },
+    { key: 'removed', axis: 'right' as const, summary: `${count(periodRemoved)} in chart` },
+  ]
+  const visible = allSeries.filter(item => !hidden.includes(item.key))
+  return <Card title="Listings Trend"
+    total={`${count(liveNow)} total live · +${count(periodAdded)} added · −${count(periodRemoved)} removed (incl. expired & churned)`}
+    controls={<Toggle choices={axisModes} selected={axisMode} onChange={setAxisMode} label="Trend chart scale" />}>
+    <MultiLineChart title="Total live, added, and removed listings over time" points={points}
+      series={visible} dualAxis={axisMode === 'dual'} />
+    <div className="analytics-legend" aria-label="Trend series">
+      {allSeries.map(item => <button key={item.key} type="button" aria-pressed={!hidden.includes(item.key)}
+        onClick={() => setHidden(previous => previous.includes(item.key)
+          ? previous.filter(value => value !== item.key) : [...previous, item.key])}>
+        <i aria-hidden="true" style={{ backgroundColor: seriesColor(item.key) }} />
+        <span>{labelFor(item.key)}</span><small>{item.summary}</small>
+      </button>)}
+    </div>
+    <p className="analytics-note">Removed includes all listings no longer on Explore (expired, taken, and unpublished).
+      {axisMode === 'dual' && ' Left axis: Total live · Right axis: Added & Removed.'}</p>
+  </Card>
+}
+
 function Added({ rows, totals, buckets }: Timeline) {
   const [group, setGroup] = useState<Segment>('source')
   const legend = useLegend(groupRows(totals, group))
@@ -123,28 +158,22 @@ function Added({ rows, totals, buckets }: Timeline) {
   </Card>
 }
 
-function Removed({ rows, totals, buckets, added, unknown }: Timeline & { added: DailyRow[]; unknown: number }) {
-  const [showNet, setShowNet] = useState(false)
-  const legend = useLegend(groupRows(totals, 'reason'))
-  const points = seriesPoints(rows, buckets, 'reason')
-  const addedPoints = seriesPoints(added, buckets, 'source')
-  const netValues = points.map(({ values }, index) =>
-    Object.values(addedPoints[index]?.values ?? {}).reduce((a, b) => a + b, 0) -
-    Object.values(values).reduce((a, b) => a + b, 0))
+function Removed({ rows, totals, buckets, unknown }: Timeline & { unknown: number }) {
+  const [group, setGroup] = useState<RemovedSegment>('source')
+  const legend = useLegend(groupRows(totals, group))
   const sum = sumRows(totals)
-  return <div className="analytics-grid">
+  return <>
     <Card title="Listings Removed / Day" total={`${count(sum)} dated exits`}
-      controls={<button className="analytics-button" type="button" aria-pressed={showNet}
-        onClick={() => setShowNet(value => !value)}>Net flow</button>}>
-      <ComboBarLineChart title="Listings removed over time" points={points} keys={legend.display}
-        line={showNet ? { label: 'Net flow', values: netValues } : undefined} />
+      controls={<Toggle choices={removedSegments} selected={group} onChange={setGroup} label="Group removals" />}>
+      <StackedBarChart title="Listings removed over time" points={seriesPoints(rows, buckets, group)} keys={legend.display} />
       {legend.chips}
+      <Breakdown rows={totals} />
       {unknown > 0 && <p className="analytics-note">{count(unknown)} removals have no known date.</p>}
     </Card>
     <Card title="Ranked Source Churn" total={`${count(sum)} dated exits`}>
       <Churn rows={totals} />
     </Card>
-  </div>
+  </>
 }
 
 function Churn({ rows }: { rows: Row[] }) {
@@ -503,11 +532,13 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
     </div>
     {compactChart && <p className="analytics-chart-window">{range === 'all'
       ? 'Timeline charts show the latest 90 days. Period totals and breakdowns cover all time.'
-      : 'Listings Added uses weekly buckets.'}</p>}
+      : 'Listings Added and Removed use weekly buckets.'}</p>}
     <div className="analytics-sections">
+      <ErrorBoundary variant="inline" resetKey={params.toString()}><InventoryTrend added={rowsFor('added')} removed={rowsFor('removed')}
+        buckets={buckets} liveNow={sumRows(allFor('live'))} /></ErrorBoundary>
       <ErrorBoundary variant="inline" resetKey={params.toString()}><Added rows={rowsFor('added')} totals={added} buckets={addedBuckets} /></ErrorBoundary>
       <ErrorBoundary variant="inline" resetKey={params.toString()}><Removed rows={rowsFor('removed')} totals={removed}
-        buckets={buckets} added={rowsFor('added')} unknown={sumRows(allFor('date_unknown_removals'))} /></ErrorBoundary>
+        buckets={addedBuckets} unknown={sumRows(allFor('date_unknown_removals'))} /></ErrorBoundary>
       <ErrorBoundary variant="inline" resetKey={params.toString()}><Waste rows={wasted} published={ingested} review={review} held={sumRows(allFor('hold'))} /></ErrorBoundary>
       <ErrorBoundary variant="inline" resetKey={params.toString()}><Signups rows={rowsFor('signups', true)}
         buckets={buckets} total={snapshot.totals.signups} /></ErrorBoundary>
