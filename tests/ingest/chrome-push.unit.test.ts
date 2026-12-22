@@ -43,7 +43,9 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
       case 'claim_chrome_push_batch': return Response.json(inbox.slice(0, params.p_limit))
       case 'finish_chrome_push_item': return Response.json(true)
       case 'ingest_chrome_source': return Response.json(params.p_handle)
-      case 'ingest_localities': return Response.json([
+      case 'ingest_localities': return Response.json(params.p_city === 'bengaluru' ? [
+        { id: 'hsr-layout', name: 'HSR Layout', lng: 77.64, lat: 12.91, aliases: [] },
+      ] : [
         { id: 'kharadi', name: 'Kharadi', lng: 73.94, lat: 18.55, aliases: [] },
         { id: 'aundh', name: 'Aundh', lng: 73.81, lat: 18.56, aliases: [] },
         { id: 'viman-nagar', name: 'Viman Nagar', lng: 73.91, lat: 18.57, aliases: [] },
@@ -55,9 +57,10 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
       case 'ingest_save_item': return Response.json({
         id: 'item', stage: params.p_item.stage,
         held: params.p_item.stage === 'queued' && params.p_item.flags.includes('source_link_missing') &&
-          params.p_item.source_id === 'fb_chrome_pune',
+          ['fb_chrome_pune', 'fb_chrome_bengaluru'].includes(params.p_item.source_id),
       })
       case 'ingest_auto_publish': return Response.json({ state: 'approved', listing_id: listingId })
+      case 'upsert_ingested_buddy': return Response.json(null)
       case 'attach_ingested_photo': return Response.json({ attached: photoFailure !== 'attach' })
       default: throw new Error(String(name))
     }
@@ -84,7 +87,7 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
       const rent = extractedRent ?? Number(body.match(/Rent (\d+)/)?.[1])
       const isPg = /\bGirls PG\b/i.test(body)
       const extraction = {
-        post_intent: 'rent_offer', category: isPg ? 'pg' : 'flat', locality: null,
+        post_intent: body.includes('Looking for a 1 BHK') ? 'wanted_seeker' : 'rent_offer', category: isPg ? 'pg' : 'flat', locality: null,
         rent_basis: isPg ? 'bed' : 'flat',
         title: null, city: 'Pune', society: null, phone: null,
         charges: rent ? [{
@@ -106,8 +109,8 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
     url: 'https://backend.example', serviceKey: 'service', phonePepper: 'pepper',
     invocationSecret: secret, backendFetch, providerFetch, autoPublish: true, openAIKey: 'key',
   })
-  const post = (posts: unknown[], headers: Record<string, string> = { 'x-ingest-secret': secret }) =>
-    handler(new Request('https://edge.example', { method: 'POST', headers, body: JSON.stringify({ posts }) }))
+  const post = (posts: unknown[], headers: Record<string, string> = { 'x-ingest-secret': secret }, city?: string) =>
+    handler(new Request('https://edge.example', { method: 'POST', headers, body: JSON.stringify({ posts, city }) }))
   const drain = (limit?: number, headers: Record<string, string> = { 'x-ingest-secret': secret }) =>
     handler(new Request('https://edge.example', { method: 'POST', headers, body: JSON.stringify({ action: 'drain', limit }) }))
   return { handler, post, drain, backendFetch, providerFetch }
@@ -230,6 +233,80 @@ describe('chrome push', () => {
     expect(JSON.parse(String(saved?.[1]?.body)).p_item).toMatchObject({
       stage: 'queued', flags: ['rent_unconfirmed'], would_auto_publish: false,
     })
+  })
+
+  it.each([
+    { postCity: 'bengaluru', suffix: 'bengaluru' },
+    { postCity: 'bangalore', suffix: 'bengaluru' },
+    { postCity: ' Bangalore ', suffix: 'bengaluru' },
+    { postCity: 'pune', suffix: 'pune' },
+    { postCity: undefined, suffix: 'pune' },
+    { batchCity: 'bangalore', suffix: 'bengaluru' },
+    { postCity: 'pune', batchCity: 'bengaluru', suffix: 'pune' },
+  ])('routes post city $postCity and batch city $batchCity to the $suffix sources', async ({ postCity, batchCity, suffix }) => {
+    const { post, backendFetch } = setup()
+    expect((await post(offers.map(offer => ({ ...offer, city: postCity })), undefined, batchCity)).status).toBe(202)
+    const { p_items } = JSON.parse(String(backendFetch.mock.calls[0]?.[1]?.body))
+    expect(p_items.map((item: { source_handle: string }) => item.source_handle))
+      .toEqual(['PuneClassifieds', 'fb_chrome_' + suffix, 'wa_channel_' + suffix])
+  })
+
+  it('drains a mixed batch against the localities, bounds and labels of each city', async () => {
+    const { post, drain, backendFetch } = setup()
+    const inHsr = '2 BHK flat for rent in HSR Layout. Rent 32000'
+    await post([
+      { ...offers[1], city: 'pune', postedAt: now() },
+      { ...offers[1], city: 'bengaluru', url: 'https://www.facebook.com/groups/blr/posts/777', text: inHsr, postedAt: now() },
+      { ...offers[2], city: 'bangalore', url: 'https://whatsapp.com/channel/blr/9', text: inHsr + ' onwards', postedAt: now() },
+      { ...offers[1], city: 'pune', url: 'https://www.facebook.com/groups/pune/posts/778', text: inHsr + ' today', postedAt: now() },
+      { ...offers[1], city: 'bengaluru', url: 'https://www.facebook.com/groups/blr/posts/779',
+        text: 'Looking for a 1 BHK flat for rent in HSR Layout', postedAt: now() },
+      { ...offers[1], city: 'pune', url: 'https://www.facebook.com/groups/pune/posts/780',
+        text: 'Looking for a 1 BHK flat for rent in Kharadi', postedAt: now() },
+    ])
+    expect(await (await drain()).json()).toMatchObject({ drained: 6, published: 3, skipped: 3, errors: 0 })
+
+    const bodies = (name: string) => backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/' + name))
+      .map(([, init]) => JSON.parse(String(init?.body)))
+    expect(bodies('ingest_localities').map(body => body.p_city).sort()).toEqual(['bengaluru', 'pune'])
+    const saved = Object.fromEntries(bodies('ingest_save_item').map(({ p_item }) => [p_item.external_id, p_item]))
+    expect(saved['123']).toMatchObject({ source_id: 'fb_chrome_pune', locality_id: 'kharadi' })
+    expect(saved['777']).toMatchObject({ source_id: 'fb_chrome_bengaluru', locality_id: 'hsr-layout' })
+    expect(saved['blr:9']).toMatchObject({ source_id: 'wa_channel_bengaluru', locality_id: 'hsr-layout' })
+    expect(saved['778']).toMatchObject({ source_id: 'fb_chrome_pune', stage: 'extracted', flags: ['locality_unmatched'] })
+    // A pin resolved without the source city would be clamped to the Pune bounds.
+    for (const id of ['777', 'blr:9']) {
+      expect(saved[id].point[0]).toBeCloseTo(77.64, 1)
+      expect(saved[id].point[1]).toBeCloseTo(12.91, 1)
+    }
+    expect(bodies('upsert_ingested_buddy').map(({ p_input }) => [p_input.display_name, p_input.preferred_areas]).sort())
+      .toEqual([['Bengaluru renter', ['HSR Layout']], ['Pune renter', ['Kharadi']]])
+  })
+
+  it('holds a linkless Bengaluru Facebook capture', async () => {
+    const { post, drain } = setup()
+    await post([{ platform: 'facebook', city: 'bengaluru', text: '2 BHK flat for rent in HSR Layout. Rent 32000', postedAt: now() }])
+    expect(await (await drain()).json()).toMatchObject({ held: 1, queued: 0, published: 0, errors: 0 })
+  })
+
+  it('retries a failed locality lookup for later items without affecting the other city', async () => {
+    const { post, drain, backendFetch } = setup()
+    const backend = backendFetch.getMockImplementation()!
+    let failed = false
+    backendFetch.mockImplementation(async (input, init) => {
+      if (!failed && String(input).endsWith('/ingest_localities') && String(init?.body).includes('bengaluru')) {
+        failed = true
+        return new Response(null, { status: 503 })
+      }
+      return backend(input, init)
+    })
+    await post([
+      ...Array.from({ length: 8 }, (_, i) => ({ ...offers[1], city: 'bengaluru', postedAt: now(),
+        url: 'https://www.facebook.com/groups/blr/posts/' + (800 + i), text: '2 BHK flat for rent in HSR Layout. Rent 32000' })),
+      { ...offers[1], postedAt: now() },
+    ])
+    // The six concurrent slots share the failed lookup. The remaining items load it again.
+    expect(await (await drain()).json()).toMatchObject({ drained: 9, published: 3, errors: 6 })
   })
 
   it('allows preflight without credentials and rejects an invalid secret', async () => {

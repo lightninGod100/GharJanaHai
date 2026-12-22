@@ -221,7 +221,7 @@ header nav .mobile-only{display:none}
 /* Amber-style compact square carousel with smooth slide & centered hover popup */
 #explore,#featured-bengaluru{padding:36px 0 84px}
 .carousel-wrap{position:relative}
-.carousel-viewport{overflow:hidden;padding:72px 16px 72px;margin:-72px -16px -72px}
+.carousel-viewport{overflow-x:clip;overflow-y:visible;padding:72px 16px 72px;margin:-72px -16px -72px}
 #explore .grid.track,#featured-bengaluru .grid.track{display:flex;gap:20px;align-items:stretch;transition:transform .52s cubic-bezier(.22,1,.36,1);will-change:transform}
 #explore .grid.track .empty,#featured-bengaluru .grid.track .empty{flex:0 0 100%;width:100%}
 #explore .card,#featured-bengaluru .card{flex:0 0 calc((100% - 60px)/4);width:calc((100% - 60px)/4);display:block;position:relative;border:0;background:transparent;border-radius:16px}

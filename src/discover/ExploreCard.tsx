@@ -49,6 +49,8 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
   const magicBricks = isMagicBricksDetailUrl(sourceUrl)
   const date = magicBricks ? card.posted_at ?? card.last_confirmed_at : card.last_confirmed_at ?? card.bumped_at ?? card.posted_at
   const tags: Array<{ label: string; className: string }> = [
+    ...(isDev && (card.is_demo || card.is_test) ? [{ label: 'Test', className: 'spec dev-platform' }] : []),
+    ...(isDev && card.platform ? [{ label: platforms[card.platform], className: 'spec dev-platform' }] : []),
     ...(card.is_broker ? [{ label: 'Brokerage applicable', className: 'spec warn' }] : []),
     ...(card.pg_sharing ? [{ label: card.pg_sharing + ' sharing', className: 'spec' }] : []),
     ...(card.furnishing ? [{ label: card.furnishing.replace('_', ' '), className: 'spec' }] : []),
@@ -56,8 +58,6 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
     ...(card.attached_washroom ? [{ label: 'Attached bath', className: 'spec' }] : []),
     ...(card.available_on ? [{ label: 'From ' + formatCatalogDate(card.available_on), className: 'spec' }] : []),
     ...(card.kind === 'place' ? [{ label: 'Unverified', className: 'spec' }] : []),
-    ...(isDev && card.platform ? [{ label: platforms[card.platform], className: 'spec dev-platform' }] : []),
-    ...(isDev && (card.is_demo || card.is_test) ? [{ label: 'Test', className: 'spec dev-platform' }] : []),
   ].slice(0, 3)
   return <article id={'card-'+card.id} className={['card',card.kind==='place'?'dir':'',selected?'sel':'',hovered?'hl':''].join(' ')}
     onMouseEnter={() => onHover(card.id)} onMouseLeave={() => onHover(null)} onClick={e => {

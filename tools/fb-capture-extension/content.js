@@ -521,6 +521,12 @@
       : post.postId && textMatch?.postId && post.postId !== textMatch.postId ? null : textKey
     if (existingKey) {
       const existing = posts.get(existingKey)
+      // Restarting on the same feed with another city corrects an earlier wrong pick.
+      const sameFeed = platform === 'facebook' ? post.captureGroup === existing.captureGroup : post.group === existing.group
+      if (sameFeed && existing.city !== activeCity) {
+        existing.city = activeCity
+        save()
+      }
       const photos = [...new Set([...existing.photos, ...post.photos])]
       const hasNewDetail = existing.needsDetail && post.needsDetail === false
       const useNewText = hasNewDetail || (!(existing.needsDetail === false && post.needsDetail) &&
@@ -543,7 +549,7 @@
       }
       return existingKey
     }
-    posts.set(key, { ...post, key, platform, city: activeCity || 'pune', captured_at: new Date().toISOString() })
+    posts.set(key, { ...post, key, platform, city: activeCity, captured_at: new Date().toISOString() })
     if (th) textIndex.set(th, key)
     save()
     return key
@@ -608,6 +614,11 @@
     if (sending) return
     choosingCity = true
     render()
+    root.querySelector('[data-act="city"]').focus({ preventScroll: true })
+  }
+
+  function focusToggle() {
+    root.querySelector('[data-act="toggle"]').focus({ preventScroll: true })
   }
 
   function start(city) {
@@ -641,8 +652,9 @@
   }
 
   function payload(post) {
+    // Posts stored before the city picker existed are all from Pune.
     const { url, postId, postedAt, text, photos, group, author, captured_at, sort, dateSource, city } = post
-    return { platform, city: city || activeCity || 'pune', url, postId, postedAt: postedAt || null, text, photos, group, author, captured_at, sort, dateSource }
+    return { platform, city: city || 'pune', url, postId, postedAt: postedAt || null, text, photos, group, author, captured_at, sort, dateSource }
   }
 
   function download() {
@@ -842,8 +854,8 @@
       const btn = e.target.closest('[data-act]')
       const act = btn?.dataset.act
       if (act === 'toggle') { if (capturing) pause(); else askCity() }
-      else if (act === 'city') start(btn.dataset.city)
-      else if (act === 'cancel-city') { choosingCity = false; render() }
+      else if (act === 'city') { start(btn.dataset.city); focusToggle() }
+      else if (act === 'cancel-city') { choosingCity = false; render(); focusToggle() }
       else if (act === 'send') sendCaptured()
       else if (act === 'download') download()
       else if (act === 'clear') clearAll()

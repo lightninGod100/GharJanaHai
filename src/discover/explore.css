@@ -199,6 +199,7 @@ svg{flex:none}
 .foot{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:auto;padding-top:2px}
 .specs{display:flex;flex-wrap:nowrap;align-items:center;gap:5px;min-width:0;min-height:26px;overflow:hidden}
 .spec{font-size:11.5px;font-weight:600;padding:3px 8px;border:1px solid var(--line);border-radius:8px;color:#4a443a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.spec+.spec{flex:none}
 .spec.warn{border-color:#e2b98f;color:var(--sienna);background:#fbf1e6}
 .acts{display:flex;gap:6px;flex:none;margin-left:auto}
 .act{height:32px;padding:0 11px;border-radius:99px;border:1px solid var(--seam);font-size:12.5px;font-weight:700;display:inline-flex;align-items:center;gap:5px;background:var(--paper);white-space:nowrap}
@@ -485,6 +486,6 @@ svg{flex:none}
 .card .foot{flex-wrap:wrap}
 .card .acts{max-width:100%;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
 .card .original-post{justify-content:center;width:32px;padding:0;font-size:16px}
-.card-dev-actions{display:flex;align-items:center;flex:none}
+.card-dev-actions{display:flex;align-items:center;flex:none;max-width:100%}
 .card-dev-actions .dev-unpublish{justify-content:flex-start}
 @media(max-width:760px){.dev-rail{padding:0 16px 8px}}

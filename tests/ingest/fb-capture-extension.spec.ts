@@ -6,14 +6,14 @@ const base = 'https://www.facebook.com/groups/current-group/'
 const epoch = Math.floor(Date.now() / 1000) - 60
 const prefix = 'Available immediately in an owner-managed furnished flat near the main road in Kharadi. '.repeat(2)
 
-async function capture(page: Page, cards: string, stories: object[] = []) {
+async function mount(page: Page, cards: string, stories: object[] = [], storedPosts: object[] = []) {
   await page.route('https://www.facebook.com/**', route => route.request().url().includes('/api/graphql')
     ? route.fulfill({ json: { data: { stories } } })
     : route.fulfill({ contentType: 'text/html', body: '<main role="feed">' + cards + '</main>' }))
   await page.goto(base)
-  await page.evaluate(() => {
+  await page.evaluate(posts => {
     Reflect.set(window, 'chrome', {
-      storage: { local: { get: async () => ({}), set: async () => undefined } },
+      storage: { local: { get: async () => ({ gjhFbCapture: { posts } }), set: async () => undefined } },
       runtime: {
         onMessage: { addListener: (listener: (msg: object) => void) => listener({ type: 'gjh-toggle' }) },
         sendMessage: async (message: object) => {
@@ -22,19 +22,27 @@ async function capture(page: Page, cards: string, stories: object[] = []) {
         },
       },
     })
-  })
+  }, storedPosts)
+  await page.addStyleTag({ path: resolve(extension, 'overlay.css') })
   await page.addScriptTag({ path: resolve(extension, 'fb-text-match.js') })
   await page.addScriptTag({ path: resolve(extension, 'fb-main.js') })
   await page.addScriptTag({ path: resolve(extension, 'content.js') })
   await page.evaluate(() => fetch('/api/graphql/').then(response => response.json()))
+}
+async function start(page: Page, city = 'Pune') {
   await page.getByRole('button', { name: 'Start' }).click()
+  await page.getByRole('button', { name: city, exact: true }).click()
+}
+async function capture(page: Page, cards: string, stories: object[] = []) {
+  await mount(page, cards, stories)
+  await start(page)
 }
 const card = (text: string, links = '') =>
   '<div role="article"><div data-ad-preview="message">' + text + '</div>' + links + '</div>'
 const status = (page: Page) => page.getByRole('status')
 async function send(page: Page) {
   await page.getByRole('button', { name: 'Send to GJH' }).click()
-  return page.evaluate(() => Reflect.get(window, 'captured').posts as Array<{ text: string; url: string; postedAt: string }>)
+  return page.evaluate(() => Reflect.get(window, 'captured').posts as Array<{ text: string; url: string; postedAt: string; city: string }>)
 }
 
 test('recovers numeric and pfbid GraphQL permalinks with the post group or current group', async ({ page }) => {
@@ -97,7 +105,7 @@ test('allows a previously sent linkless Facebook post to be sent with its recove
     link.textContent = 'Published today'
     element.append(link)
   })
-  await page.getByRole('button', { name: 'Start' }).click()
+  await start(page)
   await expect(status(page)).toContainText('1 of 1 have links')
   expect((await send(page))[0]?.url).toBe(base + 'posts/301/')
 })
@@ -113,4 +121,59 @@ test('withdraws a prefix-derived link when a later GraphQL response makes it amb
   await page.evaluate(() => fetch('/api/graphql/').then(response => response.json()))
   await expect(status(page)).toContainText('0 of 1 have links')
   expect((await send(page))[0]?.url).toBe('')
+})
+
+test('asks for a city before capturing and cancels without starting', async ({ page }) => {
+  await mount(page, card('Flat for rent with a balcony'))
+  const startButton = page.getByRole('button', { name: 'Start' })
+  const pune = page.getByRole('button', { name: 'Pune', exact: true })
+  const bengaluru = page.getByRole('button', { name: 'Bengaluru', exact: true })
+  const cancel = page.getByRole('button', { name: 'Cancel' })
+  await expect(startButton).toBeVisible()
+  await expect(pune).toBeHidden()
+
+  await startButton.click()
+  await expect(status(page)).toHaveText('Select city to start:')
+  await expect(startButton).toBeHidden()
+  await expect(pune).toBeFocused()
+  await expect(bengaluru).toBeVisible()
+  await cancel.click()
+
+  await expect(startButton).toBeFocused()
+  for (const button of [pune, bengaluru, cancel]) await expect(button).toBeHidden()
+  // A running capture would harvest this added post.
+  await page.getByRole('article').evaluate(element => element.after(element.cloneNode(true)))
+  await page.waitForTimeout(500)
+  await expect(status(page)).toHaveText('Capture | 0 of 0 have links')
+  await expect(page.getByRole('button', { name: 'Send to GJH' })).toBeDisabled()
+})
+
+for (const [label, city] of [['Pune', 'pune'], ['Bengaluru', 'bengaluru']] as const) {
+  test('stamps ' + city + ' on captured posts and the sent payload', async ({ page }) => {
+    await mount(page, card('Flat for rent with a balcony') + card('Room for rent near the park'))
+    await start(page, label)
+    await expect(status(page)).toContainText(label)
+    await expect(status(page)).toContainText('0 of 2 have links')
+    await expect(page.getByRole('button', { name: 'Pause' })).toBeFocused()
+    expect((await send(page)).map(post => post.city)).toEqual([city, city])
+  })
+}
+
+test('corrects a wrong city when capture restarts on the same feed', async ({ page }) => {
+  await mount(page, card('Flat for rent with a balcony'))
+  await start(page, 'Pune')
+  await expect(status(page)).toContainText('Pune')
+  await page.getByRole('button', { name: 'Pause' }).click()
+  await start(page, 'Bengaluru')
+  expect((await send(page)).map(post => post.city)).toEqual(['bengaluru'])
+})
+
+test('keeps the city of earlier posts when Bengaluru capture starts', async ({ page }) => {
+  const stored = { platform: 'facebook', url: '', postId: '', photos: [], captureGroup: 'pune-group' }
+  await mount(page, card('Flat for rent with a balcony'), [], [
+    { ...stored, key: 'h:legacy', text: 'Saved before the city picker' },
+    { ...stored, key: 'h:pune', text: 'Saved from a Pune group', city: 'pune' },
+  ])
+  await start(page, 'Bengaluru')
+  expect((await send(page)).map(post => post.city)).toEqual(['pune', 'pune', 'bengaluru'])
 })

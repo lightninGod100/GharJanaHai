@@ -168,6 +168,8 @@ export function createChromePushHandler(config: IngestConfig) {
       if (!pending) {
         pending = loadLocalities(city)
         localitiesByCity.set(city, pending)
+        // Items are already claimed, so one failed lookup must not fail the rest of the city's batch.
+        pending.catch(() => localitiesByCity.delete(city))
       }
       return pending
     }
