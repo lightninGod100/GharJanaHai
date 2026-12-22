@@ -454,12 +454,11 @@ svg{flex:none}
   @media (min-width:761px) {
     .ws:not(.nomap) .list{grid-template-columns:repeat(2,minmax(0,1fr))}
     .ws .card{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
-    .ws .card h3{min-height:2.6em}
     .ws .ph{min-height:0;aspect-ratio:4/3}
     .cmd-row{flex-wrap:nowrap;overflow-x:auto}
   }
   .foot{flex-wrap:wrap}
-  .card h3{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .card h3{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
   .ledger b{white-space:normal;overflow-wrap:anywhere}
   .save-control .hunt-actions{position:absolute;inset:0;margin:0}
   .save-control .hunt-actions :is(button,a){position:absolute;inset:0;opacity:0;width:100%;height:100%;padding:0;margin:0}
@@ -486,5 +485,6 @@ svg{flex:none}
 .card .foot{flex-wrap:wrap}
 .card .acts{max-width:100%;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
 .card .original-post{justify-content:center;width:32px;padding:0;font-size:16px}
-.card-dev-actions{flex-basis:100%;display:flex;justify-content:flex-end}
+.card-dev-actions{display:flex;align-items:center;flex:none}
+.card-dev-actions .dev-unpublish{justify-content:flex-start}
 @media(max-width:760px){.dev-rail{padding:0 16px 8px}}
