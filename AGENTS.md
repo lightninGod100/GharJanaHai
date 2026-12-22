@@ -4,7 +4,9 @@
 - Use requirement.md for scope and keep public-listing rollout distinct from private tracker coverage.
 - Record root causes, architectural and approach lessons, and reusable principles from real mistakes in LEARNING.md. Keep one-off function patches and minor adapter quirks in their implementation history.
 - Update data/DESIGN-DECISIONS.md at meaningful product or architecture milestones with concise, concrete decisions only—keep it lean and avoid bloat.
-- Team workflow: Codex handles feature and fix implementation; Opus handles testing/QA verification; the orchestrator reviews diffs, applies migrations/deploys, and verifies live. At meaningful feature/fix milestones, Codex also adds a concise entry to `CODEX-EVIDENCE.md` (what changed + verification results; no secrets or personal emails).
+- Team workflow: **The orchestrator NEVER writes or edits application, extension, SQL, or test code directly.** Delegate code implementation to Codex (`gpt-6.2-sol`) and testing/audit/verification (and test authoring where requested) to Claude Opus 5.6 Medium; the orchestrator only coordinates, reviews diffs, applies approved BE migrations/deploys, and verifies live.
+- **Codex Evidence Pack compliance (`CODEX-EVIDENCE.md`):** This project is submitted to GeeksforGeeks × OpenAI Build with Codex. Never violate submission integrity—every code milestone must be implemented/verified through the delegated workflow, never fabricate or overstate Codex-authored entries, and update `CODEX-EVIDENCE.md` concisely at meaningful milestones with verified facts only (no secrets or personal emails).
+- **FE local-first deploy rule:** Keep frontend changes as local commits until verified by the user on `http://localhost:5173` and explicitly approved for `git push` / Cloudflare Pages deploy. Backend migrations and Edge Functions may be deployed when approved.
 
 ## Test-first rules
 
