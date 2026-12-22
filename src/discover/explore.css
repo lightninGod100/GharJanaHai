@@ -138,8 +138,7 @@ svg{flex:none}
 
 /* ---------- Workspace (Map LEFT, Cards RIGHT, balanced framing) ---------- */
 .ws{display:grid;grid-template-columns:minmax(420px,45fr) minmax(0,55fr);gap:24px;max-width:1600px;margin:0 auto;padding:22px 28px 48px;align-items:start}
-:scope.nomap :is(.cmd-row,.chips,.dev-rail){max-width:1240px}
-.ws.nomap{max-width:1240px;grid-template-columns:minmax(0,1fr);gap:0}
+.ws.nomap{grid-template-columns:minmax(0,1fr);gap:0}
 .ws.nomap .mapcol{display:none}
 .feed{padding:2px 0 110px;min-width:0}
 .rbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
