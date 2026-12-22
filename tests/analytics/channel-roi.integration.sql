@@ -1,0 +1,213 @@
+\set ON_ERROR_STOP on
+begin;
+set local statement_timeout = '30s';
+\timing on
+
+do $$
+declare
+  actor constant uuid := 'b0000000-0000-4000-8000-000000000001';
+  city_id uuid;
+  locality_id uuid;
+  fb uuid := public.ingest_chrome_source('fb_chrome_pune');
+  reddit uuid := public.ingest_chrome_source('PuneClassifieds');
+  wa uuid := public.ingest_chrome_source('wa_channel_pune');
+  captured timestamptz := (private.kolkata_day(now()) - 1)::timestamp at time zone 'Asia/Kolkata';
+  snapshot jsonb;
+  main jsonb;
+  result jsonb;
+  healed jsonb;
+begin
+  if private.capture_channel_key('facebook', 'https://m.facebook.com/GROUPS/Housing/posts/1') is distinct from 'housing'
+    or private.capture_channel_key('reddit', 'https://old.reddit.com/r/PuneClassifieds/comments/abc') is distinct from 'puneclassifieds'
+    or private.capture_channel_key('wa_channel', 'https://whatsapp.com/channel/MiXeD/1') is distinct from 'MiXeD'
+    or private.capture_channel_key('facebook', 'https://example.invalid/groups/Housing') is not null
+    or exists (select 1 from unnest(array['feed','discover','joins','search','notifications','create']) as reserved(key)
+      where private.capture_channel_key('facebook', 'https://www.facebook.com/groups/' || upper(key) || '/posts/1') is not null)
+  then raise exception 'Channel key normalization failed'; end if;
+
+  insert into auth.users (id, email, aud, role, created_at) values
+    (actor, 'roi-curator@example.com', 'authenticated', 'authenticated', now()),
+    ('b0000000-0000-4000-8000-000000000002', 'roi-regular@example.com', 'authenticated', 'authenticated', now());
+  insert into private.curator_roles (user_id) values (actor);
+  insert into private.cities (slug, name) values ('roi-fixture', 'ROI fixture') returning id into city_id;
+  insert into private.localities (city_id, name) values (city_id, 'ROI fixture') returning id into locality_id;
+  update private.ingest_sources s set city_id = (select id from private.cities where slug = 'roi-fixture') where s.id in (fb, reddit, wa);
+
+  result := public.enqueue_chrome_push_batch(jsonb_build_array(
+    jsonb_build_object('platform','facebook','source_handle','fb_chrome_pune','external_id','8001','raw_text','Linkless before heal',
+      'channel_key','OldHousing','channel_label',' Housing group ','seen_at',captured, 'photos',jsonb_build_array('fixture-photo')),
+    jsonb_build_object('platform','facebook','source_handle','fb_chrome_pune','external_id','8002','raw_text','Linkless with no metadata','seen_at',captured),
+    jsonb_build_object('platform','facebook','source_handle','fb_chrome_pune','external_id','8003','raw_text','Reserved key',
+      'channel_key','Feed','channel_label','Ignore','seen_at',captured)
+  ), '{}'::jsonb);
+  if result is distinct from '{"enqueued":3,"duplicate":0}'::jsonb then raise exception 'Initial enqueue mismatch: %', result; end if;
+  if exists (select 1 from private.chrome_push_inbox where external_id in ('8002','8003') and channel_key is not null)
+  then raise exception 'Linkless or reserved row got an inferred group'; end if;
+  result := public.enqueue_chrome_push_batch(jsonb_build_array(
+    jsonb_build_object('platform','facebook','source_handle','fb_chrome_pune','external_id','8001','raw_text','Healed',
+      'canonical_url','https://www.facebook.com/posts/8001','channel_label','','seen_at',captured),
+    jsonb_build_object('platform','facebook','source_handle','fb_chrome_pune','external_id','8001','raw_text','Duplicate metadata',
+      'channel_key','oldhousing','channel_label','   '),
+    jsonb_build_object('platform','facebook','source_handle','fb_chrome_pune','external_id','8004','raw_text','Alias',
+      'canonical_url','https://www.facebook.com/groups/NewHousing/posts/8004','channel_key','ignored','channel_label','New housing','seen_at',captured)
+  ), '{}'::jsonb);
+  if result is distinct from '{"enqueued":2,"duplicate":1}'::jsonb
+    or (select channel_key from private.chrome_push_inbox where external_id = '8001') is distinct from 'oldhousing'
+    or (select label from private.capture_channels where platform='facebook' and channel_key='oldhousing') is distinct from 'Housing group'
+    or (select channel_key from private.chrome_push_inbox where external_id = '8004') is distinct from 'newhousing'
+  then raise exception 'Heal, URL precedence or nonblank label failed: %', result; end if;
+  update private.capture_channels set alias_of = 'oldhousing' where platform = 'facebook' and channel_key = 'newhousing';
+  update private.chrome_push_inbox set state = 'done' where external_id in ('8002','8003','8004');
+
+  insert into private.ingest_items (source_id, external_id, canonical_url, stage, seen_at, flags, raw_text)
+  select fb, tag, case when link then 'https://www.facebook.com/groups/OldHousing/posts/' || post else null end,
+    stage, captured - days * interval '1 day', flags, raw_text
+  from (values
+    ('dupe', '101', true, 'duplicate', 0, array[]::text[], 'Duplicate source post'),
+    ('skip', '102', true, 'skipped_prefilter', 0, '{}', 'Skipped'),
+    ('intent', '103', true, 'rejected_intent', 0, '{}', 'Rejected'),
+    ('failed-with-item', '104', true, 'failed', 0, '{}', 'Extraction failed'),
+    ('incomplete', '105', true, 'extracted', 0, '{}', 'Incomplete'),
+    ('expired', '106', true, 'queued', 29, '{}', 'Expired'),
+    ('other', '107', true, 'withdrawn', 0, '{}', 'Other'),
+    ('pending', '108', true, 'queued', 0, '{}', 'Pending without a request'),
+    ('flagged', '109', true, 'queued', 0, '{broker}', 'Flagged'),
+    ('missing', '110', true, 'extracted', 0, '{source_link_missing}', 'Missing source link flag'),
+    ('held', '111', true, 'queued', 0, '{source_link_missing}', 'Held'),
+    ('hold-expired', '112', true, 'queued', 8, '{source_link_missing}', 'Expired hold'),
+    ('dismissed', '113', true, 'queued', 0, '{}', 'Dismissed'),
+    ('published-stage', '114', true, 'published', 0, '{}', 'Predates inbox'),
+    ('approved-live', '115', true, 'queued', 0, '{}', 'Live listing'),
+    ('revoked', '116', true, 'queued', 0, '{}', 'Expired listing'),
+    ('8002', '117', false, 'queued', 0, '{}', 'Historically linkless'),
+    ('8004', '8004', true, 'queued', 0, '{}', 'Canonical uses an alias'),
+    ('synth', '118', true, 'failed', 0, '{}', '[test] synthetic text'),
+    ('synth-preview', '119', true, 'queued', 0, '{}', 'Synthetic preview')
+  ) fixture(tag, post, link, stage, days, flags, raw_text);
+  update private.ingest_items set canonical_url = 'https://www.facebook.com/groups/NewHousing/posts/8004' where source_id = fb and external_id = '8004';
+
+  -- The healed ingest item keeps its original capture timestamp and can have a different external ID.
+  insert into private.ingest_items (source_id, external_id, canonical_url, stage, seen_at, raw_text) values
+    (fb, 'capture:original', 'https://www.facebook.com/posts/8001', 'published', captured, 'Healed with original identity'),
+    (reddit, 'no-url', null, 'published', captured, 'Reddit fallback'),
+    (wa, 'MiXeD:17', 'https://whatsapp.com/channel/MiXeD/17', 'published', captured, 'WhatsApp post');
+
+  insert into private.share_requests (owner_id, create_key, input_kind, preview, state, ingest_item_id, reviewed_at)
+  select actor, gen_random_uuid(), 'paste', f.preview, f.state, i.id,
+    case when f.state in ('dismissed', 'needs_changes') then captured end
+  from private.ingest_items i join (values
+    ('held', 'held', '{}'::jsonb), ('hold-expired', 'held', '{}'), ('dismissed', 'dismissed', '{}'),
+    ('synth-preview', 'pending', '{"title":"[test] synthetic title"}')
+  ) f(tag, state, preview) on f.tag = i.external_id where i.source_id = fb;
+
+  with listings as (
+    insert into private.listings (locality_id, title, category, source_kind, point, precision, state, first_seen_at, expires_at)
+    select locality_id, f.title, 'room', 'curated',
+      extensions.st_setsrid(extensions.st_makepoint(73.8, 18.5), 4326), 'approx_area', 'published', captured, f.expires
+    from (values ('Live ROI fixture', now() + interval '1 day'), ('Expired ROI fixture', now() - interval '1 hour')) f(title,expires)
+    returning id, title
+  )
+  insert into private.share_requests (owner_id, create_key, input_kind, preview, state, ingest_item_id, listing_id, reviewed_at)
+  select actor, gen_random_uuid(), 'paste', '{}', case when l.title like 'Live%' then 'approved' else 'revoked' end,
+    i.id, l.id, captured
+  from listings l join private.ingest_items i on i.source_id=fb
+    and i.external_id = case when l.title like 'Live%' then 'approved-live' else 'revoked' end;
+
+  insert into private.chrome_push_inbox (source_handle, platform, external_id, raw_text, canonical_url, state, seen_at, last_error)
+  select 'fb_chrome_pune','facebook',tag,body,'https://www.facebook.com/groups/oldhousing/posts/' || post,state,captured,
+    case when state='failed' then 'Final processing lease expired' end
+  from (values ('failed-with-item','104','failed','Failed with an item'), ('failed-only','120','failed','Failed without an item'),
+    ('pending-only','121','pending','Pending inbox'), ('processing-only','122','processing','Processing inbox'),
+    ('synth-inbox','123','failed','[test] synthetic inbox')) f(tag,post,state,body);
+
+  perform private.refresh_channel_roi();
+  perform private.refresh_analytics();
+  select payload into snapshot from private.channel_roi_snapshot;
+  select to_jsonb(r) into main
+  from jsonb_to_recordset(snapshot->'rows') r(day date, platform text, channel_key text, city text,
+    scanned int, explore int, live_now int, needs_review int, processing int, wasted int, other int, duplicate int,
+    linkless int, with_photos int, photo_eligible int, last_captured_at timestamptz, waste_reasons jsonb)
+  where platform='facebook' and channel_key='oldhousing' and city='roi-fixture' and day=private.kolkata_day(captured);
+  if not coalesce(main @> '{
+      "scanned":19,"explore":4,"live_now":1,"needs_review":5,"processing":2,"wasted":7,"other":1,
+      "duplicate":1,"linkless":0,"with_photos":1,"photo_eligible":6,
+      "waste_reasons":{"duplicate":1,"skipped_prefilter":1,"rejected_intent":1,"failed":2,"incomplete":1,"dismissed":1}
+    }', false) then raise exception 'Main cohort counts mismatch: %', main; end if;
+  if exists (select 1 from jsonb_to_recordset(snapshot->'rows') row(scanned int, explore int, needs_review int, processing int, wasted int, other int)
+    where scanned <> explore + needs_review + processing + wasted + other)
+    or not (snapshot->'channels' @> '[{"platform":"facebook","channel_key":"oldhousing","label":"Housing group"}]')
+    or snapshot->'channels' @> '[{"platform":"facebook","channel_key":"newhousing"}]'
+    or not (snapshot->'rows' @> '[
+      {"platform":"facebook","channel_key":"__unattributed__","scanned":1,"linkless":1,"needs_review":1},
+      {"channel_key":"oldhousing","waste_reasons":{"expired_before_publish":1}},
+      {"channel_key":"oldhousing","waste_reasons":{"source_link_hold_expired":1}},
+      {"platform":"reddit","channel_key":"puneclassifieds","explore":1},
+      {"platform":"wa_channel","channel_key":"MiXeD","explore":1}
+    ]')
+  then raise exception 'Partition, alias, most recent status, or fallback mismatch: %', snapshot; end if;
+
+  -- Date attribution differs by design. Compare outcome totals, accounting for analytics counting one failed retry twice.
+  select jsonb_build_object('published', sum(explore), 'wasted', sum(wasted), 'review', sum(needs_review), 'processing', sum(processing))
+  into healed from jsonb_to_recordset(snapshot->'rows') r(city text, platform text, explore int, wasted int, needs_review int, processing int)
+  where city='roi-fixture' and platform='facebook';
+  if healed is distinct from (select jsonb_build_object(
+      'published', sum(facts.value) filter (where metric='ingest_published'),
+      'wasted', sum(facts.value) filter (where metric='wasted') - 1,
+      'review', sum(facts.value) filter (where metric='hold' or (metric='review' and reason <> 'capture_pending')),
+      'processing', sum(facts.value) filter (where metric='review' and reason='capture_pending') - 1)
+    from jsonb_array_elements((select payload->'breakdown' from private.analytics_snapshot)) row,
+    lateral (select row->>0 as metric, row->>3 as reason, (row->>4)::int as value) facts
+    where row->>1='facebook' and row->>2='roi-fixture')
+  then raise exception 'Analytics outcome parity mismatch: %', healed; end if;
+
+  if exists (
+    select 1 from unnest(array['anon','authenticated','service_role']) roles(name)
+    cross join unnest(array['private.capture_channels','private.channel_roi_snapshot']) tables(name)
+    where has_table_privilege(roles.name, tables.name, 'select,insert,update,delete')
+  ) then raise exception 'An API role has direct access to a private ROI table'; end if;
+
+  perform set_config('request.jwt.claim.sub', actor::text, true);
+end
+$$;
+
+set local role authenticated;
+do $$
+declare result jsonb;
+begin
+  result := public.dev_channel_roi();
+  if (select array_agg(key order by key) from jsonb_object_keys(result) key) <> array['channels','generated_at','rows']
+    or result::text ~ '"(id|external_id|raw_text|canonical_url|source_url|author|author_hash)"[[:space:]]*:'
+    or result::text like '%https://%'
+  then raise exception 'Unexpected RPC output: %', result; end if;
+end
+$$;
+select jsonb_array_length(public.dev_channel_roi()->'rows') as rpc_rows;
+reset role;
+
+set local role authenticated;
+select set_config('request.jwt.claim.sub', 'b0000000-0000-4000-8000-000000000002', true);
+do $$ begin
+  perform public.dev_channel_roi();
+  raise exception 'Regular authenticated user can read ROI';
+exception when insufficient_privilege then
+  if sqlerrm <> 'Dev access required' then raise; end if;
+end $$;
+reset role;
+
+set local role anon;
+do $$ begin
+  perform public.dev_channel_roi();
+  raise exception 'Anon can read ROI';
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+
+set local role service_role;
+do $$ begin
+  perform public.dev_channel_roi();
+  raise exception 'Service role can read ROI';
+exception when insufficient_privilege then null;
+end $$;
+reset role;
+
+rollback;

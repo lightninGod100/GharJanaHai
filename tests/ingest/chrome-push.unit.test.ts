@@ -677,3 +677,59 @@ describe('chrome push', () => {
     expect(backendFetch).not.toHaveBeenCalled()
   })
 })
+
+describe('capture channel metadata', () => {
+  async function enqueued(posts: unknown[]) {
+    const { post, backendFetch } = setup()
+    expect((await post(posts)).ok).toBe(true)
+    const call = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/enqueue_chrome_push_batch'))
+    return JSON.parse(String(call?.[1]?.body)).p_items
+  }
+
+  it('prefers URL identity and keeps old extension payloads compatible', async () => {
+    const posts = await enqueued([
+      { ...offers[0], group: 'PuneFlat_Flatmates' },
+      { ...offers[1], group: 'Another-Group', groupLabel: 'Wrong label' },
+      { ...offers[2], url: 'https://whatsapp.com/channel/AbCd/12' },
+      { ...offers[1], platform: 'facebook', url: '', postId: 'legacy' },
+    ])
+    expect(posts).toMatchObject([
+      { channel_key: 'puneclassifieds', channel_label: null, external_id: 'ab12' },
+      { channel_key: 'pune', channel_label: null, external_id: '123' },
+      { channel_key: 'AbCd', channel_label: null, external_id: 'AbCd:12' },
+      { channel_key: null, channel_label: null, canonical_url: null, external_id: 'legacy' },
+    ])
+  })
+
+  it('attributes a recognizable channel URL even when it has no usable post permalink', async () => {
+    expect(await enqueued([
+      { ...offers[0], url: 'https://www.reddit.com/r/PuneClassifieds/', group: 'PuneFlat_Flatmates', postId: 'old' },
+      { ...offers[2], url: 'https://www.whatsapp.com/channel/MiXeD/unrecognized', group: 'wrong', postId: 'old' },
+    ])).toMatchObject([
+      { channel_key: 'puneclassifieds', canonical_url: null },
+      { channel_key: 'MiXeD', canonical_url: null },
+    ])
+  })
+
+  it.each(['feed', 'discover', 'joins', 'search', 'notifications', 'create'])(
+    'rejects the reserved Facebook key %s from the URL and group field', async key => {
+      expect(await enqueued([{
+        ...offers[1], url: 'https://www.facebook.com/groups/' + key + '/posts/123/',
+        group: key.toUpperCase(), groupLabel: 'Reserved',
+      }])).toMatchObject([{ channel_key: null, channel_label: null }])
+    },
+  )
+
+  it('normalizes a linkless group, strips controls and caps labels without splitting Unicode', async () => {
+    const label = '\u{1f642}'.repeat(121)
+    expect(await enqueued([
+      { ...offers[1], url: '', platform: 'facebook', group: 'Pune-Housing', groupLabel: ' \tPune\u0000 Housing\n ' },
+      { ...offers[1], url: '', platform: 'facebook', group: 'Other_Group', postId: 'other', groupLabel: label },
+      { ...offers[1], url: '', platform: 'facebook', group: '../bad', postId: 'bad', groupLabel: 'Ignore' },
+    ])).toMatchObject([
+      { canonical_url: null, channel_key: 'pune-housing', channel_label: 'Pune Housing' },
+      { canonical_url: null, channel_key: 'other_group', channel_label: '\u{1f642}'.repeat(120) },
+      { canonical_url: null, channel_key: null, channel_label: null },
+    ])
+  })
+})

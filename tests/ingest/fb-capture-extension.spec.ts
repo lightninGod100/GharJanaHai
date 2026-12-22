@@ -218,3 +218,34 @@ test('keeps the city of earlier posts when Bengaluru capture starts', async ({ p
   await start(page, 'Bengaluru')
   expect((await send(page)).map(post => post.city)).toEqual(['pune', 'pune', 'bengaluru'])
 })
+
+test('attributes a linkless post to the current group and its matching heading', async ({ page }) => {
+  await mount(page, card('Linkless rent post'), [], [], {
+    metadata: '<h1><a href="/groups/current-group/">Current housing group</a></h1>',
+  })
+  await start(page)
+  expect((await send(page))[0]).toMatchObject({ url: '', group: 'current-group', groupLabel: 'Current housing group' })
+})
+
+test('does not attribute posts from the Facebook groups feed', async ({ page }) => {
+  await mount(page, card('Linkless feed post'), [], [], {
+    url: 'https://www.facebook.com/groups/feed/',
+    metadata: '<h1><a href="/groups/feed/">Your feed</a></h1>',
+  })
+  await start(page)
+  const [post] = await send(page)
+  expect(post).toMatchObject({ url: '' })
+  expect(post).toHaveProperty('group', undefined)
+  expect(post).toHaveProperty('groupLabel', undefined)
+})
+
+test('ignores a stale group heading after Facebook SPA navigation', async ({ page }) => {
+  await mount(page, card('Rental from the new group'), [], [], {
+    metadata: '<h1><a href="/groups/current-group/">Old housing group</a></h1>',
+  })
+  await page.evaluate(() => history.pushState({}, '', '/groups/new-group/'))
+  await start(page)
+  const [post] = await send(page)
+  expect(post).toMatchObject({ url: '', group: 'new-group' })
+  expect(post).toHaveProperty('groupLabel', undefined)
+})

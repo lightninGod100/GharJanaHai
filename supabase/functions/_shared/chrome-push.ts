@@ -6,6 +6,7 @@ import { moderateImage, scoreRoomPhoto } from './photo-guard.ts'
 import { normText, sha256Hex } from './ingest/normalize.ts'
 
 const capturePhotoHosts = ['fbcdn.net', 'redd.it', 'whatsapp.net']
+const reservedFacebookGroups = new Set(['feed', 'discover', 'joins', 'search', 'notifications', 'create'])
 const maxPosts = 200
 const maxBytes = 2_000_000
 const cors = {
@@ -55,6 +56,17 @@ function captureCity(handle: string): IngestCity {
   return handle.endsWith('_bengaluru') ? 'bengaluru' : 'pune'
 }
 
+function facebookGroup(value: string) {
+  const key = value.toLowerCase()
+  return /^[a-z0-9._-]{1,120}$/.test(key) && !reservedFacebookGroups.has(key) ? key : null
+}
+
+function channelLabel(value: unknown) {
+  if (typeof value !== 'string') return null
+  const clean = value.replace(/[\p{Cc}\p{Surrogate}]/gu, '').trim()
+  return Array.from(clean).slice(0, 120).join('').trim() || null
+}
+
 function captureIdentity(value: Record<string, unknown>, defaultCity: IngestCity = 'pune') {
   const url = parseUrl(value.url)
   const host = url?.hostname ?? ''
@@ -67,10 +79,15 @@ function captureIdentity(value: Record<string, unknown>, defaultCity: IngestCity
   let handle: string
   let canonical = ''
   let externalId = ''
+  let urlChannelKey: string | null
+  let suppliedChannelKey: string | null
+  const groupValue = typeof value.group === 'string' ? value.group : ''
   const suppliedId = typeof value.postId === 'string' && /^[a-z0-9_.:-]{1,160}$/i.test(value.postId) ? value.postId : ''
   if (platform === 'reddit') {
     const match = reddit ? path.match(/^\/r\/([a-z0-9_]+)\/comments\/([a-z0-9]+)(?:\/([a-z0-9_-]+))?\/?$/i) : null
-    const sub = match?.[1] ?? (typeof value.group === 'string' ? value.group.replace(/^\/?r\//i, '') : '')
+    suppliedChannelKey = groupValue.replace(/^\/?r\//i, '').toLowerCase() || null
+    urlChannelKey = reddit ? path.match(/^\/r\/([a-z0-9_]+)(?:\/|$)/i)?.[1]?.toLowerCase() ?? null : null
+    const sub = match?.[1] ?? suppliedChannelKey ?? ''
     const lower = sub.toLowerCase()
     if (lower !== 'puneflat_flatmates' && lower !== 'puneclassifieds') return null
     handle = lower === 'puneclassifieds' ? 'PuneClassifieds' : 'PuneFlat_Flatmates'
@@ -82,6 +99,8 @@ function captureIdentity(value: Record<string, unknown>, defaultCity: IngestCity
     }
   } else if (platform === 'facebook') {
     handle = city === 'bengaluru' ? 'fb_chrome_bengaluru' : 'fb_chrome_pune'
+    urlChannelKey = facebook ? facebookGroup(path.match(/^\/groups\/([a-z0-9._-]+)(?:\/|$)/i)?.[1] ?? '') : null
+    suppliedChannelKey = facebookGroup(groupValue)
     const match = facebook && path.match(/^\/(groups\/[a-z0-9._-]+\/|[a-z0-9._-]+\/)?(?:posts|permalink)\/([0-9]+|pfbid[a-z0-9]+)\/?$/i)
     const group = facebook && path.match(/^\/groups\/([a-z0-9._-]+)\/?$/i)
     const multiId = group ? url?.searchParams.get('multi_permalinks') : null
@@ -96,19 +115,23 @@ function captureIdentity(value: Record<string, unknown>, defaultCity: IngestCity
     }
   } else if (platform === 'wa_channel') {
     handle = city === 'bengaluru' ? 'wa_channel_bengaluru' : 'wa_channel_pune'
-    const match = channel && path.match(/^\/channel\/([a-z0-9_-]+)(?:\/([0-9]+))?\/?$/i)
+    const match = channel ? path.match(/^\/channel\/([a-z0-9_-]+)(?:\/([0-9]+))?\/?$/i) : null
+    urlChannelKey = channel ? path.match(/^\/channel\/([a-z0-9_-]+)(?:\/|$)/i)?.[1] ?? null : null
+    suppliedChannelKey = /^[a-z0-9_-]{1,120}$/i.test(groupValue) ? groupValue : null
     if (match) {
       canonical = 'https://whatsapp.com/channel/' + match[1] + (match[2] ? '/' + match[2] : '')
     }
     externalId = match && match[2] ? match[1] + ':' + match[2] : suppliedId
   } else return null
 
-  return { platform, handle, canonical, externalId } as const
+  const channelKey = urlChannelKey ?? suppliedChannelKey
+  const label = channelKey && (!suppliedChannelKey || suppliedChannelKey === channelKey) ? channelLabel(value.groupLabel) : null
+  return { platform, handle, canonical, externalId, channelKey, label } as const
 }
 
 async function normalizePost(value: Record<string, unknown>, identity: NonNullable<ReturnType<typeof captureIdentity>>) {
   if (typeof value.text !== 'string') return null
-  const { platform, handle, canonical, externalId } = identity
+  const { platform, handle, canonical, externalId, channelKey, label } = identity
   const text = value.text.trim().slice(0, 12_000).replaceAll('\0', '').replace(/\p{Surrogate}/gu, '').trim()
   if (!text) return null
   const receivedAt = Date.now()
@@ -119,6 +142,8 @@ async function normalizePost(value: Record<string, unknown>, identity: NonNullab
     source_handle: handle,
     platform,
     canonical_url: canonical || null,
+    channel_key: channelKey,
+    channel_label: label,
     external_id: externalId || 'capture:' + await sha256Hex(normText(text)),
     posted_at: postedDate(value.postedAt),
     seen_at: seenAt,

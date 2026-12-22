@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/session'
@@ -8,6 +8,8 @@ import { supabase } from '../supabase'
 import { ComboBarLineChart, HorizontalStackedBars, MultiLineChart, seriesColor, StackedBarChart } from './charts'
 import { bucketDays, captureSource, captureTime, count, filterRows, groupRows, inBuckets, inventoryTrendPoints, labelFor, nextRefresh, pct, percent, ranges,
   pollDuration, relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, totalPollCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type PollActivity, type PollCounts, type PollRun, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
+import { Card } from './Card'
+import { ChannelRoi } from './ChannelRoi'
 import './analytics.css'
 
 type Row = DailyRow | TotalRow
@@ -68,18 +70,6 @@ function Freshness({ timestamp }: { timestamp: string }) {
     title={new Date(timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', timeZoneName: 'short' })}>
     <i aria-hidden="true" />Last updated {count(minutes)}m ago · hourly snapshot
   </time>
-}
-
-function Card({ title, total, controls, children }: {
-  title: string; total: string; controls?: ReactNode; children: ReactNode
-}) {
-  const id = useId()
-  return <section className="analytics-card" aria-labelledby={id}>
-    <header className="analytics-card-head">
-      <div><h2 id={id}>{title}</h2><p>{total}</p></div>{controls}
-    </header>
-    <ErrorBoundary variant="inline" message="Could not display this section.">{children}</ErrorBoundary>
-  </section>
 }
 
 function Kpi({ label, value, detail }: { label: string; value: number; detail: string }) {
@@ -530,6 +520,7 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
     <div className="analytics-push-card">
       <RecentActivity captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} source={source} />
     </div>
+    <ChannelRoi asOf={snapshot.as_of_day} range={range} city={city} source={source} />
     {compactChart && <p className="analytics-chart-window">{range === 'all'
       ? 'Timeline charts show the latest 90 days. Period totals and breakdowns cover all time.'
       : 'Listings Added and Removed use weekly buckets.'}</p>}
@@ -584,6 +575,8 @@ export default function Dashboard() {
       {query.isPending && <p className="analytics-note" role="status">Loading hourly snapshot…</p>}
       {query.isSuccess && !query.data && <p className="analytics-note">The first hourly snapshot is pending.</p>}
       {!query.data && <div className="analytics-push-card"><RecentActivity captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} /></div>}
+      {!query.data && !query.isPending && <ChannelRoi
+        asOf={new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())} range="30d" city="" source="" />}
     </main>
   </div>
 }

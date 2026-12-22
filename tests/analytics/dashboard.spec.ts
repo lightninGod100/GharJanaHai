@@ -62,6 +62,24 @@ const snapshot = {
   },
 }
 
+const channelRow = {
+  day: '2026-12-22', platform: 'facebook', channel_key: 'housing', city: 'pune', scanned: 40,
+  explore: 20, live_now: 7, needs_review: 3, processing: 2, wasted: 15, other: 0,
+  duplicate: 3, linkless: 4, with_photos: 8, photo_eligible: 32, last_captured_at: '2026-12-22T08:00:00Z',
+  waste_reasons: { duplicate: 3, incomplete: 10, failed: 2 },
+}
+const channelSnapshot = {
+  generated_at: snapshot.generated_at,
+  channels: [{ platform: 'facebook', channel_key: 'housing', label: 'Housing group' },
+    { platform: 'reddit', channel_key: 'small', label: 'Small channel' }],
+  rows: [
+    channelRow,
+    { ...channelRow, day: '2026-12-10', platform: 'reddit', channel_key: 'rooms', scanned: 50, explore: 4, live_now: 2 },
+    { ...channelRow, platform: 'reddit', channel_key: 'small', city: 'bengaluru', scanned: 8, explore: 1, live_now: 0 },
+    { ...channelRow, channel_key: '__unattributed__', scanned: 2, explore: 1, live_now: 0 },
+  ],
+}
+
 const pushCounts = {
   received: 5, enqueued: 4, duplicates: 1, rejected: 0, with_links: 3, with_photos: 2,
   pending: 2, done: 1, failed: 1, published: 1, queued: 0, wasted: 1,
@@ -94,6 +112,49 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   test.describe(`Analytics at ${viewport.width}px`, () => {
     test.use({ viewport, hasTouch: viewport.width === 390 })
 
+    test('shows channel ROI, follows the shared filters and expands channel details', async ({ page }) => {
+      await offline(page)
+      await signIn(page)
+      await page.route(backend.origin + '/**', async route => {
+        switch (new URL(route.request().url()).pathname.split('/').pop()) {
+          case 'user': return route.fulfill({ json: user })
+          case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+          case 'dev_analytics': return route.fulfill({ json: snapshot })
+          case 'dev_recent_push_batches': return route.fulfill({ json: pushes })
+          case 'dev_recent_ingest_runs': return route.fulfill({ json: polls })
+          case 'dev_channel_roi': return route.fulfill({ json: channelSnapshot })
+          default: return route.fulfill({ json: [] })
+        }
+      })
+      await page.goto('/analytics')
+      const card = page.getByRole('region', { name: 'Channel ROI' })
+      const table = card.getByRole('table')
+      await expect(card.getByText(/Kolkata capture day/)).toBeVisible()
+      await expect(table.getByRole('columnheader', { name: 'ROI' })).toHaveAttribute('aria-sort', 'descending')
+      await expect(table.locator('tbody th button')).toHaveText(['Housing group', 'r/rooms', 'Small channel', 'Unattributed'])
+      await expect(table.getByText('Low data', { exact: true })).toBeVisible()
+      await expect(table.getByText('Facebook posts captured without a group link.')).toBeVisible()
+      await expect(table.locator('tfoot')).toContainText('26%')
+      await expect(table.getByRole('columnheader')).toHaveCount(viewport.width === 390 ? 4 : 8)
+      const name = table.getByRole('button', { name: 'Housing group' })
+      await name.click()
+      await expect(name).toHaveAttribute('aria-expanded', 'true')
+      await expect(table.getByText('No longer live')).toBeVisible()
+      await expect(table.getByText('Incomplete extraction')).toBeVisible()
+      await expect(table.getByText('With photos')).toBeVisible()
+      await name.click()
+      await expect(table.getByText('No longer live')).toHaveCount(0)
+      await table.getByRole('button', { name: 'Scanned' }).click()
+      await expect(table.locator('tbody th button')).toHaveText(['r/rooms', 'Housing group', 'Small channel', 'Unattributed'])
+      await page.getByRole('button', { name: '7d', exact: true }).click()
+      await expect(table.locator('tbody th button')).toHaveText(['Housing group', 'Small channel', 'Unattributed'])
+      await page.getByLabel('City', { exact: true }).selectOption('bengaluru')
+      await expect(table.locator('tbody th button')).toHaveText(['Small channel'])
+      await page.getByLabel('Source', { exact: true }).selectOption('nobroker')
+      await expect(card.getByText('Channel ROI covers Facebook, Reddit and WhatsApp channels.')).toBeVisible()
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+    })
+
     test('switches, filters, auto-updates and refreshes automated polls', async ({ page }) => {
       const errors: string[] = []
       page.on('pageerror', error => errors.push(error.message))
@@ -111,6 +172,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         switch (new URL(route.request().url()).pathname.split('/').pop()) {
           case 'user': return route.fulfill({ json: user })
           case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+          case 'dev_channel_roi': return route.fulfill({ json: channelSnapshot })
           case 'dev_analytics':
             await waitForSnapshot
             return route.fulfill({ json: snapshot })
@@ -191,6 +253,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         switch (new URL(route.request().url()).pathname.split('/').pop()) {
           case 'user': return route.fulfill({ json: user })
           case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+          case 'dev_channel_roi': return route.fulfill({ json: channelSnapshot })
           case 'dev_analytics': calls++; return route.fulfill({ json: snapshot })
           case 'dev_recent_push_batches':
             expect(route.request().postDataJSON()).toEqual({ p_limit: 25 })
@@ -272,6 +335,37 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     })
   })
 }
+
+test('keeps the dashboard available when Channel ROI fails and retries independently', async ({ page }) => {
+  await offline(page)
+  await signIn(page)
+  let channelCalls = 0
+  let dashboardCalls = 0
+  await page.route(backend.origin + '/**', async route => {
+    switch (new URL(route.request().url()).pathname.split('/').pop()) {
+      case 'user': return route.fulfill({ json: user })
+      case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+      case 'dev_analytics': dashboardCalls++; return route.fulfill({ json: snapshot })
+      case 'dev_recent_push_batches': return route.fulfill({ json: pushes })
+      case 'dev_recent_ingest_runs': return route.fulfill({ json: polls })
+      case 'dev_channel_roi':
+        channelCalls++
+        return channelCalls === 1
+          ? route.fulfill({ status: 503, json: { message: 'Temporarily unavailable' } })
+          : route.fulfill({ json: channelSnapshot })
+      default: return route.fulfill({ json: [] })
+    }
+  })
+  await page.goto('/analytics')
+  const card = page.getByRole('region', { name: 'Channel ROI' })
+  await expect(card.getByRole('alert')).toContainText('Could not load Channel ROI.')
+  await expect(page.getByRole('region', { name: 'Recent Activity' })).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Listings Added / Day' })).toBeVisible()
+  await card.getByRole('button', { name: 'Try again' }).click()
+  await expect(card.getByRole('table')).toBeVisible()
+  expect(channelCalls).toBe(2)
+  expect(dashboardCalls).toBe(1)
+})
 
 test('keeps the last capture activity visible when Refresh fails and retries inline', async ({ page }) => {
   await offline(page)

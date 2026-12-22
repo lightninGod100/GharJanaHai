@@ -48,7 +48,25 @@
   // ---------- extraction ----------
   const { hash, keys } = globalThis.__gjhFbTextMatch
   const norm = (s) => s.replace(/\s+/g, ' ').trim()
-  const currentGroup = () => location.pathname.match(/^\/groups\/([a-z0-9._-]+)(?:\/|$)/i)?.[1]
+  const reservedGroups = new Set(['feed', 'discover', 'joins', 'search', 'notifications', 'create'])
+  function groupFromPath(path) {
+    const group = path.match(/^\/groups\/([a-z0-9._-]+)(?:\/|$)/i)?.[1]
+    return group && !reservedGroups.has(group.toLowerCase()) ? group : undefined
+  }
+
+  const currentGroup = () => groupFromPath(location.pathname)
+
+  function currentGroupLabel(group) {
+    if (!group) return undefined
+    for (const link of document.querySelectorAll('h1 a[href]')) {
+      if (!URL.canParse(link.href)) continue
+      const url = new URL(link.href)
+      if (!/^(?:(?:www|m)\.)?facebook\.com$/.test(url.hostname) ||
+          url.pathname.replace(/\/$/, '').toLowerCase() !== '/groups/' + group.toLowerCase()) continue
+      const label = norm(link.textContent)
+      if (label) return label
+    }
+  }
   const groupPost = (group, postId) => ({ url: 'https://www.facebook.com/groups/' + group + '/posts/' + postId + '/', postId })
   const dateRank = { dom: 1, fiber: 2, graphql: 3 }
 
@@ -377,7 +395,8 @@
   function facebookPost(container) {
     const { url, postId } = permalinkOf(container)
     const text = textOf(container, Boolean(url))
-    const post = { url, postId, text, captureGroup: currentGroup() }
+    const captureGroup = currentGroup()
+    const post = { url, postId, text, captureGroup, groupLabel: currentGroupLabel(captureGroup) }
     refreshPostMetadata(post, post.captureGroup)
     const graphql = post.postedAt
     const fiber = epochDate(Number(container.dataset.gjhCtime))
@@ -539,11 +558,13 @@
         (dateRank[post.dateSource] || 0) > (dateRank[existing.dateSource] || 0))
       const postedAt = upgradeDate ? post.postedAt : existing.postedAt
       const dateSource = upgradeDate ? post.dateSource : existing.dateSource
-      if (hasNewDetail || photos.length !== existing.photos.length || text !== existing.text ||
+      const sameGroupLabel = sameFeed && post.groupLabel && post.groupLabel !== existing.groupLabel
+      if (hasNewDetail || sameGroupLabel || photos.length !== existing.photos.length || text !== existing.text ||
           url !== existing.url || postId !== existing.postId || postedAt !== existing.postedAt || dateSource !== existing.dateSource ||
           (post.url && existing.graphqlLink && !post.graphqlLink)) {
         Object.assign(existing, { text, url, postId, postedAt, dateSource, photos,
-          ...(post.url && { graphqlLink: post.graphqlLink, captureGroup: post.captureGroup }) })
+          ...(post.url && { graphqlLink: post.graphqlLink, captureGroup: post.captureGroup, groupLabel: post.groupLabel }),
+          ...(sameGroupLabel && { groupLabel: post.groupLabel }) })
         if (hasNewDetail) existing.needsDetail = false
         if (th) textIndex.set(th, existingKey)
         save()
@@ -692,8 +713,12 @@
 
   function payload(post) {
     // Posts stored before the city picker existed are all from Pune.
-    const { url, postId, postedAt, text, photos, group, author, captured_at, sort, dateSource, city } = post
-    return { platform, city: city || 'pune', url, postId, postedAt: postedAt || null, text, photos, group, author, captured_at, sort, dateSource }
+    const { url, postId, postedAt, text, photos, group, captureGroup, groupLabel, author, captured_at, sort, dateSource, city } = post
+    const linkedGroup = platform === 'facebook' && URL.canParse(url) ? groupFromPath(new URL(url).pathname) : undefined
+    return { platform, city: city || 'pune', url, postId, postedAt: postedAt || null, text, photos,
+      group: group || captureGroup,
+      groupLabel: !linkedGroup || linkedGroup.toLowerCase() === captureGroup?.toLowerCase() ? groupLabel : undefined,
+      author, captured_at, sort, dateSource }
   }
 
   function download() {
