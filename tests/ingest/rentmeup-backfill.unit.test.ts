@@ -42,9 +42,9 @@ it('skips Pune outside the exact 29-day window', async () => {
 it('archives an old Bangalore listing with source metadata and Unicode', async () => {
   const page = fixture('bangalore-bengaluru', 'bangalore-bengaluru', '2026-04-18')
   expect(await page.read()).toEqual({
-    kind: 'archive', city: 'bangalore',
+    kind: 'archive', city: 'bengaluru',
     archive: {
-      source: 'rentmeup', external_id: '42', city: 'bangalore', canonical_url: page.url,
+      source: 'rentmeup', external_id: '42', city: 'bengaluru', canonical_url: page.url,
       title: 'Flat 🏠', raw_description: '₹25,000 · पुणे 🚀', rent_inr: 25000,
       address: page.data.address, latitude: 12.95, longitude: 77.67, posted_at: '2026-04-17T18:30:00.000Z',
       photo_urls: page.data.image.map(path => origin + path), json_ld: page.data,

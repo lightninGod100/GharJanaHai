@@ -275,7 +275,7 @@ function Engagement({ rows, totals, buckets, sessions, archived, archivedAll }: 
         <StackedBarChart title="Sitewide engagement events over time" points={seriesPoints(eventRows, buckets, 'reason')}
           keys={legend.display} />
         {legend.chips}
-        <div className="analytics-archive"><div><h3>Bangalore Archive</h3><p>Archived, not live</p></div>
+        <div className="analytics-archive"><div><h3>Bengaluru Archive</h3><p>Archived, not live</p></div>
           <p><b>{count(archived)}</b> in scope · {count(archivedAll)} all time</p></div>
       </div>
     </ErrorBoundary>

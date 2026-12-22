@@ -140,7 +140,7 @@ async function walk(knownIds: ReadonlySet<string>) {
   console.log(JSON.stringify({
     mode: values.apply ? 'apply' : 'dry-run', startId, lastId, cities: Object.fromEntries(cities),
     eligiblePune, alreadyIngestedPune: eligiblePune - pune.length, newPune: pune.length, newPuneIds: pune,
-    bangalore: archive.length, missing, errorCount: errors.length, errors, runtimeSeconds: (Date.now() - started) / 1_000,
+    bengaluru: archive.length, missing, errorCount: errors.length, errors, runtimeSeconds: (Date.now() - started) / 1_000,
   }, null, 2))
   if (values.apply) {
     writeArchive(archive)

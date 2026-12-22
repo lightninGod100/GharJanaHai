@@ -65,7 +65,7 @@ it('checks known IDs before fetching details and writes only validated Bangalore
   expect(await response.json()).toEqual({ status: 'partial', found: 5, known: 1, archived: 1, skipped: 2, failed: 1 })
   expect(archive.knownIds).toHaveBeenCalledExactlyOnceWith(['101', '102', '103', '104', '105'])
   expect(archive.upsert).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({
-    external_id: '102', city: 'bangalore', canonical_url: urls[1], rent_inr: 25000,
+    external_id: '102', city: 'bengaluru', canonical_url: urls[1], rent_inr: 25000,
     photo_urls: [origin + '/assets/images/uploads/photo.jpeg'],
   })])
   expect(providerFetch.mock.calls.map(([url]) => url)).toEqual([listUrl, ...urls.slice(1)])

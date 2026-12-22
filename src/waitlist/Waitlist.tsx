@@ -3,7 +3,7 @@ import { Navbar } from '../components/Navbar'
 import { Link } from 'react-router-dom'
 import '../pages/pages.css'
 
-const cities = ['Pune', 'Bangalore', 'Chennai', 'Delhi', 'Gurgaon', 'Hyderabad', 'Mumbai']
+const cities = ['Pune', 'Bengaluru', 'Chennai', 'Delhi', 'Gurgaon', 'Hyderabad', 'Mumbai']
 
 export function Waitlist() {
   const [contactType, setContactType] = useState<'email' | 'phone'>('email')
@@ -21,7 +21,7 @@ export function Waitlist() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          city: data.get('city'),
+          city: data.get('city')?.toString().toLowerCase(),
           property_type: data.get('property'),
           [contactType]: data.get('contact'),
         }),

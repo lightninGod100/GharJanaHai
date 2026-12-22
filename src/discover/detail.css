@@ -235,6 +235,13 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
 .metro-line{padding:3px 8px;border-radius:999px;background:#f1e8d9;color:#634b31;font-size:10.5px;font-weight:700}
 .metro-line[data-line="Purple Line"]{background:#eee5f6;color:#623b7c}
 .metro-line[data-line="Aqua Line"]{background:#dff1eb;color:#245e55}
+.metro-line[data-line="Green Line"]{background:#e0f1e2;color:#245d37}
+.metro-line[data-line="Yellow Line"]{background:#fff2cb;color:#634909}
+.metro-line[data-line="Pink Line"]{background:#f8e2eb;color:#8b3157}
+.metro-line[data-line="Purple & Aqua Line"]{background:#eee5f6;border-left:3px solid #568a80;color:#3d3454}
+.metro-line[data-line="Purple & Green Line"]{background:#eee5f6;border-left:3px solid #579266;color:#3d3454}
+.metro-line[data-line="Green & Yellow Line"]{background:#fff2cb;border-left:3px solid #579266;color:#34451f}
+.metro-line[data-line="Yellow & Pink Line"]{background:#f8e2eb;border-left:3px solid #b48a37;color:#633442}
 .metro-main strong{min-width:0;overflow-wrap:anywhere;font-size:15px;line-height:1.25}
 .metro-ico{display:grid;place-items:center;flex:0 0 28px;height:28px;border-radius:8px;background:#f1e8d9;color:#634b31}
 .metro-ico svg{width:16px;height:16px}

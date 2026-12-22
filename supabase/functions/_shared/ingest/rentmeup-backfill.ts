@@ -7,7 +7,7 @@ const origin = 'https://rentmeup.in'
 
 function cityKey(value: string) {
   const key = value.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
-  return /^(?:bangalore|bengaluru|bangalore-bengaluru|bengaluru-bangalore)$/.test(key) ? 'bangalore' : key
+  return /^(?:bangalore|bengaluru|bangalore-bengaluru|bengaluru-bangalore)$/.test(key) ? 'bengaluru' : key
 }
 
 export function inPublishWindow(posted: number, now: number) {
@@ -17,7 +17,7 @@ export function inPublishWindow(posted: number, now: number) {
 export type RentMeUpArchive = {
   source: 'rentmeup'
   external_id: string
-  city: 'bangalore'
+  city: 'bengaluru'
   canonical_url: string
   title: string
   raw_description: string
@@ -34,7 +34,7 @@ type Detail =
   | { kind: 'missing' }
   | { kind: 'skip'; city: string }
   | { kind: 'pune'; city: 'pune'; candidate: RawCandidate }
-  | { kind: 'archive'; city: 'bangalore'; archive: RentMeUpArchive }
+  | { kind: 'archive'; city: 'bengaluru'; archive: RentMeUpArchive }
 
 export async function fetchRentMeUpBackfillDetail(
   id: string, fetcher: typeof fetch, now: number, listing?: RentMeUpLink,
@@ -73,11 +73,11 @@ export async function fetchRentMeUpBackfillDetail(
   const city = cityKey(typeof address.addressRegion === 'string' ? address.addressRegion : '')
   const slug = link.url.split('/').at(-1)!.toLowerCase()
   const slugCity = /(?:^|-)pune$/.test(slug) ? 'pune'
-    : /(?:^|-)(?:bangalore|bengaluru|bangalore-bengaluru|bengaluru-bangalore)$/.test(slug) ? 'bangalore' : null
-  if (!city || ((slugCity || city === 'pune' || city === 'bangalore') && city !== slugCity)) {
+    : /(?:^|-)(?:bangalore|bengaluru|bangalore-bengaluru|bengaluru-bangalore)$/.test(slug) ? 'bengaluru' : null
+  if (!city || ((slugCity || city === 'pune' || city === 'bengaluru') && city !== slugCity)) {
     throw new Error('RentMeUp city mismatch')
   }
-  if (city === 'bangalore') {
+  if (city === 'bengaluru') {
     return {
       kind: 'archive', city,
       archive: {

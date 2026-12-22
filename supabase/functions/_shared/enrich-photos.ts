@@ -92,7 +92,7 @@ function nextFlatPhotos(html: string, url: URL): string[] {
     }
   }
   for (const row of flight.split('\n')) {
-    const data = row.match(/^[a-f0-9]+:([\[{].*)$/i)?.[1]
+    const data = row.match(/^[a-f0-9]+:([[{].*)$/i)?.[1]
     if (!data) continue
     try {
       candidates.push(...nextFlatGallery(JSON.parse(data), id))
@@ -197,9 +197,13 @@ export function createEnrichPhotos(config: Config) {
       !retryIds.every(id => typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))
     )) return Response.json({ error: 'Provide one to three listing IDs' }, { status: 400 })
     if (body?.action === 'refresh_commutes') {
+      const city = body.city === undefined ? 'pune' : body.city
+      if (city !== 'pune' && city !== 'bengaluru') {
+        return Response.json({ error: 'Unsupported commute city' }, { status: 400 })
+      }
       if (!config.geoapifyKey) return Response.json({ error: 'Geoapify is unavailable' }, { status: 503 })
       try {
-        const manifest = await rpc<unknown>('commute_refresh_manifest')
+        const manifest = await rpc<unknown>('commute_refresh_manifest', { p_city: city })
         if (!record(manifest)) throw new Error('Invalid commute manifest')
         const origins = locations(manifest.localities, 'localities')
         const hubs = locations(manifest.hubs, 'hubs')
@@ -212,7 +216,7 @@ export function createEnrichPhotos(config: Config) {
         const routes = [...rows(drive, origins, hubs, 'car'), ...rows(motorcycle, origins, hubs, 'motorbike')]
         const version = crypto.randomUUID()
         const published = await rpc<number>('apply_commutes', {
-          p_version: version, p_source: 'geoapify', p_routes: routes,
+          p_version: version, p_source: 'geoapify', p_routes: routes, p_city: city,
         })
         if (published !== routes.length) throw new Error('Unexpected published route count')
         return Response.json({ refreshed: true, version, cells: routes.length })

@@ -40,14 +40,14 @@ const snapshot = {
   totals: { added: 12, removed: 2, wasted: 1, signups: 8, archived: 4, date_unknown_removals: 0 },
   live_now: 10, in_review: { total: 3, source_link_missing: 1 },
   period_sessions: { '7d': 3, '30d': 5, '90d': 6, all: 7 },
-  dimensions: { cities: ['bangalore', 'pune'], sources: ['facebook', 'reddit', 'rentmeup'] },
+  dimensions: { cities: ['bengaluru', 'pune'], sources: ['facebook', 'reddit', 'rentmeup'] },
   breakdown: [
     ['added', 'facebook', 'pune', '', 7], ['added', 'reddit', 'pune', '', 5],
     ['live', 'facebook', 'pune', '', 5], ['live', 'reddit', 'pune', '', 5],
     ['ingest_published', 'facebook', 'pune', '', 7],
     ['ingest_published', 'reddit', 'pune', '', 5],
     ['removed', 'facebook', 'pune', 'expired', 2], ['wasted', 'facebook', 'pune', 'failed', 1],
-    ['signups', '', '', '', 8], ['archived', 'rentmeup', 'bangalore', '', 4],
+    ['signups', '', '', '', 8], ['archived', 'rentmeup', 'bengaluru', '', 4],
     ['review', 'facebook', 'pune', 'source_link_missing', 1], ['review', 'reddit', 'pune', 'pending', 2],
     ['hold', 'facebook', 'pune', 'awaiting_source_link', 4],
   ],
@@ -57,7 +57,7 @@ const snapshot = {
     wasted: [['2026-12-22', 'facebook', 'pune', 'failed', 1]],
     ingest_published: [['2026-12-20', 'facebook', 'pune', '', 7], ['2026-12-22', 'reddit', 'pune', '', 5]],
     signups: [['2026-12-22', '', '', '', 3]],
-    archived: [['2026-12-21', 'rentmeup', 'bangalore', '', 4]],
+    archived: [['2026-12-21', 'rentmeup', 'bengaluru', '', 4]],
     traffic: [['2026-12-22', '', '', 'sessions', 2], ['2026-12-22', '', '', 'page_view', 11]],
   },
 }
@@ -260,12 +260,12 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(added.getByRole('button', { name: /Facebook.*100%/ })).toHaveAttribute('aria-pressed', 'false')
       await page.getByRole('button', { name: 'Clear', exact: true }).click()
       await expect(added.getByText('12 listings', { exact: true })).toBeVisible()
-      await page.getByLabel('City', { exact: true }).selectOption('bangalore')
+      await page.getByLabel('City', { exact: true }).selectOption('bengaluru')
       await expect(added.getByText('0 listings', { exact: true })).toBeVisible()
       await page.getByRole('button', { name: 'All', exact: true }).click()
       await expect(page.getByText(/Period totals and breakdowns cover all time/)).toBeVisible()
       await page.getByText('Product Engagement', { exact: true }).click()
-      await expect(page.getByText('Bangalore Archive', { exact: true })).toBeVisible()
+      await expect(page.getByText('Bengaluru Archive', { exact: true })).toBeVisible()
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
       expect(calls).toBe(1)
       expect(errors).toEqual([])

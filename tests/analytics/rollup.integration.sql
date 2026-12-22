@@ -83,7 +83,7 @@ begin
     ('page_view', '/Listing/' || synthetic, 'analytics-fixture-test-listing-session', null, boundary);
   insert into private.rentmeup_archive
     (source, external_id, city, canonical_url, title, raw_description, address, photo_urls, json_ld, first_seen_at)
-  values ('rentmeup', '99999999991', 'bangalore', 'https://rentmeup.in/rent-detail/99999999991',
+  values ('rentmeup', '99999999991', 'bengaluru', 'https://rentmeup.in/rent-detail/99999999991',
     'Archived fixture', '', '{}', '{}', '{}', boundary);
 
   -- Recreate the initial backfill condition inside this rollback-only transaction.
@@ -124,7 +124,7 @@ begin
     ["review","direct","analytics-fixture","capture_pending",1],
     ["ingest_published","direct","analytics-fixture","",1],
     ["date_unknown_removals","direct","analytics-fixture","",1],
-    ["archived","rentmeup","bangalore","",1]
+    ["archived","rentmeup","bengaluru","",1]
   ]'::jsonb)
   or (original#>>'{period_sessions,7d}')::integer is distinct from 2
   or (select sum(value) from private.analytics_daily where metric = 'traffic' and reason = 'sessions') is distinct from 3::bigint

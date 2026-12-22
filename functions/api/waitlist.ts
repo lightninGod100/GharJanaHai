@@ -5,7 +5,7 @@ type Bindings = {
   WAITLIST_IP_SECRET?: string
 }
 
-const cityNames = new Set(['pune', 'bangalore', 'chennai', 'delhi', 'gurgaon', 'hyderabad', 'mumbai'])
+const cityNames = new Set(['pune', 'bengaluru', 'chennai', 'delhi', 'gurgaon', 'hyderabad', 'mumbai'])
 
 function reply(status: number, body: object, headers?: Record<string, string>) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'no-store', ...headers } })
@@ -106,7 +106,8 @@ export async function onRequest({ request, env }: { request: Request; env: Bindi
   if (!identity) return reply(400, { error: 'Visitor address unavailable' })
 
   const body = await readInput(request)
-  const city = typeof body?.city === 'string' ? body.city.trim().toLowerCase() : ''
+  const inputCity = typeof body?.city === 'string' ? body.city.trim().toLowerCase() : ''
+  const city = inputCity === 'bangalore' ? 'bengaluru' : inputCity
   const property = body?.property_type
   const contact = body && normalizeContact(body)
   if (!contact || !cityNames.has(city) || (property !== 'flat' && property !== 'pg' && property !== 'broker')) {

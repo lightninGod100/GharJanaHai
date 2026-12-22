@@ -34,7 +34,7 @@ export async function collectRentMeUpBangalore(
     const rows: RentMeUpArchive[] = []
     for (const result of results) {
       if (result.status === 'rejected') failed++
-      else if (result.value.kind === 'archive' && result.value.city === 'bangalore') rows.push(result.value.archive)
+      else if (result.value.kind === 'archive' && result.value.city === 'bengaluru') rows.push(result.value.archive)
       else skipped++
     }
     if (rows.length) archived += await archive.upsert(rows)

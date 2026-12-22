@@ -88,7 +88,7 @@ export function WaitlistForm({city,broker = false}: {city: string; broker?: bool
     setState('pending')
     try {
       const response = await fetch('/api/waitlist', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({
-        email, city: city === 'Bengaluru' ? 'bangalore' : city === 'Delhi NCR' ? 'delhi' : city.toLowerCase(),
+        email, city: city === 'Delhi NCR' ? 'delhi' : city.toLowerCase(),
         property_type:broker ? 'broker' : 'flat', ...(broker && {role:'broker'}),
       })})
       if (!response.ok || !(await response.json()).ok) throw Error()

@@ -16,7 +16,7 @@ describe('analytics calculations', () => {
     const rows = filterRows([
       ['2026-12-20', 'reddit', 'pune', '', 2],
       ['2026-12-22', 'reddit', 'pune', '', 3],
-      ['2026-12-22', 'reddit', 'bangalore', '', 5],
+      ['2026-12-22', 'reddit', 'bengaluru', '', 5],
       ['2026-12-22', 'facebook', 'pune', '', 8],
       ['2026-12-14', 'reddit', 'pune', '', 13],
     ], { source: 'reddit', city: 'pune' })
