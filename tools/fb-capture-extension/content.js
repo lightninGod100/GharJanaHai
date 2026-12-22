@@ -43,17 +43,8 @@
   let saveTimer = 0
 
   // ---------- extraction ----------
-  const hash = (s) => {
-    let h = 5381
-    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0
-    return (h >>> 0).toString(36)
-  }
+  const { hash, keys } = globalThis.__gjhFbTextMatch
   const norm = (s) => s.replace(/\s+/g, ' ').trim()
-  const metaHash = text => text ? hash(norm(text).toLowerCase()) : ''
-  const prefixHash = text => {
-    const normalized = norm(text).replace(/\s*(?:\u2026|\.{3})?\s*see more$/i, '').toLowerCase()
-    return normalized.length >= 140 ? hash(normalized.slice(0, 140)) : ''
-  }
   const currentGroup = () => location.pathname.match(/^\/groups\/([a-z0-9._-]+)(?:\/|$)/i)?.[1]
   const groupPost = (group, postId) => ({ url: 'https://www.facebook.com/groups/' + group + '/posts/' + postId + '/', postId })
   const dateRank = { dom: 1, fiber: 2, graphql: 3 }
@@ -74,10 +65,11 @@
   }
 
   function matchingMetadata(text, postId) {
-    const exact = metaByTextHash.get(metaHash(text))
+    const { textHash, prefixHash } = keys(text)
+    const exact = metaByTextHash.get(textHash)
     if (postId) return metaByPostId.get(postId) ?? (exact?.postId === postId || !exact?.postId ? exact : null)
     if (exact === null || exact?.postId) return exact
-    const prefix = metaByPrefixHash.get(prefixHash(text))
+    const prefix = metaByPrefixHash.get(prefixHash)
     return prefix === undefined ? exact : prefix
   }
 
@@ -412,7 +404,7 @@
       const post = facebookPost(container)
       if (!post.text && !post.photos.length) continue
       cards.add(container)
-      const identity = post.postId || metaHash(post.text)
+      const identity = post.postId || keys(post.text).textHash
       if (!container.dataset.gjhCtime && fiberProbes.get(container) !== identity) {
         fiberProbes.set(container, identity)
         probeFiber = true

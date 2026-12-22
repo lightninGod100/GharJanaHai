@@ -2,6 +2,14 @@
 
 Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Check the participant kit for the required submission format. [Official event page](https://www.geeksforgeeks.org/build-with-codex)
 
+## 2026-12-22 Curation queue reduction
+
+- NoBroker source probes ignore the verified report control and accept PG titles. Telegram verifies Marathi and long posts. Portal filtering checks the property type before queueing, and rent verification accepts styled digits, compact amounts and dot grouping. The Facebook extension uses the same text keys for DOM and GraphQL.
+- The migration pauses both FlatMate feeds, dismisses their pending requests and expired NextFlat requests, and uses the existing unpublish path for broken FlatMate links and eight audited MagicBricks listings. Linkless Facebook requests can recover in place within seven days. The curator queue excludes active holds and Analytics reports them by source.
+- Read-only hosted inspection found 79 pending FlatMate requests, 13 live FlatMate PG URLs, 22 expired NextFlat requests, 124 Facebook requests where only the source link blocked publication, and eight commercial MagicBricks listings. The two sampled FlatMate URLs returned the same generic page as an invalid ID. A sampled NoBroker listing with the report control verified successfully.
+- After rollout, invoke the existing `ingest-poll` action `recheck_pending_ingest` with `handle` set to `nobroker_pune` and `nobroker_pg_pune` in separate runs, using each returned `next` as `after` for the next batch. A verified probe only clears `removed_candidate` on these requests. The scheduled live scan rechecks the 59 flagged live listings.
+- TypeScript, changed-file ESLint, 116 focused Vitest tests and 13 Chromium tests passed. Disposable PostgreSQL/PostGIS verified repeated migration application, cleanup scope, system removal metadata, held-request visibility, analytics, expiry, role permissions and publication after link recovery. Deno was unavailable locally. Hosted inspection was read-only.
+
 ## 2026-12-22 Expanded Pune portal polling
 
 - Enabled ten verified pages for MagicBricks, NoBroker flats and NextFlat. NoBroker PGs and both FlatMate feeds use 12 locality searches plus the city page. Each poll deduplicates listing IDs, waits 350 ms between requests, and stops paging on empty or repeated results. Access denials still pause a source and preserve earlier candidates.

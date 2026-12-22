@@ -52,7 +52,11 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
         { duplicate: false, reason: 'external_id', phone_clusters_30d: 0 })
       case 'ingest_heal_chrome_link': return Response.json(healed)
       case 'ingest_reserve_budget': return reserve?.() ?? Response.json(true)
-      case 'ingest_save_item': return Response.json({ id: 'item', stage: params.p_item.stage })
+      case 'ingest_save_item': return Response.json({
+        id: 'item', stage: params.p_item.stage,
+        held: params.p_item.stage === 'queued' && params.p_item.flags.includes('source_link_missing') &&
+          params.p_item.source_id === 'fb_chrome_pune',
+      })
       case 'ingest_auto_publish': return Response.json({ state: 'approved', listing_id: listingId })
       case 'attach_ingested_photo': return Response.json({ attached: photoFailure !== 'attach' })
       default: throw new Error(String(name))
@@ -110,6 +114,17 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
 }
 
 describe('chrome push', () => {
+  it('reports a queued extraction with no Facebook permalink as held', async () => {
+    const { post, drain, backendFetch } = setup()
+    await post([{ ...offers[1], platform: 'facebook', url: '', postedAt: now() }])
+    expect(await (await drain()).json()).toMatchObject({ held: 1, queued: 0, published: 0 })
+    const save = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/ingest_save_item'))
+    expect(JSON.parse(String(save?.[1]?.body)).p_item).toMatchObject({
+      canonical_url: null, flags: ['source_link_missing'], would_auto_publish: false,
+    })
+    expect(backendFetch.mock.calls.some(([url]) => String(url).endsWith('/ingest_auto_publish'))).toBe(false)
+  })
+
   it.each([
     { flags: [], stage: 'published', moderate: true },
     { flags: ['rent_unconfirmed'], stage: 'queued', moderate: false },
@@ -267,7 +282,7 @@ describe('chrome push', () => {
     ])
     const response = await drain()
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ drained: 5, published: 3, photos_attached: 0, queued: 1, duplicate: 0, skipped: 1, errors: 0, deferred: 0 })
+    expect(await response.json()).toEqual({ drained: 5, published: 3, photos_attached: 0, queued: 1, held: 0, duplicate: 0, skipped: 1, errors: 0, deferred: 0 })
     expect(providerFetch.mock.calls.every(([url]) => new URL(String(url)).hostname === 'api.openai.com')).toBe(true)
     const bodies = backendFetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
     expect(bodies).toContainEqual({ p_limit: 15 })

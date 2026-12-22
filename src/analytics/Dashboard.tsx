@@ -155,7 +155,7 @@ function Churn({ rows }: { rows: Row[] }) {
   return <><HorizontalStackedBars title="Removal reasons by source" points={points} keys={legend.display} />{legend.chips}</>
 }
 
-function Waste({ rows, published, review }: { rows: Row[]; published: Row[]; review: TotalRow[] }) {
+function Waste({ rows, published, review, held }: { rows: Row[]; published: Row[]; review: TotalRow[]; held: number }) {
   const [group, setGroup] = useState<Segment>('source')
   const [unit, setUnit] = useState<'count' | 'rate'>('count')
   const waste = sumRows(rows)
@@ -196,8 +196,9 @@ function Waste({ rows, published, review }: { rows: Row[]; published: Row[]; rev
           <tfoot><tr><th scope="row">Total wasted</th><td>{count(waste)}</td><td>{pct(waste, waste)}</td></tr></tfoot>
         </table>
       </div>
-      <p className="analytics-note"><b>In review</b> {count(reviewCount)} currently held
-        {missing > 0 && ` · ${count(missing)} missing a source link`}</p>
+      <p className="analytics-note"><b>In review</b> {count(reviewCount)}
+        {missing > 0 && ` · ${count(missing)} missing a source link`}
+        {held > 0 && <> · <b>On hold</b> {count(held)} awaiting a Facebook source link</>}</p>
     </Card>
     <Card title="Waste by Source or City" total={`${count(waste)} wasted · ${pct(waste, terminal)} of final ingest outcomes`}
       controls={<div className="analytics-chart-controls">
@@ -300,6 +301,7 @@ function CaptureCells({ row }: { row: CaptureCounts }) {
     <td><div className="analytics-push-outcomes">
       <span><strong>{count(row.published)}</strong> Published</span>
       <span><strong>{count(row.queued)}</strong> In /curator</span>
+      {(row.held ?? 0) > 0 && <span><strong>{count(row.held ?? 0)}</strong> Awaiting link</span>}
       <span><strong>{count(row.wasted)}</strong> Wasted</span>
       <span title="Inbox failures, also included in Wasted"><strong>{count(row.failed)}</strong> Failed</span>
     </div></td>
@@ -506,7 +508,7 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
       <ErrorBoundary variant="inline" resetKey={params.toString()}><Added rows={rowsFor('added')} totals={added} buckets={addedBuckets} /></ErrorBoundary>
       <ErrorBoundary variant="inline" resetKey={params.toString()}><Removed rows={rowsFor('removed')} totals={removed}
         buckets={buckets} added={rowsFor('added')} unknown={sumRows(allFor('date_unknown_removals'))} /></ErrorBoundary>
-      <ErrorBoundary variant="inline" resetKey={params.toString()}><Waste rows={wasted} published={ingested} review={review} /></ErrorBoundary>
+      <ErrorBoundary variant="inline" resetKey={params.toString()}><Waste rows={wasted} published={ingested} review={review} held={sumRows(allFor('hold'))} /></ErrorBoundary>
       <ErrorBoundary variant="inline" resetKey={params.toString()}><Signups rows={rowsFor('signups', true)}
         buckets={buckets} total={snapshot.totals.signups} /></ErrorBoundary>
       <ErrorBoundary variant="inline" resetKey={params.toString()}><Engagement rows={rowsFor('traffic', true)}

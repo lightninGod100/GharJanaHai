@@ -49,6 +49,7 @@ const snapshot = {
     ['removed', 'facebook', 'pune', 'expired', 2], ['wasted', 'facebook', 'pune', 'failed', 1],
     ['signups', '', '', '', 8], ['archived', 'rentmeup', 'bangalore', '', 4],
     ['review', 'facebook', 'pune', 'source_link_missing', 1], ['review', 'reddit', 'pune', 'pending', 2],
+    ['hold', 'facebook', 'pune', 'awaiting_source_link', 4],
   ],
   daily: {
     added: [['2026-12-20', 'facebook', 'pune', '', 7], ['2026-12-22', 'reddit', 'pune', '', 5]],
@@ -69,7 +70,7 @@ const pushes = {
   fetched_at: new Date().toISOString(),
   batches: [
     { ...pushCounts, id: 'facebook-batch', platform: 'facebook', source_handle: 'fb_chrome_pune',
-      sort: 'CHRONOLOGICAL', pushed_at: '2026-12-22T08:07:00Z', backfilled: false },
+      sort: 'CHRONOLOGICAL', held: 1, pushed_at: '2026-12-22T08:07:00Z', backfilled: false },
     { ...pushCounts, id: 'reddit-batch', platform: 'reddit', source_handle: 'PuneClassifieds',
       sort: null, pushed_at: '2026-12-22T07:07:00Z', backfilled: true, pending: 0, done: 3 },
   ],
@@ -203,6 +204,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         }
       })
       await page.goto('/analytics')
+      await expect(page.getByText('4 awaiting a Facebook source link', { exact: false })).toBeVisible()
       await expect(page.getByRole('heading', { name: 'Analytics', exact: true })).toBeVisible()
       const menu = page.getByRole('button', { name: viewport.width === 390 ? 'Open menu' : /My Account/ })
       await menu.click()

@@ -5,7 +5,7 @@ const refreshOffset = 450_000
 export const ranges = ['7d', '30d', '90d', 'all'] as const
 export type Range = typeof ranges[number]
 export type Metric = 'added' | 'removed' | 'wasted' | 'archived' | 'signups' | 'traffic' | 'ingest_published'
-export type SnapshotMetric = Metric | 'live' | 'review' | 'date_unknown_removals'
+export type SnapshotMetric = Metric | 'live' | 'review' | 'hold' | 'date_unknown_removals'
 export type DailyRow = [day: string, source: string, city: string, reason: string, value: number]
 export type TotalRow = [metric: SnapshotMetric, source: string, city: string, reason: string, value: number, firstDay?: string | null]
 type Scope = { source: string; city: string }
@@ -17,6 +17,7 @@ export type Snapshot = {
   as_of_day: string
   totals: Record<Exclude<Metric, 'traffic' | 'ingest_published'> | 'date_unknown_removals', number>
   live_now: number
+  awaiting_source_link?: number
   in_review: { total: number; source_link_missing: number }
   period_sessions: Record<Range, number>
   dimensions: { cities: string[]; sources: string[] }
@@ -26,7 +27,7 @@ export type Snapshot = {
 
 const captureCountKeys = ['received', 'enqueued', 'duplicates', 'rejected', 'with_links', 'with_photos',
   'pending', 'done', 'failed', 'published', 'queued', 'wasted'] as const
-export type CaptureCounts = Record<typeof captureCountKeys[number], number>
+export type CaptureCounts = Record<typeof captureCountKeys[number], number> & { held?: number }
 export type CaptureBatch = CaptureCounts & {
   id: string
   pushed_at: string
@@ -79,8 +80,10 @@ export function relativeCaptureTime(timestamp: string, now: number) {
 }
 
 export function totalCaptureCounts(batches: CaptureBatch[]) {
-  return Object.fromEntries(captureCountKeys.map(key =>
+  const totals = Object.fromEntries(captureCountKeys.map(key =>
     [key, batches.reduce((total, batch) => total + batch[key], 0)])) as CaptureCounts
+  totals.held = batches.reduce((total, batch) => total + (batch.held ?? 0), 0)
+  return totals
 }
 
 const windows: Record<Range, number> = { '7d': 7, '30d': 30, '90d': 90, all: 90 }
@@ -98,6 +101,7 @@ export function labelFor(key: string) {
     nextflat: 'NextFlat', flatmate: 'FlatMate', direct: 'Direct', incomplete: 'Incomplete extraction',
     skipped_prefilter: 'Prefiltered', rejected_intent: 'Intent rejected', expired_before_publish: 'Expired before publish',
     page_view: 'Page Views', listing_view: 'Listing Views', contact_click: 'Outbound Clicks',
+    source_link_hold_expired: 'Source link hold expired',
     published: 'Published', signups: 'Signups', source_link_missing: 'Missing source link',
   }
   return labels[key] ?? key.replace(/(^|[_-])(\w)/g, (_, separator: string, letter: string) =>

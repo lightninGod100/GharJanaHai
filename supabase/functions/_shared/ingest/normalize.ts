@@ -37,12 +37,25 @@ export function normText(text: string) {
 const forSale = /\b(?:for\s+sale|sale\s+only|resale|selling\s+(?:my|our|a|the|[1-9]\s*bhk)\b|flats?\s+to\s+sell)\b/i
 const commercial = /\b(?:office\s+space|commercial\s+(?:office|space|property)|it\s+park\s+sez|showroom|warehouse|godown|industrial\s+shed|shop\s+for\s+rent)\b/i
 const rental = /\b(?:rent(?:al|ing)?|flat\s*mates?|room\s*mates?|paying\s+guest|pg|sublet|lease|vacan(?:t|cy)|occupancy|move[ -]in)\b/i
+export const marathiRent = /(?<![\p{L}\p{M}])(?:भाडे|भाड्याने|भाड्यासाठी)(?![\p{L}\p{M}])/u
+
+const commercialType = String.raw`(?:commercial (?:space|property)|(?:commercial )?(?:office(?: space)?|(?:retail )?shop|showroom|warehouse|godown|industrial shed|co ?working space))`
+const commercialTitle = new RegExp(String.raw`^(?:(?:fully |semi )?furnished |unfurnished |ready to move |\d+ sq ft )*` + commercialType +
+  String.raw`(?: (?:for (?:rent|lease|sale)|on rent|available|in|at)\b|$)`, 'i')
+const commercialSlug = new RegExp(String.raw`^(?:\d+ sq ft )?` + commercialType + String.raw` for (?:rent|lease|sale)\b`, 'i')
+
+export function isCommercialPortalListing(text: string, url: string) {
+  const title = normText(text.split('\n', 1)[0] ?? '')
+  const slug = url.match(/^https:\/\/(?:www\.)?magicbricks\.com\/propertyDetails\/([^/?#&]+)/i)?.[1]
+  return commercialTitle.test(title) || Boolean(slug && commercialSlug.test(normText(slug)))
+}
+
 const housing = /\b(?:flat|room|apartment|studio|[0-9]\s*b(?:h)?k)\b/i
 const available = /\b(?:available|availability|deposit|furnished|replacement|immediate|sharing)\b/i
 
 export function isRentalRelevant(text: string) {
   const value = normText(text)
-  return !forSale.test(value) && !commercial.test(value) && (rental.test(value) || (housing.test(value) && available.test(value)))
+  return !forSale.test(value) && !commercial.test(value) && (rental.test(value) || marathiRent.test(value) || (housing.test(value) && available.test(value)))
 }
 
 const scam = /\b(?:army|crpf|transferred|courier|token\s+amount|before\s+(?:the\s+)?visit|verification\s+fee|advance\s+fee)\b/i
@@ -53,10 +66,27 @@ const exclusion = String.raw`(?:no|only|not(?:\s+allowed)?|avoid|strictly|prefer
 const discriminatory = new RegExp(String.raw`\b(?:`+ exclusion + String.raw`\s+(?:for\s+)?` + identity +
   '|' + identity + String.raw`\s+(?:tenants?\s+)?` + exclusion + String.raw`)\b`, 'i')
 
-const price = String.raw`(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)(\s*k\b)?`
-const labelledRent = new RegExp(String.raw`\brent\s*(?:is\s+)?[:=-]?\s*` + price, 'gi')
+const currency = String.raw`(?:\u20b9|\brs\.?|\binr)\s*`
+const price = String.raw`(\d+(?:,\d+)*(?:\.\d+)*)(?:\s*(k|thousand)\b)?(?![\d.,]\d)(?!\d|\s*(?:bhk|rk)\b)`
+const labelledRent = new RegExp(String.raw`\brent\s*(?:is\s+)?[:=-]?\s*(?:` + currency + ')?' + price, 'gi')
+const sourceAmount = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + price, 'gi')
+
+function rentAmount(value: string, thousands?: string) {
+  const number = value.replaceAll(',', '')
+  const grouped = !thousands && /^\d{1,3}(?:\.\d{3})+$/.test(number)
+  return Number(grouped ? number.replaceAll('.', '') : number) * (thousands ? 1000 : 1)
+}
+
+export function rentInSource(text: string, rent: number) {
+  if (!Number.isInteger(rent) || rent < 1000 || rent > 500000) return false
+  for (const [, value, thousands] of phoneText(text).matchAll(sourceAmount)) {
+    if (rentAmount(value!, thousands) === rent) return true
+  }
+  return false
+}
+
 const bhkLayout = String.raw`(?<!\d\.)\b(10|[1-9])(\.\d+)?\s*bhk\b`
-const bhkRent = new RegExp(bhkLayout + String.raw`\s*(?:[-:–—]\s*)?(?:rent\s*[:=-]?\s*)?` + price, 'gi')
+const bhkRent = new RegExp(bhkLayout + String.raw`\s*(?:[-:–—]\s*)?(?:rent\s*[:=-]?\s*)?` + '(?:' + currency + ')?' + price, 'gi')
 
 export function bhkFromText(text: string) {
   const match = text.match(new RegExp(bhkLayout, 'i'))
@@ -78,10 +108,16 @@ export function normalizeLayoutTitle(title: string, bhk: number | null) {
 }
 
 function multipleRents(text: string) {
-  const rents = new Set(Array.from(text.matchAll(labelledRent), ([, amount, thousands]) =>
-    Number(amount?.replaceAll(',', '')) * (thousands ? 1000 : 1)))
-  const layouts = new Set(Array.from(text.matchAll(bhkRent), ([, bhk, fraction, amount, thousands]) =>
-    Number(bhk + (fraction ?? '')) + ':' + (Number(amount?.replaceAll(',', '')) * (thousands ? 1000 : 1))))
+  const rents = new Set<number>()
+  for (const [, amount, thousands] of text.matchAll(labelledRent)) {
+    const rent = rentAmount(amount!, thousands)
+    if (rent >= 1000) rents.add(rent)
+  }
+  const layouts = new Set<string>()
+  for (const [, bhk, fraction, amount, thousands] of text.matchAll(bhkRent)) {
+    const rent = rentAmount(amount!, thousands)
+    if (rent >= 1000) layouts.add(Number(bhk + (fraction ?? '')) + ':' + rent)
+  }
   return rents.size > 1 || layouts.size > 1
 }
 

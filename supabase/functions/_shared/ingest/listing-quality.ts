@@ -1,7 +1,7 @@
 import { isRecord } from '../import-gateway.ts'
 import { moderateImage, moderateListingText } from '../photo-guard.ts'
-import { parseRentMeUpDetail, rentMeUpListingLink } from './connectors.ts'
-import { redactPhones, safetyFlags } from './normalize.ts'
+import { parseRentMeUpDetail, rentMeUpListingLink, telegramMessage } from './connectors.ts'
+import { marathiRent, redactPhones, rentInSource, safetyFlags } from './normalize.ts'
 
 const sale = /\b(?:for sale|sale only|resale|selling (?:my|our|this|the) (?:flat|apartment|property)|(?:asking|sale) price\s*[:₹\s]*\d[^,;\n]{0,12}\b(?:lakhs?|crores?|cr))\b/i
 const unavailable = /\b(?:already (?:rented(?: out)?|let out|occupied|taken|booked)|rented out|let out to (?:a )?(?:tenant|family)|no longer available|(?:property|listing|ad) (?:not found|unavailable|(?:is |has been )?removed|(?:has )?expired)|(?:room|flat|property) (?:is |now )?occupied)\b/i
@@ -12,12 +12,10 @@ export function saleEvidence(text: string) {
   return sale.test(text.replace(/\bnot for sale\b/gi, '').replace(/[-_]/g, ' '))
 }
 
-export function rentInSource(text: string, rent: number) {
-  if (!Number.isInteger(rent) || rent < 1000 || rent > 500000) return false
-  const amounts = text.replace(/(?<=\d),(?=\d)/g, '').matchAll(/\b(\d+(?:\.\d+)?)\s*(k\b|thousand\b)?/gi)
-  for (const match of amounts) if (Number(match[1]) * (match[2] ? 1000 : 1) === rent) return true
-  return false
-}
+const noBrokerHost = /^(?:(?:www|old|new)\.)?nobroker\.in$/
+const noBrokerPg = /\bpg\s+(?:for|in)\s+\S/i
+const reportControl = /<button\b[^>]*\bid\s*=\s*["']rentedOut["'][^>]*>[\s\S]*?<\/button>/gi
+const reportOption = /\b((?:report|flag)(?:\s+(?:this\s+)?(?:ad|listing|property|an? issue|incorrect details))?)(?:\s+|\s*[:.\u2026\u2013\u2014|-]+\s*)rented out\b/gi
 
 function sourceUrl(value: string) {
   if (!URL.canParse(value)) return null
@@ -63,7 +61,7 @@ function explicitPostingDate(html: string, url: URL) {
   }
 }
 
-export async function probeListing(value: string, fetcher: typeof fetch = fetch): Promise<Probe> {
+export async function probeListing(value: string, fetcher: typeof fetch = fetch, storedText = ''): Promise<Probe> {
   const unknown: Probe = { reason: null, verifiedRental: false, retry: true, destination: null }
   const url = sourceUrl(value)
   if (!url) return { ...unknown, retry: false }
@@ -102,11 +100,16 @@ export async function probeListing(value: string, fetcher: typeof fetch = fetch)
       .slice(0, 2).map(match => match[2]!.replace(/<[^>]*>/g, ' ').trim())
     const headline = headings.join(' ')
     if (challenge.test(headline)) return { ...unknown, blocked: true }
-    const text = url.hostname === 't.me' ? html.match(/tgme_widget_message_text[^>]*>([\s\S]{1,2000}?)<\/div>/i)?.[1] ?? '' : headline
-    const tags = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi,' ').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ')
-    if (unavailable.test(tags.slice(0, 3000)) || unavailable.test(text.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')) ||
+    const telegram = url.hostname === 't.me'
+    const noBroker = noBrokerHost.test(url.hostname)
+    const text = telegram ? telegramMessage(html) : headline
+    const markup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, ' ').replace(/<!--[\s\S]*?-->/g, ' ')
+    const tags = telegram ? text : (noBroker ? markup.replace(reportControl, ' ') : markup)
+      .replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ').replace(/\s+/g, ' ')
+    const removalText = noBroker ? tags.replace(reportOption, '$1') : tags
+    if (unavailable.test(telegram ? removalText : removalText.slice(0, 3000)) || unavailable.test(text) ||
       headings.some(heading => /^(?:expired|occupied)\W*$/i.test(heading))) return { ...unknown, reason: 'removed_candidate', retry: false }
-    if (saleEvidence(text)) return { ...unknown, reason: 'sale_candidate', retry: false }
+    if (saleEvidence(text) || (telegram && text && saleEvidence(storedText))) return { ...unknown, reason: 'sale_candidate', retry: false }
     const rentMeUpLink = rentMeUpListingLink(url.href)
     if (rentMeUpLink) {
       const listing = parseRentMeUpDetail(html, rentMeUpLink, '')
@@ -115,8 +118,11 @@ export async function probeListing(value: string, fetcher: typeof fetch = fetch)
       if (unavailable.test(listing.raw_text)) return { ...unknown, reason: 'removed_candidate', retry: false }
       return { reason: null, verifiedRental: true, retry: false, destination: null, postedAt: listing.posted_at }
     }
-    return { reason: null, verifiedRental: rental.test(text) || (url.hostname === 't.me' && /\brent\b/i.test(text)),
-      retry: !text.trim(), destination: null, postedAt: explicitPostingDate(html, url) }
+    const telegramText = text ? text + '\n' + storedText : ''
+    const verifiedRental = rental.test(text) || (noBroker && noBrokerPg.test(headline)) ||
+      (telegram && (/\brent\b/i.test(telegramText) || marathiRent.test(telegramText)))
+    return { reason: null, verifiedRental, retry: !text.trim() || (noBroker && !verifiedRental),
+      destination: null, postedAt: explicitPostingDate(html, url) }
   } catch {
     return unknown
   }
@@ -144,20 +150,28 @@ export async function recheckPendingIngest(rpc: Rpc, handle: string, after: stri
   let cursor = after
   let checked = 0
   let published = 0
+  let cleared = 0
   let stopped = false
   const held: Record<string, number> = {}
   const hold = (reason: string) => { held[reason] = (held[reason] ?? 0) + 1 }
   for (const row of rows) {
     if (typeof row.id !== 'string' || typeof row.canonical_url !== 'string' || typeof row.raw_text !== 'string' ||
-      typeof row.posted_at !== 'string') throw new Error('Unexpected pending ingest record')
+      (typeof row.posted_at !== 'string' && !(row.review_removal === true && row.posted_at === null))) throw new Error('Unexpected pending ingest record')
     cursor = row.id
     if (checked++) await new Promise(resolve => setTimeout(resolve, 900))
-    if (typeof row.rent !== 'number' || !rentInSource(row.raw_text, row.rent)) { hold('rent_unconfirmed'); continue }
-    if (saleEvidence(row.raw_text) || safetyFlags(row.raw_text).length) { hold('content_needs_review'); continue }
-    const source = await probeListing(row.canonical_url, fetcher)
+    if (row.review_removal !== true) {
+      if (typeof row.rent !== 'number' || !rentInSource(row.raw_text, row.rent)) { hold('rent_unconfirmed'); continue }
+      if (saleEvidence(row.raw_text) || safetyFlags(row.raw_text).length) { hold('content_needs_review'); continue }
+    }
+    const source = await probeListing(row.canonical_url, fetcher, row.raw_text)
     if (source.blocked) { hold('source_access_blocked'); stopped = true; break }
     if (source.retry) { hold('source_unavailable'); continue }
     if (!source.verifiedRental) { hold(source.reason ?? 'rental_unconfirmed'); continue }
+    if (row.review_removal === true) {
+      if (await rpc('ingest_clear_nobroker_removal', { p_item: row.id, p_source_url: row.canonical_url }) === true) cleared++
+      else hold('request_changed')
+      continue
+    }
     const postedAt = row.date_from_connector === true ? row.posted_at : source.postedAt
     if (!postedAt) { hold('posted_date_unconfirmed'); continue }
     const result = await checkListingText(row.raw_text, key, fetcher)
@@ -167,7 +181,7 @@ export async function recheckPendingIngest(rpc: Rpc, handle: string, after: stri
     if (isRecord(publication) && publication.state === 'approved') published++
     else hold('publication_gate')
   }
-  return { checked, published, held, stopped, next: !stopped && rows.length === 8 ? cursor : null }
+  return { checked, published, cleared, held, stopped, next: !stopped && rows.length === 8 ? cursor : null }
 }
 
 export async function runLiveListingChecks(rpc: Rpc, backend: string, key: string, fetcher: typeof fetch) {
@@ -188,7 +202,7 @@ export async function runLiveListingChecks(rpc: Rpc, backend: string, key: strin
       if (!reason && typeof row.source_url === 'string') {
         const host = sourceUrl(row.source_url)?.hostname
         if (host && !unavailableHosts.has(host)) {
-          const result = await probeListing(row.source_url, fetcher)
+          const result = await probeListing(row.source_url, fetcher, typeof row.raw_text === 'string' ? row.raw_text : '')
           reason = result.reason
           retry ||= result.retry
           destination = result.destination

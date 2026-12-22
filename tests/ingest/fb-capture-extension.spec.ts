@@ -23,6 +23,7 @@ async function capture(page: Page, cards: string, stories: object[] = []) {
       },
     })
   })
+  await page.addScriptTag({ path: resolve(extension, 'fb-text-match.js') })
   await page.addScriptTag({ path: resolve(extension, 'fb-main.js') })
   await page.addScriptTag({ path: resolve(extension, 'content.js') })
   await page.evaluate(() => fetch('/api/graphql/').then(response => response.json()))
@@ -48,10 +49,18 @@ test('recovers numeric and pfbid GraphQL permalinks with the post group or curre
   ])
 })
 
+test('matches expanded text with See less against GraphQL text containing emoji', async ({ page }) => {
+  await capture(page, card('Flat for rent in Kharadi <span>See less</span>'), [
+    { creation_time: epoch, post_id: '404', message: { text: '\u{1f3e0} Flat for rent in Kharadi \u{1f469}\u200d\u{1f4bb}' } },
+  ])
+  await expect(status(page)).toContainText('1 of 1 have links')
+  expect((await send(page))[0]?.url).toBe(base + 'posts/404/')
+})
+
 test('matches See more text by prefix and rejects collisions and generic IDs', async ({ page }) => {
   const ambiguous = prefix.replaceAll('Kharadi', 'Aundh')
   await capture(page, card(prefix + '… See more') + card(ambiguous + '... See more') + card('Generic node rental'), [
-    { creation_time: epoch, post_id: '101', message: { text: prefix + 'Rent is 15000.' } },
+    { creation_time: epoch, post_id: '101', message: { text: '\u{1f3e0} ' + prefix + 'Rent is 15000.' } },
     { creation_time: epoch, post_id: '102', message: { text: ambiguous + 'Rent is 18000.' } },
     { creation_time: epoch, post_id: '103', message: { text: ambiguous + 'Rent is 21000.' } },
     { creation_time: epoch, id: 'U3Rvcnk6MzIx', message: { text: 'Generic node rental' } },

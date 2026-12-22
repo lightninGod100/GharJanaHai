@@ -30,7 +30,7 @@
   "content_scripts": [
     {
       "matches": ["https://*.facebook.com/*"],
-      "js": ["fb-main.js"],
+      "js": ["fb-text-match.js", "fb-main.js"],
       "world": "MAIN",
       "run_at": "document_start"
     },
@@ -43,6 +43,7 @@
         "https://web.whatsapp.com/*"
       ],
       "js": [
+        "fb-text-match.js",
         "content.js"
       ],
       "css": [

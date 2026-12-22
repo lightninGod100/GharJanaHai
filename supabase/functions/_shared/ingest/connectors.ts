@@ -97,7 +97,7 @@ function decodeEntities(text: string) {
 const htmlText = (html: string) => decodeEntities(html.replace(/<br\s*\/?>|<\/(?:div|p|li)>/gi, '\n')
   .replace(/<[^>]+>/g, '')).trim()
 
-function telegramMessage(html: string) {
+export function telegramMessage(html: string) {
   for (const tag of html.matchAll(/<div\b[^>]*>/gi)) {
     if (!attr(tag[0], 'class').split(/\s+/).includes('tgme_widget_message_text')) continue
     const content = html.slice(tag.index + tag[0].length)

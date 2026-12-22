@@ -6,12 +6,12 @@ import {
   type Cursor, type Household, type NextFlatBackfill, type RawCandidate, type StructuredExtraction,
 } from './connectors.ts'
 import { resolvePin, type Rpc } from './geocode.ts'
-import { checkListingText, probeListing, recheckPendingIngest, rentInSource, runLiveListingChecks, saleEvidence } from './listing-quality.ts'
+import { checkListingText, probeListing, recheckPendingIngest, runLiveListingChecks, saleEvidence } from './listing-quality.ts'
 import { fetchRentMeUpBackfillDetail, inPublishWindow } from './rentmeup-backfill.ts'
 import { collectRentMeUpBangalore, type RentMeUpArchiveStore } from './rentmeup-bangalore.ts'
 import { scoreRentRichness } from './richness.ts'
 import {
-  bhkFromText, extractIndianPhones, hmacHex, isRentalRelevant, layoutLabel, matchLocality, normText, redactPhones,
+  bhkFromText, extractIndianPhones, hmacHex, isCommercialPortalListing, isRentalRelevant, layoutLabel, matchLocality, normText, redactPhones, rentInSource,
   safetyFlags, sha256Hex, type Locality,
 } from './normalize.ts'
 
@@ -55,7 +55,7 @@ type Stats = {
 type RunStatus = 'ok' | 'partial' | 'failed' | 'blocked'
 type ItemStage = 'duplicate' | 'skipped_prefilter' | 'rejected_intent' | 'extracted' | 'queued' | 'failed' | 'published'
 
-type ItemResult = { stage: ItemStage; listingId?: string }
+type ItemResult = { stage: ItemStage; listingId?: string; held?: boolean }
 
 const encoder = new TextEncoder()
 const kolkata = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', dateStyle: 'short' })
@@ -275,7 +275,7 @@ export function createIngestProcessor(config: IngestConfig) {
             : { stage: 'published' }
         }
       }
-      return { stage: saved.stage }
+      return { stage: saved.stage, ...(saved.held === true && { held: true }) }
     }
 
     if (check.duplicate) {
@@ -283,6 +283,7 @@ export function createIngestProcessor(config: IngestConfig) {
       if (healed) return healed
       return check.reason === 'external_id' ? { stage: 'duplicate' } : save('duplicate')
     }
+    if (candidate.structured && isCommercialPortalListing(text, candidate.canonical_url)) return save('skipped_prefilter')
     if (!candidate.structured && !isRentalRelevant(text)) {
       return config.autoPublish && saleEvidence(text) ? save('extracted', { flags: ['sale_candidate'] }) : save('skipped_prefilter')
     }
@@ -384,9 +385,9 @@ export function createIngestProcessor(config: IngestConfig) {
       else if (!rentInSource(text, rent)) flags.push('rent_unconfirmed')
       if (saleEvidence(text)) flags.push('sale_candidate')
       const verificationUrl = candidate.verification_url ?? candidate.canonical_url
-      if (!verificationUrl) flags.push(skipSourceFetch ? 'source_link_missing' : 'source_unverified')
+      if (!verificationUrl && !chromeLinkHeal) flags.push(skipSourceFetch ? 'source_link_missing' : 'source_unverified')
       if (hasOnlyPublishableFlags() && !skipSourceFetch) {
-        const sourceCheck = await probeListing(verificationUrl, providerFetch)
+        const sourceCheck = await probeListing(verificationUrl, providerFetch, text)
         if (!sourceCheck.verifiedRental) flags.push(sourceCheck.reason ?? 'source_unverified')
         if (source.run_id !== null && !sourceDated && sourceCheck.verifiedRental && sourceCheck.postedAt) {
           postedAt = sourceCheck.postedAt
@@ -402,12 +403,14 @@ export function createIngestProcessor(config: IngestConfig) {
         } else flags.push('date_unconfirmed')
       }
       else if (!inPublishWindow(posted, now)) flags.push('date_outside_publish_window')
-      if (hasOnlyPublishableFlags()) {
+      if (hasOnlyPublishableFlags() && verificationUrl) {
         llmPauseSignal?.throwIfAborted()
         const result = await checkListingText(text, config.openAIKey ?? '', providerFetch)
         if (result.reason || result.retry) flags.push(result.reason ?? 'moderation_unavailable')
       }
     }
+    const missingFacebookLink = chromeLinkHeal && !candidate.canonical_url
+    if (missingFacebookLink) flags.push('source_link_missing')
     const ready = config.autoPublish === true && hasOnlyPublishableFlags()
 
     return save('queued', {

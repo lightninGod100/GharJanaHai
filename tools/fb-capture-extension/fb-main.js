@@ -9,12 +9,7 @@
     const now = Date.now() / 1000
     return Number.isInteger(value) && value >= now - 3 * 365.25 * 86400 && value <= now + 60 ? value : null
   }
-  function textHash(normalized) {
-    if (!normalized) return ''
-    let hash = 5381
-    for (let i = 0; i < normalized.length; i++) hash = ((hash << 5) + hash + normalized.charCodeAt(i)) | 0
-    return (hash >>> 0).toString(36)
-  }
+  const { keys } = globalThis.__gjhFbTextMatch
 
   function metadata(node) {
     const story = node.comet_sections?.content?.story
@@ -33,11 +28,8 @@
       .map(value => Number.isSafeInteger(value) ? String(value) : value)
       .find(value => typeof value === 'string' && /^[a-z0-9._-]{1,160}$/i.test(value)) ?? ''
     const text = node.message?.text ?? story?.message?.text
-    const normalized = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().toLowerCase() : ''
-    return postId || normalized ? {
-      postId, group, epoch, textHash: textHash(normalized),
-      prefixHash: normalized.length >= 140 ? textHash(normalized.slice(0, 140)) : '',
-    } : null
+    const hashes = keys(typeof text === 'string' ? text : '')
+    return postId || hashes.textHash ? { postId, group, epoch, ...hashes } : null
   }
 
   function send(items) {

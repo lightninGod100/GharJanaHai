@@ -151,7 +151,7 @@ export function createChromePushHandler(config: IngestConfig) {
     const localities = await loadLocalities()
     const items = await rpc('claim_chrome_push_batch', { p_limit: limit }, signal) as InboxItem[]
     const summary = {
-      drained: items.length, published: 0, photos_attached: 0, queued: 0, duplicate: 0, skipped: 0, deferred: 0, errors: 0,
+      drained: items.length, published: 0, photos_attached: 0, queued: 0, held: 0, duplicate: 0, skipped: 0, deferred: 0, errors: 0,
     }
     const sources = new Map<string, Promise<unknown>>()
     const stats = { llm_calls: 0, llm_tokens: 0, geocode_calls: 0 }
@@ -201,7 +201,7 @@ export function createChromePushHandler(config: IngestConfig) {
     async function processItem(item: InboxItem) {
       let state = 'pending'
       let error: string | null = 'Ingest item processing failed'
-      let count: 'published' | 'queued' | 'duplicate' | 'skipped' | 'errors' = 'errors'
+      let count: 'published' | 'held' | 'queued' | 'duplicate' | 'skipped' | 'errors' = 'errors'
       try {
         signal.throwIfAborted()
         if (!sources.has(item.source_handle)) {
@@ -238,7 +238,7 @@ export function createChromePushHandler(config: IngestConfig) {
           state = 'done'
           error = null
           const stage = outcome.stage
-          count = stage === 'published' || stage === 'queued' || stage === 'duplicate' ? stage : 'skipped'
+          count = outcome.held ? 'held' : stage === 'published' || stage === 'queued' || stage === 'duplicate' ? stage : 'skipped'
           if (stage === 'published' && outcome.listingId && item.photos.length && config.openAIKey) {
             await attachCapturedPhoto(item, outcome.listingId, config.openAIKey)
           }

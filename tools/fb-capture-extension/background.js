@@ -10,7 +10,7 @@ chrome.action.onClicked.addListener(async (tab) => {
   } catch {
     // Tab was open before the extension loaded: inject now, then toggle.
     await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: ['overlay.css'] })
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['content.js'] })
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['fb-text-match.js', 'content.js'] })
     await chrome.tabs.sendMessage(tab.id, { type: 'gjh-toggle' })
   }
 })
