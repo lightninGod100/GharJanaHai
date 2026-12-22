@@ -133,7 +133,7 @@ footer.wrap{gap:14px;flex-wrap:wrap}
 dialog{padding:18px}
 }
 
-:scope{--paper:#fffcf7;--ink:#211f1b;--muted:#68645d;--accent:#ffce51;--on:#211f1b;--round:9px;--card:13px;--tint:#f6e8c8}
+:scope{--paper:#ffffff;--ink:#211f1b;--muted:#68645d;--accent:#ffce51;--on:#211f1b;--round:9px;--card:13px;--tint:#f6e8c8}
 .mast{position:relative;background:#241608;color:white}
 .mast-picture,.mast-picture::after{position:absolute;inset:0;pointer-events:none}
 .mast-picture::after{content:"";background:linear-gradient(180deg,#140f0bb8 0%,#140f0b7a 52%,#140f0bc2 100%)}
@@ -471,8 +471,8 @@ header nav .mobile-only{display:none}
 @media(max-width:660px){.lower-band .inside{width:calc(100% - 36px)}.lower-band .section-title{font-size:2.35rem}.lower-band .lead-copy{margin-top:12px}}
 
 /* Split editorial */
-#flatmates.lower-band{padding:0;background:var(--ivory)}
-#buddies.lower-band{padding:0;background:#f4ede0;border-block:1px solid #dfd5c3}
+#flatmates.lower-band{padding:0;background:#ffffff}
+#buddies.lower-band{padding:0;background:#ffffff;border-block:1px solid #dfd5c3}
 #flatmates .split-layout,#buddies .split-layout{display:grid;grid-template-columns:minmax(0,35fr) minmax(0,65fr);border-top:1px solid #a99c85;padding:clamp(42px,5vw,74px) 0;align-items:start}
 #buddies .split-layout{grid-template-columns:minmax(0,58.5fr) minmax(0,41.5fr);column-gap:clamp(28px,4vw,56px);border-top:0}
 #buddies .buddies-right{grid-column:1;grid-row:1}
@@ -504,7 +504,7 @@ header nav .mobile-only{display:none}
 #buddies .traits li+li:before{content:"·";margin-right:5px;color:#897964}
 #buddies .person-end{justify-content:flex-end;flex-wrap:wrap;gap:6px 12px}
 #buddies .people-action{background:#fffcf7;min-height:32px;padding:6px 12px}
-#import.lower-band{background:var(--ivory);border-block:0;padding:clamp(44px,5vw,76px) 0}
+#import.lower-band{background:#ffffff;border-block:0;padding:clamp(44px,5vw,76px) 0}
 #import .ai-card{grid-template-columns:minmax(0,.94fr) minmax(0,1.06fr);gap:clamp(40px,8vw,130px)}
 #import .flip{grid-column:2;grid-row:1;border-radius:4px;border-top:4px solid #b98d50;box-shadow:0 8px 18px #4533200a}
 #import .import-copy{grid-column:1;grid-row:1}
