@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { loadEnv } from 'vite'
 import { auth } from '../import/fixtures'
+import { calculateCosts } from '../../src/domain/costs'
+import type { Card } from '../../src/discover/catalog'
 
 const ref = 'cbrdkbgfgrricmimeaed'
 const extent = [73.7, 18.4, 74.05, 18.7]
@@ -41,6 +43,64 @@ async function devCatalog() {
 }
 
 describe('catalog on hosted development PostgREST', () => {
+  it('omits pins on request and validates the new query options', async () => {
+    const api = hosted()
+    const base = { extent, page_size: 1 }
+    const withPins = await api.rpc('discover', { p_query: base })
+    const withoutPins = await api.rpc('discover', { p_query: { ...base, include_pins: false } })
+    expect(withPins.pins.length).toBeGreaterThan(0)
+    expect(withoutPins).toEqual({ ...withPins, pins: [], pins_truncated: false })
+    for (const options of [{ sort: 'near' }, { sort: null }, { include_pins: 'false' },
+      { unforeseen: true }, { filters: { has_photos: 'true' } }]) {
+      expect(await api.rpc('discover', { p_query: { ...base, ...options } }, 400))
+        .toMatchObject({ code: '22023' })
+    }
+  })
+
+  it('paginates SQL sorts in order and binds cursors to the selected sort', async () => {
+    const api = hosted()
+    for (const sort of ['fresh', 'monthly_asc', 'monthly_desc', 'signing_asc', 'signing_desc']) {
+      const query = { extent, sort, include_pins: false, page_size: 7 }
+      const first = await api.rpc('discover', { p_query: query })
+      expect(first.next_cursor).toBeTruthy()
+      const second = await api.rpc('discover', { p_query: { ...query, cursor: first.next_cursor } })
+      const cards: Card[] = [...first.cards, ...second.cards]
+      expect(cards).toHaveLength(14)
+      expect(new Set(cards.map(card => card.kind + ':' + card.id)).size).toBe(cards.length)
+      const values = cards.map(card => {
+        if (sort === 'fresh') return -Date.parse(card.posted_at ?? card.sort_at!)
+        const { monthly, signing } = calculateCosts(card.charges, card.rent_basis)
+        const amount = sort.startsWith('monthly')
+          ? card.rent_inr === null ? null : Math.max(monthly.amount, card.rent_inr)
+          : signing.complete || signing.amount > 0 ? signing.amount : null
+        return amount === null ? Infinity : amount * (sort.endsWith('_desc') ? -1 : 1)
+      })
+      expect(values).toEqual([...values].sort((a, b) => a - b))
+      expect(await api.rpc('discover', { p_query: { ...query, sort: 'recommended', cursor: first.next_cursor } }, 400))
+        .toMatchObject({ code: '22023' })
+    }
+  })
+
+  it('filters approved thumbnails and known monthly budgets through SQL', async () => {
+    const api = hosted()
+    const base = { extent, sort: 'monthly_asc', page_size: 10 }
+    const budget = { monthly_budget: true, min_rent: 10000, max_rent: 25000 }
+    const page = await api.rpc('discover', { p_query: { ...base, filters: { ...budget, has_photos: true } } })
+    expect(page.cards.length).toBeGreaterThan(0)
+    expect(page.pins.length).toBeGreaterThanOrEqual(page.cards.length)
+    for (const card of page.cards as Card[]) {
+      expect(card.kind).toBe('vacancy')
+      expect(card.thumbnail_key).toBeTruthy()
+      expect(card.rent_inr).not.toBeNull()
+      const amount = Math.max(calculateCosts(card.charges, card.rent_basis).monthly.amount, card.rent_inr!)
+      expect(amount).toBeGreaterThanOrEqual(budget.min_rent)
+      expect(amount).toBeLessThanOrEqual(budget.max_rent)
+    }
+    const unfiltered = await api.rpc('discover', { p_query: base })
+    expect(await api.rpc('discover', { p_query: { ...base, filters: { has_photos: false } } }))
+      .toMatchObject({ cards: unfiltered.cards, pins: unfiltered.pins })
+  })
+
   it('hides synthetic cards and pins by default and denies anonymous opt-in and direct detail', async () => {
     const ids = [room, place, '99999999-0000-4000-8000-000000000001']
     const { api } = await devCatalog()

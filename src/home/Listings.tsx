@@ -12,7 +12,7 @@ function useVacancies(category: 'room' | null, limit: number, excludeCommercialP
     let cursor: Awaited<ReturnType<typeof fetchCatalog>>['next_cursor'] = null
     let pages = 0
     do {
-      const page = await fetchCatalog(PUNE_EXTENT, category, {}, cursor, signal)
+      const page = await fetchCatalog(PUNE_EXTENT, category, {}, cursor, signal, { include_pins: false, page_size: 24 })
       pages += 1
       const vacancies = page.cards.filter(c => c.kind === 'vacancy' && !c.is_demo && c.rent_inr !== null)
       if (excludeCommercialPortals) {
@@ -27,7 +27,7 @@ function useVacancies(category: 'room' | null, limit: number, excludeCommercialP
         cards.push(...vacancies)
       }
       cursor = page.next_cursor
-    } while (cursor && cards.length < limit && pages < (category === null ? 6 : 5))
+    } while (cursor && cards.length < limit && pages < (category === null ? 13 : 11))
     cards.sort((a, b) => Number(Boolean(b.thumbnail_key)) - Number(Boolean(a.thumbnail_key)))
     return cards.slice(0,limit)
   } })

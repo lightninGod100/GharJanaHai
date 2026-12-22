@@ -6,10 +6,10 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/session'
 import { useIsDev } from '../auth/useIsDev'
 import { useOffice } from '../commute/Office'
-import { useHubs, useCommute, isPoint, type Hub, type Point } from '../commute/data'
-import { catalogKey, fetchCatalog, listingDetailOptions, platforms, type Platform, type Card, type Category, type Extent, type Pin } from './catalog'
+import { useHubs, useCommutePages, isPoint, type Hub, type Point } from '../commute/data'
+import { catalogKey, fetchCatalog, listingDetailOptions, platforms, type Platform, type Card, type CatalogSort, type Category, type Extent, type Pin } from './catalog'
 import { ExploreControls, normalizeLocation as normalize, readFilters } from './ExploreControls'
-import { ExploreCard, MiniCard, ledger } from './ExploreCard'
+import { ExploreCard, MiniCard } from './ExploreCard'
 import { Icon } from './ExploreIcon'
 import { ListingDetail } from './ListingDetail'
 import { ListingReviewList, useListingReviews } from './ListingReview'
@@ -18,10 +18,7 @@ import './discovery.css'
 import './explore.css'
 const DiscoveryMap = lazyMap(() => import('./DiscoveryMap'), <div className="map-status">Loading map…</div>)
 const pune: Extent = [73.45,18.15,74.44,19.14]
-function freshness(card: Card) {
-  const timestamp = Date.parse(card.posted_at ?? card.sort_at ?? '')
-  return Number.isFinite(timestamp) ? timestamp : -Infinity
-}
+type ExploreSort = CatalogSort | 'near'
 function findHub(hubs:Hub[], value:string) {
   const aliases:Record<string,string>={'baner it park':'baner-balewadi','cybercity magarpatta':'magarpatta-cybercity'}
   const term=normalize(value)
@@ -64,7 +61,7 @@ export function Discovery() {
   const filters=useMemo(()=>readFilters(params),[params])
   const raw=params.get('category')
   const category:Category|null=raw==='room'||raw==='flat'||raw==='pg'?raw:null
-  const [sort,setSort]=useState('')
+  const [sort,setSort]=useState<ExploreSort | ''>('')
   const [hidden,setHidden]=useState(false)
   const [mobileMap,setMobileMap]=useState(false)
   const [mapExpanded,setMapExpanded]=useState(false)
@@ -91,41 +88,34 @@ export function Discovery() {
   const office=dest?.kind==='custom'?'Your office pin':officeHub?.name??''
   const terms=useMemo(()=>[hubText,queryText].filter(t=>t&&!findHub(hubs,t)).map(normalize),[hubText,queryText,hubs])
   const activeSort=(sort==='near'&&!office?'':sort)||(office?'near':'recommended')
-  // The discover RPC bounds base rent. Compare the known monthly ledger locally
-  // so maintenance can qualify a home for the minimum or push it over the maximum.
+  const catalogSort=activeSort==='near'?'recommended':activeSort
   const rpcFilters=useMemo(()=>{
     const next={...filters}
-    delete next.min_rent
-    delete next.has_photos
+    if(next.min_rent!==undefined||next.max_rent!==undefined)next.monthly_budget=true
+    if(photoMode)delete next.has_photos
     if(platform)next.platform=platform
     if(photoMode)next.photo_mode=photoMode
     if(showTest)next.show_test=true
     return next
   },[filters,platform,photoMode,showTest])
-  const hasBudget=filters.min_rent!==undefined||filters.max_rent!==undefined
-  const hasPhotos=!photoMode && filters.has_photos===true
   const result=useInfiniteQuery({
     enabled:ready&&!reviewing,
-    queryKey:['explore',user?.id ?? null,isDev,category,rpcFilters], queryFn:({pageParam,signal})=>fetchCatalog(pune,category,rpcFilters,pageParam,signal),
+    queryKey:['explore',user?.id ?? null,isDev,category,rpcFilters,catalogSort],
+    queryFn:({pageParam,signal})=>fetchCatalog(pune,category,rpcFilters,pageParam,signal,
+      catalogSort==='recommended'?undefined:{sort:catalogSort}),
     initialPageParam:null as Parameters<typeof fetchCatalog>[3],getNextPageParam:page=>page.next_cursor??undefined,staleTime:30000,retry:false,
   })
   const loaded=useMemo(()=>result.data?.pages.flatMap(p=>p.cards)??[],[result.data])
   const allPins=useMemo(()=>result.data?.pages[0]?.pins??[],[result.data])
-  const commute=useCommute(loaded,dest,!!dest)
-  const matching=useMemo(()=>loaded.filter(c=>{
-    if(hasPhotos&&!c.thumbnail_key)return false
-    if(hasBudget){
-      const monthly=ledger(c).monthly
-      if(monthly===null||monthly<(filters.min_rent??0)||monthly>(filters.max_rent??Infinity))return false
-    }
-    return terms.every(t=>normalize(c.locality+' '+c.title).includes(t))&&
-    (!area||c.point[0]>=area[0]&&c.point[1]>=area[1]&&c.point[0]<=area[2]&&c.point[1]<=area[3])
-  }),[loaded,hasPhotos,hasBudget,filters.min_rent,filters.max_rent,terms,area])
+  const commute=useCommutePages(result.data?.pages??[],dest)
+  const matching=useMemo(()=>loaded.filter(c=>terms.every(t=>normalize(c.locality+' '+c.title).includes(t))&&
+    (!area||c.point[0]>=area[0]&&c.point[0]<=area[2]&&c.point[1]>=area[1]&&c.point[1]<=area[3])
+  ),[loaded,terms,area])
   const pins=useMemo(()=>{
-    if(!hasBudget&&!hasPhotos&&!terms.length&&!area)return allPins
+    if(!terms.length&&!area)return allPins
     const ids=new Set(matching.map(c=>catalogKey(c)))
     return allPins.filter(p=>ids.has(catalogKey(p)))
-  },[matching,terms.length,area,allPins,hasBudget,hasPhotos])
+  },[matching,terms.length,area,allPins])
   const active=selected&&pins.some(p=>p.id===selected.id&&p.kind===selected.kind)?selected:null
   const loadedSelection=useMemo(()=>loaded.find(c=>c.id===active?.id&&c.kind===active?.kind),[loaded,active])
   const pinDetail=useQuery({
@@ -143,25 +133,20 @@ export function Discovery() {
     if(selectedCard?.id===openId&&selectedCard.kind===openKind)return selectedCard
     return loaded.find(c=>c.id===openId&&c.kind===openKind)
   },[openId,openKind,selectedCard,loaded])
-  const needsAll=hasBudget||hasPhotos||!!terms.length||!!area||activeSort!=='recommended'
+  const needsAll=!!terms.length||!!area||activeSort==='near'
   const pageCount=result.data?.pages.length??0
   const next=result.fetchNextPage
   useEffect(()=>{
     if(!reviewing&&pageCount<6&&result.hasNextPage&&!result.isFetching&&!result.isFetchNextPageError&&(needsAll||loaded.length<limit))void next()
   },[reviewing,pageCount,needsAll,limit,loaded.length,result.isFetching,result.hasNextPage,result.isFetchNextPageError,next])
-  const ranked=useMemo(()=>activeSort==='recommended'?matching:[...matching].sort((a,b)=>{
-    if(activeSort==='fresh')return freshness(b)-freshness(a)||0
-    if(activeSort==='near'){
-      const distance=(c:typeof a)=>{const m=commute.data?.[catalogKey(c)];return m?.baseline?.car_seconds??(m?.straight_line_m!=null?1e8+m.straight_line_m:Infinity)}
-      return distance(a)-distance(b)
+  const ranked=useMemo(()=>{
+    if(activeSort!=='near')return matching
+    const distance=(c:Card)=>{
+      const m=commute[catalogKey(c)]
+      return m?.baseline?.car_seconds??(m?.straight_line_m!=null?1e8+m.straight_line_m:Infinity)
     }
-    const field=activeSort.startsWith('monthly')?'monthly':'signing'
-    const first=ledger(a)[field]
-    const second=ledger(b)[field]
-    return activeSort.endsWith('_desc')
-      ? (second??-Infinity)-(first??-Infinity)||0
-      : (first??Infinity)-(second??Infinity)||0
-  }),[activeSort,matching,commute.data])
+    return [...matching].sort((a,b)=>distance(a)-distance(b))
+  },[activeSort,matching,commute])
   const shown=useMemo(()=>ranked.slice(0,limit),[ranked,limit])
   const loadMoreRef=useRef<HTMLDivElement>(null)
   const hasMore=ranked.length>limit||!!result.hasNextPage
@@ -234,7 +219,7 @@ export function Discovery() {
         </select></label>
         <div className="dev-photo-options" role="group" aria-label="Photos">
           {([['','All'],['with','Has photos'],['without','No photos']] as const).map(([value,label])=>
-            <button key={value} type="button" aria-pressed={(photoMode??(hasPhotos?'with':''))===value}
+            <button key={value} type="button" aria-pressed={(photoMode??(rpcFilters.has_photos?'with':''))===value}
               onClick={()=>update({photo_mode:value||null,has_photos:null})}>{label}</button>)}
         </div>
         <label><input type="checkbox" checked={showTest}
@@ -281,18 +266,18 @@ export function Discovery() {
     </aside><section className="feed" id="feed" aria-label="Listings" inert={mapExpanded}>
       <div className="rbar"><div><p className="eyebrow">Pune · all-in cost ledger</p><h1>{result.isPending?'Homes in Pune':pins.length+' homes in Pune'}</h1>
       <p className="sum"><b>{pins.length-places}</b> vacancies · <b>{places}</b> directory PGs</p></div>
-      <div className="rbar-ctl"><label className="sort">Sort<select aria-label="Sort listings" value={activeSort} onChange={e=>setSort(e.target.value)}>
+      <div className="rbar-ctl"><label className="sort">Sort<select aria-label="Sort listings" value={activeSort} onChange={e=>{setSort(e.target.value as ExploreSort);setLimit(24)}}>
         <option value="recommended">Recommended</option>
         <option value="fresh">Freshest first</option>
-        <option value="monthly">Lowest monthly</option><option value="monthly_desc">Highest monthly</option>
-        <option value="signing">Lowest move-in</option><option value="signing_desc">Highest move-in</option>
+        <option value="monthly_asc">Lowest monthly</option><option value="monthly_desc">Highest monthly</option>
+        <option value="signing_asc">Lowest move-in</option><option value="signing_desc">Highest move-in</option>
         {office&&<option value="near">Nearest office</option>}</select></label>
         {hidden&&<button type="button" id="mapToggle" className="ctl" onClick={showMap}><Icon name="map"/>Show map</button>}</div></div>
       <p className="lede"><b>Compare monthly and move-in costs.</b> Each home shows the charges quoted so far and whether its pin marks the exact society or just the area.</p>
       {office&&<p className="note">Commute to {office} · Locality drive estimates where available, otherwise straight-line distance.</p>}
       {area&&<button className="btn text" onClick={()=>setArea(null)}>Show all of Pune</button>}
       <div className="list" id="list">{shown.map(c=><ExploreCard onOpen={openDetail} key={catalogKey(c)} card={c} isDev={isDev} selected={false} hovered={cardHover===c.id} onPrefetch={prefetchDetail}
-        onHover={setCardHover} onMap={()=>{showMap();setSelected(c);setFocusKey(n=>n+1)}} office={office} commute={commute.data?.[catalogKey(c)]}/>)}</div>
+        onHover={setCardHover} onMap={()=>{showMap();setSelected(c);setFocusKey(n=>n+1)}} office={office} commute={commute[catalogKey(c)]}/>)}</div>
       {result.isPending?<p role="status">Loading Pune listings…</p>:result.isError?<div role="alert">Listings could not load. <button className="btn line" onClick={()=>void(result.isFetchNextPageError?next():result.refetch())}>Try again</button></div>:
         !matching.length&&!result.isFetching&&<div className="empty"><h3>No matching homes</h3><button className="btn line" onClick={clear}>Clear filters</button></div>}
       {hasMore&&<div ref={loadMoreRef} className="load-more" aria-live="polite">

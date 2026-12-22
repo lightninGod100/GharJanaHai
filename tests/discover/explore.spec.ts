@@ -91,6 +91,45 @@ test('No brokerage only is a URL-synced All filters option', async ({page}) => {
   await expect(page.locator('#allBadge')).toBeHidden()
 })
 
+test('Explore requests commute only for each new page and retains earlier results', async ({ page }) => {
+  devEnv()
+  await page.setViewportSize({ width: 1280, height: 720 })
+  const commute: { refs: { kind: string; id: string }[]; includePois: boolean }[] = []
+  page.on('request', request => {
+    if (!request.url().endsWith('/rpc/commute_context')) return
+    const body = request.postDataJSON()
+    if (body.p_refs.length) commute.push({ refs: body.p_refs, includePois: body.p_include_pois })
+  })
+  await page.goto('/explore?pin=73.95,18.55')
+  await page.getByLabel('Sort listings').selectOption('recommended')
+  await expect.poll(() => commute.length).toBeGreaterThanOrEqual(1)
+  const cards = page.locator('#list .card')
+  await expect(cards.first()).toBeVisible()
+  for (let i = 0; i < 3 && await cards.count() <= 50; i++) {
+    const before = await cards.count()
+    await page.locator('.load-more').evaluate(el => el.scrollIntoView({ block: 'end' }))
+    await expect.poll(() => cards.count()).toBeGreaterThan(before)
+  }
+  await expect.poll(() => commute.length).toBeGreaterThanOrEqual(2)
+  const refs = commute.flatMap(batch => batch.refs.map(ref => ref.kind + ':' + ref.id))
+  expect(new Set(refs).size).toBe(refs.length)
+  expect(commute.every(batch => batch.includePois === false)).toBe(true)
+  await expect(cards.first().locator('.commute')).toContainText('straight-line')
+  const newerId = commute[1]!.refs[0]!.id
+  await expect(page.locator('#card-' + newerId).locator('.commute')).toContainText('straight-line')
+})
+
+test('Explore sends budget, photos and sort to SQL', async ({ page }) => {
+  devEnv()
+  await page.goto('/explore?max_rent=50000&has_photos=true')
+  const sorted = page.waitForRequest(request => request.url().endsWith('/rpc/discover') &&
+    request.postDataJSON().p_query.sort === 'monthly_desc')
+  await page.getByLabel('Sort listings').selectOption('monthly_desc')
+  expect((await sorted).postDataJSON().p_query.filters).toMatchObject({
+    max_rent: 50000, has_photos: true, monthly_budget: true,
+  })
+})
+
 test('Pune pagination, pin preview and custom office', async ({page, request}) => {
   test.setTimeout(90_000) // infinite scroll walks the whole live Pune catalog (~300 cards, 24 per page)
   const {url,anonKey}=devEnv()

@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { photoURL } from '../connect/data'
 import { catalogKey, catalogPath, categories, fetchCatalog, formatMoney, type Card, type Detail, type Extent } from './catalog'
+import { useNearViewport } from '../components/useNearViewport'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { ledger } from './ExploreCard'
 
@@ -19,7 +20,7 @@ async function fetchPool(signal: AbortSignal) {
   const cards: Card[] = []
   let cursor: Parameters<typeof fetchCatalog>[3] = null
   for (let page = 0; page < 3 && cards.length < 80; page++) {
-    const result = await fetchCatalog(pune, null, {}, cursor, signal)
+    const result = await fetchCatalog(pune, null, {}, cursor, signal, { include_pins: false, page_size: 40 })
     cards.push(...result.cards)
     cursor = result.next_cursor
     if (!cursor) break
@@ -52,12 +53,15 @@ function SimilarCard({ card }: { card: Card }) {
 }
 
 export function SimilarListings({ listing }: { listing: Detail }) {
+  const [sentinel, near] = useNearViewport()
   const pool = useQuery({
+    enabled: near,
     queryKey: ['similar-pool', 'pune'],
     queryFn: ({ signal }) => fetchPool(signal),
     staleTime: 60_000,
     retry: false,
   })
+  if (!near) return <div ref={sentinel} aria-hidden="true" />
   if (!pool.data || pool.isError) return null
 
   const locality = normalizeLocality(listing.locality)

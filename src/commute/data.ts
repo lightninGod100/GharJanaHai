@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import { catalogKey, type CatalogRef } from '../discover/catalog'
 import { supabase } from '../supabase'
 
@@ -12,7 +12,7 @@ export const amenityLabels = {
 type Amenities = { category: keyof typeof amenityLabels; name: string; distance_m: number; distance_kind: 'straight_line' }
 export type NearestMetro = { name: string; line: string; distance_m: number; distance_kind: 'road' | 'straight_line' }
 
-export type Commute = {
+type Route = {
   baseline: {
     car_seconds: number | null
     motorbike_seconds: number | null
@@ -24,11 +24,12 @@ export type Commute = {
   distance_kind: 'straight_line' | null
   peak_available: false
   is_demo: boolean
-  pois: Amenities[]
-  nearest_metro?: NearestMetro | null
 }
 
+type Nearby = { pois: Amenities[]; nearest_metro?: NearestMetro | null }
+export type Commute = Route & Nearby
 type Context = { hubs: Hub[]; entries: Record<string, Commute> }
+type ListingContext = Nearby & { hubs: Hub[]; entries: Record<string, Route> }
 function record(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -42,18 +43,22 @@ function distance(value: unknown): value is number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 0
 }
 
-function isCommute(value: unknown): value is Commute {
+function isRoute(value: unknown): value is Route {
   if (!record(value)) return false
   const baseline = value.baseline
-  const metro = value.nearest_metro
   return (baseline === null || (record(baseline) && baseline.precision === 'locality' &&
     baseline.direction === 'home_to_office' && (baseline.car_seconds === null || distance(baseline.car_seconds)) &&
     (baseline.motorbike_seconds === null || distance(baseline.motorbike_seconds)) &&
     (baseline.distance_m === undefined || baseline.distance_m === null || distance(baseline.distance_m)))) &&
     (value.straight_line_m === null || distance(value.straight_line_m)) &&
     (value.distance_kind === null || value.distance_kind === 'straight_line') &&
-    value.peak_available === false && typeof value.is_demo === 'boolean' &&
-    (metro === undefined || metro === null || (record(metro) &&
+    value.peak_available === false && typeof value.is_demo === 'boolean'
+}
+
+function isNearby(value: unknown): value is Nearby {
+  if (!record(value)) return false
+  const metro = value.nearest_metro
+  return (metro === undefined || metro === null || (record(metro) &&
       typeof metro.name === 'string' && typeof metro.line === 'string' &&
       distance(metro.distance_m) && (metro.distance_kind === 'road' || metro.distance_kind === 'straight_line'))) &&
     Array.isArray(value.pois) && value.pois.every((poi: unknown) => record(poi) &&
@@ -61,15 +66,19 @@ function isCommute(value: unknown): value is Commute {
       typeof poi.name === 'string' && distance(poi.distance_m) && poi.distance_kind === 'straight_line')
 }
 
-async function request(refs: CatalogRef[], destination: Destination | null, signal: AbortSignal): Promise<Context> {
+function isHub(value: unknown): value is Hub {
+  return record(value) && typeof value.slug === 'string' && typeof value.name === 'string' && isPoint(value.point)
+}
+
+async function request(refs: CatalogRef[], destination: Destination | null, signal: AbortSignal, includePois = true): Promise<Context> {
   if (!supabase) throw new Error('Office context unavailable.')
   const { data, error } = await supabase.rpc('commute_context', {
     p_refs: refs.map(({ kind, id }) => ({ kind, id })), p_destination: destination,
+    ...(!includePois && { p_include_pois: false }),
   }).abortSignal(signal)
   if (error) throw new Error('Office context unavailable.')
-  if (!record(data) || !Array.isArray(data.hubs) || !data.hubs.every((hub: unknown) =>
-    record(hub) && typeof hub.slug === 'string' && typeof hub.name === 'string' && isPoint(hub.point)) ||
-    !record(data.entries) || !Object.values(data.entries).every(isCommute)) {
+  if (!record(data) || !Array.isArray(data.hubs) || !data.hubs.every(isHub) ||
+    !record(data.entries) || !Object.values(data.entries).every(entry => isRoute(entry) && isNearby(entry))) {
     throw new Error('Unexpected office context.')
   }
   return data as Context
@@ -80,20 +89,53 @@ export function useHubs() {
     staleTime: 5 * 60_000, retry: false })
 }
 
-export function commuteQuery(refs: CatalogRef[], destination: Destination | null, enabled = true) {
+export function commuteQuery(refs: CatalogRef[], destination: Destination | null, includePois = true) {
   return {
-    queryKey: ['commute', refs.map(catalogKey), destination],
+    queryKey: ['commute', refs.map(catalogKey), destination, includePois],
     queryFn: async ({ signal }: {signal:AbortSignal}) => {
       const batches = Array.from({ length: Math.ceil(refs.length / 250) }, (_, index) =>
-        request(refs.slice(index * 250, index * 250 + 250), destination, signal),
+        request(refs.slice(index * 250, index * 250 + 250), destination, signal, includePois),
       )
       return Object.assign({}, ...(await Promise.all(batches)).map(({ entries }) => entries)) as Context['entries']
     },
-    enabled: enabled && refs.length > 0,
+    enabled: refs.length > 0,
     retry: false,
   }
 }
 
-export function useCommute(refs: CatalogRef[], destination: Destination | null, enabled = true) {
-  return useQuery(commuteQuery(refs,destination,enabled))
+export function useCommute(refs: CatalogRef[], destination: Destination | null) {
+  return useQuery(commuteQuery(refs, destination))
+}
+
+export function mergeCommutePages(pages: { data?: Context['entries'] }[]): Context['entries'] {
+  return Object.assign({}, ...pages.map(page => page.data))
+}
+
+export function useCommutePages(pages: readonly { cards: CatalogRef[] }[], destination: Destination | null) {
+  return useQueries({
+    queries: destination ? pages.map(({ cards }) => ({
+      ...commuteQuery(cards, destination, false),
+      staleTime: 30_000,
+    })) : [],
+    combine: mergeCommutePages,
+  })
+}
+
+export function useListingCommute({kind, id}: CatalogRef) {
+  return useQuery({
+    queryKey: ['listing-commute-all-hubs', kind, id],
+    queryFn: async ({ signal }): Promise<ListingContext | null> => {
+      if (!supabase) throw new Error('Office context unavailable.')
+      const { data, error } = await supabase.rpc('listing_commute_all_hubs', { p_ref: { kind, id } }).abortSignal(signal)
+      if (error) throw new Error('Office context unavailable.')
+      if (data === null) return null
+      if (!record(data) || !Array.isArray(data.hubs) || !data.hubs.every(isHub) ||
+        !record(data.entries) || !Object.values(data.entries).every(isRoute) || !isNearby(data)) {
+        throw new Error('Unexpected listing commute context.')
+      }
+      return data as ListingContext
+    },
+    staleTime: 30_000,
+    retry: false,
+  })
 }

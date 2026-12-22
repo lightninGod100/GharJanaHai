@@ -59,9 +59,9 @@ function Freshness({l}:{l:Detail}){
     <div key={label}><div className="eyebrow">{label}</div>{date?<><div className="v">{formatCatalogDate(date)} <small>· {new Date(date).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',timeZone:'Asia/Kolkata'})}</small></div>
     <div className={'rel '+(Date.now()-Date.parse(date)<86400000?'hot':'')}><i/>{relative(date)}</div></>:<div className="v nc">{label==='Posted'&&l.kind==='place'?'Not posted · directory entry':label==='Bumped'?'Not bumped yet':'Not confirmed'}</div>}</div>)}</div>
 }
-function Gallery({l,modal}:{l:Detail;modal:boolean}){
-  const photos=usePhotos(l.kind==='vacancy'?[l.id]:[], 60_000)
-  const photo=photos.data?.[l.id]
+type ListingPhoto = NonNullable<ReturnType<typeof usePhotos>['data']>[string]
+
+function Gallery({l,modal,photo}:{l:Detail;modal:boolean;photo?:ListingPhoto}){
   const fallback=photo?.detail_key ?? l.thumbnail_key
   const gallery=photo?.gallery?.length ? photo.gallery :
     fallback ? [{detail_key:fallback,thumbnail_key:photo?.thumbnail_key ?? fallback}] : []
@@ -109,7 +109,7 @@ function Gallery({l,modal}:{l:Detail;modal:boolean}){
     {gallery.length>1&&<div className="thumbs">{thumbs}</div>}{strip}</>}
     {expanded&&img&&<div ref={viewer} id="lb" className="on" role="dialog" aria-modal="true" aria-label="Photo viewer"><div className="lb-top"><span>{l.title} ? {count}</span><button ref={closeBtn} className="lb-x" aria-label="Close photos" onClick={close}>?</button></div><div className="lb-stage">{img}</div><div className="lb-strip">{thumbs}</div></div>}</>
 }
-function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:boolean}){
+function DetailBody({l,close,confirmed,photo}:{l:Detail;close?:()=>void;confirmed:boolean;photo?:ListingPhoto}){
   const modal=!!close
   const isDev=useIsDev()
   const navigate=useNavigate()
@@ -138,12 +138,12 @@ function DetailBody({l,close,confirmed}:{l:Detail;close?:()=>void;confirmed:bool
     <p className="guard"><I name="lock"/><span>GharJanaHai never collects tokens or deposits. Pay only after you've seen the home.</span></p></div>
   const sections=<><EngagementStrip l={l} confirmed={confirmed}/><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><ErrorBoundary variant="inline" message="Map couldn't load right now."><DetailLocation listing={l}/></ErrorBoundary></>
   return <>{modal&&<header className="bar"><Brand/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
-    <div id="scroller">{modal?<div className="wrap"><Head l={l}/>{devActions}<div className="hero"><Gallery key={l.id} l={l} modal/>{totals}</div>{sections}
+    <div id="scroller">{modal?<div className="wrap"><Head l={l}/>{devActions}<div className="hero"><Gallery key={l.id} l={l} photo={photo} modal/>{totals}</div>{sections}
     {report&&<div style={{marginTop:24}}>{report}</div>}
     <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for Pune</p></div>:
     <><Navbar surface="app" /><div className="crumbbar"><Link className="backbtn" to="/explore"><I name="back"/>Back to Explore</Link>
     <span className="crumbs">Explore Pune / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':l.title}</b></span><span className="sp"/>{source}{share}{save}</div>
-    <main className="fp"><Head l={l}/>{devActions}<div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
+    <main className="fp"><Head l={l}/>{devActions}<div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} photo={photo} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
     <aside className="rail" aria-label="Receipt and contact">{totals}{contact}</aside></div>
     <SimilarListings listing={l}/></main>
     <SiteFooter mode="full" onBackToTop={() => document.getElementById('scroller')?.scrollTo({ top: 0, behavior: 'smooth' })} /></>}</div>
@@ -166,6 +166,7 @@ export function ListingDetail({kind,modalId,initialCard,onClose}:{kind:CatalogRe
       ? {...initialCard,source_url:initialCard.source_url??null,source_access:null}
       : undefined,
   })
+  const photos=usePhotos(valid&&kind==='vacancy'?[id]:[], 60_000)
   const shell=useRef<HTMLDivElement>(null)
   const closeRef=useRef(onClose)
   useEffect(()=>{
@@ -186,7 +187,7 @@ export function ListingDetail({kind,modalId,initialCard,onClose}:{kind:CatalogRe
   },[modalId])
   return <div className={modalId?'detail-modal-root':'detail-page-root'}>{onClose&&<div id="scrim" onClick={onClose}/>}
     <div ref={shell} id="shell" tabIndex={-1} role={modalId?'dialog':undefined} aria-modal={modalId?true:undefined} aria-label={detail.data?.title??'Property details'}>
-    {detail.data?<DetailBody key={detail.data.kind+":"+detail.data.id} l={detail.data} confirmed={!detail.isPlaceholderData} close={onClose}/>:<div className="wrap"><p role="status">
+    {detail.data?<DetailBody key={detail.data.kind+":"+detail.data.id} l={detail.data} confirmed={!detail.isPlaceholderData} photo={photos.data?.[detail.data.id]} close={onClose}/>:<div className="wrap"><p role="status">
     {valid&&detail.isPending?'Loading listing…':detail.isError?'Couldn’t load this listing.':'Listing isn’t available'}</p>
     {detail.isError&&<button onClick={()=>void detail.refetch()}>Try again</button>}{onClose?<button onClick={onClose}>Close property details</button>:<Link to="/explore">Back to Explore</Link>}</div>}</div></div>
 }

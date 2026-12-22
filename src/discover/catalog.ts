@@ -64,10 +64,14 @@ export type CitySummary = { slug: string; name: string; public_enabled: boolean;
 type Cursor = { sort_at: string; key: string; scope: object }
 export type CatalogPage = { cards: Card[]; pins: Pin[]; pins_truncated: boolean; next_cursor: Cursor | null }
 
+export type CatalogSort = 'recommended' | 'fresh' | 'monthly_asc' | 'monthly_desc' | 'signing_asc' | 'signing_desc'
+type CatalogOptions = { sort?: CatalogSort; include_pins?: boolean; page_size?: number }
+
 export type Filters = Partial<{
   source_type: 'social' | 'portal'
   has_contact: boolean
   has_photos: boolean
+  monthly_budget: boolean
   photo_mode: 'with' | 'without'
   show_test: boolean
   platform: Platform
@@ -138,8 +142,9 @@ async function request(name: 'discover' | 'listing_detail' | 'city_summary', pay
 
 export async function fetchCatalog(
   extent: Extent, category: Category | null, filters: Filters, cursor: Cursor | null, signal: AbortSignal,
+  options?: CatalogOptions,
 ): Promise<CatalogPage> {
-  const response = await request('discover', { p_query: { extent, category, filters, cursor } }, signal)
+  const response = await request('discover', { p_query: { extent, category, filters, cursor, ...options } }, signal)
   if (!isRecord(response) || !Array.isArray(response.cards) || !response.cards.every(isCard) ||
     !Array.isArray(response.pins) || !response.pins.every(isPin) || typeof response.pins_truncated !== 'boolean' ||
     (response.next_cursor !== null && !isCursor(response.next_cursor))) throw new Error('Unexpected catalog response.')

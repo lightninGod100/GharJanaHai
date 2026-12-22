@@ -5,6 +5,41 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
 })
 
+test('standalone detail starts photos in parallel and loads one commute context before the map', async ({ page, request }) => {
+  const { url, anonKey } = devEnv()
+  const response = await request.post(url + '/rest/v1/rpc/discover', {
+    headers: { apikey: anonKey }, data: { p_query: { extent: [73.45,18.15,74.44,19.14] } },
+  })
+  expect(response.ok()).toBe(true)
+  const catalog = await response.json() as { cards: { id: string; kind: string }[] }
+  const vacancy = catalog.cards.find(card => card.kind === 'vacancy')!
+  await page.setViewportSize({ width: 1280, height: 600 })
+  const requests: string[] = []
+  page.on('request', request => requests.push(request.url()))
+  let release!: () => void
+  const detailGate = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/rpc/listing_detail', async route => {
+    const result = await route.fetch()
+    await detailGate
+    await route.fulfill({ response: result })
+  })
+  const photos = page.waitForRequest(request => request.url().endsWith('/rpc/listing_photos'))
+  try {
+    await page.goto('/listing/' + vacancy.id)
+    expect((await photos).postDataJSON()).toEqual({ p_ids: [vacancy.id] })
+    await expect(page.locator('.ttl')).toHaveCount(0)
+  } finally {
+    release()
+  }
+  await expect(page.locator('.mapbox')).toBeAttached()
+  await expect.poll(() => requests.filter(url => url.endsWith('/rpc/listing_commute_all_hubs')).length).toBe(1)
+  await expect(page.locator('.mapbox canvas')).toHaveCount(0)
+  expect(requests.filter(url => url.endsWith('/rpc/commute_context'))).toHaveLength(0)
+  await page.locator('.mapbox').scrollIntoViewIfNeeded()
+  await expect(page.locator('.mapbox canvas')).toBeAttached()
+  await expect(page.locator('.hub').first()).toBeAttached()
+})
+
 for (const width of [1440, 390]) {
   test('Live property details at ' + width, async ({ page, request }) => {
     test.setTimeout(120_000)
@@ -37,6 +72,7 @@ for (const width of [1440, 390]) {
     await link.click()
     const dialog = page.getByRole('dialog')
     await expect(dialog.locator('.split50 h2')).toHaveText(['The home', 'Complete charges'])
+    await dialog.locator('.mapbox').scrollIntoViewIfNeeded()
     await expect(dialog.locator('.mapbox canvas')).toBeAttached()
     await expect(dialog.locator('.mapbox .hubmk')).toBeAttached({timeout:30_000})
     await expect(page.locator('.explore-page .chip').filter({hasText:/open vacancy/})).toHaveCount(0)
@@ -75,6 +111,7 @@ for (const width of [1440, 390]) {
       await expect(page.locator('.ghj-nav-root header')).toBeVisible()
       for(const cls of ['crumbbar','fp-grid','rail']) await expect(page.locator('.'+cls)).toBeVisible()
       if(width===1440) await expect(page.locator('.rail')).toHaveCSS('position','sticky')
+      await page.locator('.mapbox').scrollIntoViewIfNeeded()
       await expect(page.locator('.mapbox canvas')).toBeAttached()
       if(path.startsWith('/place/')){
         await expect(page.locator('.rail')).toContainText('Availability unknown')
@@ -102,6 +139,8 @@ for (const width of [1440, 390]) {
     await page.goto('/listing/' + vacancy.id)
     const similar = page.getByRole('region', { name: /More homes near/ })
     const tiles = similar.locator('.sim-card')
+    await expect(page.locator('.sim-sec')).toHaveCount(0)
+    await page.locator('#scroller').evaluate(el => el.scrollTo(0, el.scrollHeight))
     await expect(tiles).toHaveCount(9)
     await expect(similar.locator('.sim-more')).toHaveAttribute('href', /^\/explore\?city=pune(?:&q=.+)?$/)
     expect(await similar.locator('.sim-grid').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(width === 1440 ? 3 : 1)
