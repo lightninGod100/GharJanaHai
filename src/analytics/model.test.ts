@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bucketDays, filterRows, nextRefresh, percent, seriesPoints, stackSegments, trackedDays, captureSource, captureTime, relativeCaptureTime } from './model'
+import { bucketDays, filterRows, nextRefresh, percent, seriesPoints, stackSegments, trackedDays, captureSource, captureTime, relativeCaptureTime, pollDuration, totalPollCounts } from './model'
 
 describe('analytics calculations', () => {
   it('uses inclusive windows, Monday weeks, and the snapshot day at Kolkata midnight', () => {
@@ -52,5 +52,18 @@ describe('capture push activity', () => {
     expect(captureTime(timestamp)).toMatch(/23 Dec 2026.*02:15:15 IST/)
     expect(relativeCaptureTime(timestamp, Date.parse(timestamp) - 1000)).toBe('just now')
     expect(relativeCaptureTime(timestamp, Date.parse(timestamp) + 125_000)).toBe('2m ago')
+  })
+})
+
+describe('automated poll activity', () => {
+  it('sums the returned run counters without treating a running duration as zero', () => {
+    const first = { fetched_items: 7, new_items: 4, dup_items: 2, skipped_items: 1, published: 2, queued: 1, wasted: 1 }
+    const second = { fetched_items: 3, new_items: 2, dup_items: 0, skipped_items: 1, published: 0, queued: 2, wasted: 0 }
+    expect(totalPollCounts([first, second])).toEqual({
+      fetched_items: 10, new_items: 6, dup_items: 2, skipped_items: 2, published: 2, queued: 3, wasted: 1,
+    })
+    expect(pollDuration(null)).toBe('—')
+    expect(pollDuration(0)).toBe('0s')
+    expect(pollDuration(2399)).toBe('2.4s')
   })
 })

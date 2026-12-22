@@ -37,6 +37,32 @@ export type CaptureBatch = CaptureCounts & {
 }
 export type CaptureActivity = { fetched_at: string; batches: CaptureBatch[] }
 
+const pollCountKeys = ['fetched_items', 'new_items', 'dup_items', 'skipped_items', 'published', 'queued', 'wasted'] as const
+export type PollCounts = Record<typeof pollCountKeys[number], number>
+export type PollRun = PollCounts & {
+  id: string
+  started_at: string
+  finished_at: string | null
+  duration_ms: number | null
+  source: string
+  handle: string
+  label: string
+  status: 'ok' | 'partial' | 'failed' | 'blocked' | 'running'
+  error: string | null
+}
+export type PollActivity = { fetched_at: string; runs: PollRun[] }
+
+export function totalPollCounts(runs: PollCounts[]) {
+  return Object.fromEntries(pollCountKeys.map(key =>
+    [key, runs.reduce((total, run) => total + run[key], 0)])) as PollCounts
+}
+
+export function pollDuration(milliseconds: number | null) {
+  return milliseconds === null ? '—' : (milliseconds / 1000).toLocaleString('en-IN', {
+    maximumFractionDigits: 1,
+  }) + 's'
+}
+
 const istDateTime = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
   timeZone: 'Asia/Kolkata',
@@ -68,8 +94,8 @@ export const pct = (part: number, total: number) => `${Math.round(percent(part, 
 
 export function labelFor(key: string) {
   const labels: Record<string, string> = {
-    channel: 'WhatsApp', nobroker: 'NoBroker', magicbricks: 'Magicbricks', rentmeup: 'RentMeUp',
-    nextflat: 'NextFlat', flatmate: 'Flatmate.in', direct: 'Direct', incomplete: 'Incomplete extraction',
+    channel: 'WhatsApp', nobroker: 'NoBroker', magicbricks: 'MagicBricks', rentmeup: 'RentMeUp',
+    nextflat: 'NextFlat', flatmate: 'FlatMate', direct: 'Direct', incomplete: 'Incomplete extraction',
     skipped_prefilter: 'Prefiltered', rejected_intent: 'Intent rejected', expired_before_publish: 'Expired before publish',
     page_view: 'Page Views', listing_view: 'Listing Views', contact_click: 'Outbound Clicks',
     published: 'Published', signups: 'Signups', source_link_missing: 'Missing source link',

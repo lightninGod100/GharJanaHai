@@ -2,6 +2,12 @@
 
 Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Check the participant kit for the required submission format. [Official event page](https://www.geeksforgeeks.org/build-with-codex)
 
+## 2026-12-22 Automated poll activity
+
+- Added a dev-only live poll history to Recent Activity on /analytics. Both tabs respect the Source filter. Automated Polls updates every 30 seconds and shows per-run item counts, current curator outcomes, duration, and sanitized failure status.
+- Typecheck, changed-file ESLint, production build, and all seven focused Vitest tests passed. All seven Chromium analytics tests passed with intercepted RPC responses, including zero page overflow and console errors at 1440px and 390px.
+- Both analytics activity SQL suites passed on scratch PostgreSQL 17 with local Auth and geometry substitutes. The new suite checked grants, limit clamping, synthetic exclusions, live outcome totals, and response privacy. All verification stayed local.
+
 ## 2026-12-22 Dev analytics dashboard
 
 - Added an hourly Kolkata-day rollup and a dev-gated snapshot RPC. The lazy dashboard filters one response by date, city, and source, and listing detail records outbound clicks. The All range shows lifetime totals with a 90-day chart window. Signups and engagement are sitewide.

@@ -7,13 +7,18 @@ import { Navbar } from '../components/Navbar'
 import { supabase } from '../supabase'
 import { ComboBarLineChart, HorizontalStackedBars, seriesColor, StackedBarChart } from './charts'
 import { bucketDays, captureSource, captureTime, count, filterRows, groupRows, inBuckets, labelFor, nextRefresh, pct, percent, ranges,
-  relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
+  pollDuration, relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, totalPollCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type PollActivity, type PollCounts, type PollRun, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
 import './analytics.css'
 
 type Row = DailyRow | TotalRow
 type Segment = 'source' | 'city'
 const segments = [{ key: 'source', label: 'By Source' }, { key: 'city', label: 'By City' }] as const
 const units = [{ key: 'count', label: 'Count' }, { key: 'rate', label: 'Waste %' }] as const
+const activityTabs = [{ key: 'capture', label: 'Capture Pushes' }, { key: 'polls', label: 'Automated Polls' }] as const
+type ActivityTab = typeof activityTabs[number]['key']
+const pollStatus: Record<PollRun['status'], string> = {
+  ok: 'OK', partial: 'Partial', failed: 'Failed', blocked: 'Blocked', running: 'Running',
+}
 const engagementMetrics = ['sessions', 'page_view', 'listing_view', 'contact_click']
 const net = (value: number) => `${value > 0 ? '+' : ''}${count(value)}`
 const metricTotal = (rows: Row[], reason: string) => sumRows(rows.filter(row => row[3] === reason))
@@ -262,7 +267,25 @@ function useCaptureActivity(userId: string | undefined) {
   })
 }
 
-type CaptureQuery = ReturnType<typeof useCaptureActivity>
+function useAutomatedPolls(userId: string | undefined) {
+  return useQuery({
+    queryKey: ['dev-ingest-runs', userId],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase!.rpc('dev_recent_ingest_runs', { p_limit: 30 }).abortSignal(signal)
+      if (error) throw error
+      return data as PollActivity
+    },
+    enabled: !!userId && !!supabase,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
+    retry: false,
+  })
+}
+
+type ActivityQueries = {
+  captureQuery: ReturnType<typeof useCaptureActivity>
+  pollQuery: ReturnType<typeof useAutomatedPolls>
+}
 
 function CaptureCells({ row }: { row: CaptureCounts }) {
   return <>
@@ -283,64 +306,128 @@ function CaptureCells({ row }: { row: CaptureCounts }) {
   </>
 }
 
-function RecentCapturePushes({ query, source = '' }: { query: CaptureQuery; source?: string }) {
+function CaptureTable({ data, source, now }: { data: CaptureActivity; source: string; now: number }) {
+  const batches = data.batches.filter(batch => !source || captureSource(batch.platform) === source)
+  if (!batches.length) return <p className="analytics-empty">
+    {source ? 'No recent pushes for this source.' : 'No capture pushes yet.'}
+  </p>
+
+  return <div className="analytics-table-scroll analytics-push-table" tabIndex={0} role="region"
+    aria-label="Capture push history">
+    <table>
+      <thead><tr>{['Time (IST)', 'Source', 'Sent', 'Links', 'Photos', 'Status', 'Outcomes'].map(label =>
+        <th key={label} scope="col">{label}</th>)}</tr></thead>
+      <tbody>{batches.map(batch => {
+        const platform = captureSource(batch.platform)
+        const sourceLabel = platform === 'channel' ? 'WhatsApp Channel' : labelFor(platform)
+        return <tr key={batch.id}>
+          <th scope="row"><time dateTime={batch.pushed_at} title={captureTime(batch.pushed_at)}>
+            {relativeCaptureTime(batch.pushed_at, now)}
+          </time>{batch.backfilled && <small title="Estimated from historical capture times">Approx.</small>}</th>
+          <td><span className="analytics-push-source"><i className="analytics-swatch" aria-hidden="true"
+            style={{ backgroundColor: seriesColor(platform) }} />{sourceLabel}</span>
+            <small className="analytics-push-chip">{[batch.source_handle, batch.sort].filter(Boolean).join(' · ')}</small>
+          </td>
+          <CaptureCells row={batch} />
+        </tr>
+      })}</tbody>
+      <tfoot><tr><th scope="row">Total</th><td>{count(batches.length)} pushes</td>
+        <CaptureCells row={totalCaptureCounts(batches)} /></tr></tfoot>
+    </table>
+  </div>
+}
+
+function PollCells({ run }: { run: PollCounts }) {
+  return <>
+    <td><strong>{count(run.fetched_items)}</strong> fetched
+      <small>{count(run.new_items)} new · {count(run.dup_items)} dupes · {count(run.skipped_items)} skipped</small>
+    </td>
+    <td><div className="analytics-poll-outcomes">
+      <span><strong>{count(run.published)}</strong> Published</span>
+      <span><strong>{count(run.queued)}</strong> In /curator</span>
+      <span><strong>{count(run.wasted)}</strong> Wasted</span>
+    </div></td>
+  </>
+}
+
+function PollTable({ data, source, now }: { data: PollActivity; source: string; now: number }) {
+  const runs = data.runs.filter(run => !source || run.source === source)
+  if (!runs.length) return <p className="analytics-empty">
+    {source ? 'No recent polls for this source.' : 'No automated polls yet.'}
+  </p>
+
+  return <div className="analytics-table-scroll analytics-push-table analytics-poll-table" tabIndex={0} role="region"
+    aria-label="Automated poll history">
+    <table>
+      <thead><tr>{['Time (IST)', 'Source', 'Status', 'Items', 'Outcomes', 'Duration'].map(label =>
+        <th key={label} scope="col">{label}</th>)}</tr></thead>
+      <tbody>{runs.map(run => <tr key={run.id}>
+        <th scope="row"><time dateTime={run.started_at} title={captureTime(run.started_at)}>
+          {relativeCaptureTime(run.started_at, now)}
+        </time></th>
+        <td><span className="analytics-push-source"><i className="analytics-swatch" aria-hidden="true"
+          style={{ backgroundColor: seriesColor(run.source) }} />{labelFor(run.source)}</span>
+          <small className="analytics-push-chip" title={run.label}>{run.handle}</small>
+        </td>
+        <td><span className="analytics-push-status" data-status={run.status} title={run.error ?? undefined}>
+          {pollStatus[run.status]}
+        </span></td>
+        <PollCells run={run} />
+        <td>{pollDuration(run.duration_ms)}</td>
+      </tr>)}</tbody>
+      <tfoot><tr><th scope="row">Total</th><td>{count(runs.length)} polls</td><td />
+        <PollCells run={totalPollCounts(runs)} /><td />
+      </tr></tfoot>
+    </table>
+  </div>
+}
+
+type ActivitySelection = { tab: ActivityTab; setTab: (tab: ActivityTab) => void }
+
+function RecentActivity({ captureQuery, pollQuery, tab, setTab, source = '' }: ActivityQueries & ActivitySelection & { source?: string }) {
   const now = useClock()
   const refreshLock = useRef(false)
-  const [manualRefreshing, setManualRefreshing] = useState(false)
-  const batches = (query.data?.batches ?? []).filter(batch => !source || captureSource(batch.platform) === source)
+  const [refreshingTab, setRefreshingTab] = useState<ActivityTab | null>(null)
+  const query = tab === 'capture' ? captureQuery : pollQuery
+  const activityName = tab === 'capture' ? 'capture pushes' : 'automated polls'
+  const manualRefreshing = refreshingTab === tab
   const fetchedAt = query.data?.fetched_at
   const freshness = fetchedAt ? relativeCaptureTime(fetchedAt, now) : ''
   const status = query.isError ? (fetchedAt ? `Last updated ${freshness}` : 'Live updates unavailable')
-    : freshness ? `Live · updated ${freshness}` : 'Loading capture pushes…'
+    : freshness ? `Live · updated ${freshness}` : `Loading ${activityName}…`
 
   async function refresh() {
     if (refreshLock.current || query.isFetching) return
     refreshLock.current = true
-    setManualRefreshing(true)
+    setRefreshingTab(tab)
     try {
       await query.refetch({ cancelRefetch: false })
     } finally {
       refreshLock.current = false
-      setManualRefreshing(false)
+      setRefreshingTab(null)
     }
   }
 
-  return <Card title="Recent Capture Pushes" total={status} controls={
-    <button type="button" className="analytics-button" aria-disabled={manualRefreshing || undefined} onClick={() => { void refresh() }}>
-      {manualRefreshing ? 'Refreshing…' : query.isError ? 'Try again' : 'Refresh'}
-    </button>
+  return <Card title="Recent Activity" total={status} controls={
+    <div className="analytics-activity-controls">
+      <Toggle choices={activityTabs} selected={tab} onChange={setTab} label="Recent activity type" />
+      <button type="button" className="analytics-button" aria-disabled={refreshingTab !== null || undefined}
+        onClick={() => { void refresh() }}>
+        {manualRefreshing ? 'Refreshing…' : query.isError ? 'Try again' : 'Refresh'}
+      </button>
+    </div>
   }>
-    {manualRefreshing && <div className="analytics-push-progress" role="status" aria-label="Refreshing capture pushes" />}
+    {manualRefreshing && <div className="analytics-push-progress" role="status" aria-label={`Refreshing ${activityName}`} />}
     {query.isError && <p className="analytics-push-error" role="alert">
-      {query.data ? 'Could not refresh capture pushes. Showing the last update.' : 'Could not load capture pushes.'}
+      {query.data ? `Could not refresh ${activityName}. Showing the last update.` : `Could not load ${activityName}.`}
     </p>}
-    {batches.length ? <div className="analytics-table-scroll analytics-push-table" tabIndex={0} role="region"
-      aria-label="Capture push history">
-      <table>
-        <thead><tr>{['Time (IST)', 'Source', 'Sent', 'Links', 'Photos', 'Status', 'Outcomes'].map(label =>
-          <th key={label} scope="col">{label}</th>)}</tr></thead>
-        <tbody>{batches.map(batch => {
-          const platform = captureSource(batch.platform)
-          const sourceLabel = platform === 'channel' ? 'WhatsApp Channel' : labelFor(platform)
-          return <tr key={batch.id}>
-            <th scope="row"><time dateTime={batch.pushed_at} title={captureTime(batch.pushed_at)}>
-              {relativeCaptureTime(batch.pushed_at, now)}
-            </time>{batch.backfilled && <small title="Estimated from historical capture times">Approx.</small>}</th>
-            <td><span className="analytics-push-source"><i className="analytics-swatch" aria-hidden="true"
-              style={{ backgroundColor: seriesColor(platform) }} />{sourceLabel}</span>
-              <small className="analytics-push-chip">{[batch.source_handle, batch.sort].filter(Boolean).join(' · ')}</small>
-            </td>
-            <CaptureCells row={batch} />
-          </tr>
-        })}</tbody>
-        <tfoot><tr><th scope="row">Total</th><td>{count(batches.length)} pushes</td>
-          <CaptureCells row={totalCaptureCounts(batches)} /></tr></tfoot>
-      </table>
-    </div> : query.data && <p className="analytics-empty">{source ? 'No recent pushes for this source.' : 'No capture pushes yet.'}</p>}
+    {tab === 'capture' && captureQuery.data && <CaptureTable data={captureQuery.data} source={source} now={now} />}
+    {tab === 'polls' && pollQuery.data && <PollTable data={pollQuery.data} source={source} now={now} />}
   </Card>
 }
 
-function DashboardContent({ snapshot, captureQuery }: { snapshot: Snapshot; captureQuery: CaptureQuery }) {
+function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
+  ActivityQueries & ActivitySelection & { snapshot: Snapshot }) {
   const [params, setParams] = useSearchParams()
   const requestedRange = params.get('range') ?? ''
   const range: Range = ranges.find(value => value === requestedRange) ?? '30d'
@@ -348,6 +435,7 @@ function DashboardContent({ snapshot, captureQuery }: { snapshot: Snapshot; capt
   const sources = [...new Set([...snapshot.dimensions.sources,
     ...(captureQuery.data?.batches ?? []).map(batch => captureSource(batch.platform))
       .filter(platform => ['facebook', 'reddit', 'channel'].includes(platform)),
+    ...(pollQuery.data?.runs ?? []).map(run => run.source),
   ])]
   const source = sources.find(value => value === params.get('source')) ?? ''
   const scope = { city, source }
@@ -409,7 +497,7 @@ function DashboardContent({ snapshot, captureQuery }: { snapshot: Snapshot; capt
       <Kpi label="Users" value={snapshot.totals.signups} detail={`+${count(signups)} in period · sitewide`} />
     </dl>
     <div className="analytics-push-card">
-      <RecentCapturePushes query={captureQuery} source={source} />
+      <RecentActivity captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} source={source} />
     </div>
     {compactChart && <p className="analytics-chart-window">{range === 'all'
       ? 'Timeline charts show the latest 90 days. Period totals and breakdowns cover all time.'
@@ -430,7 +518,9 @@ function DashboardContent({ snapshot, captureQuery }: { snapshot: Snapshot; capt
 
 export default function Dashboard() {
   const { user } = useAuth()
+  const [tab, setTab] = useState<ActivityTab>('capture')
   const captureQuery = useCaptureActivity(user?.id)
+  const pollQuery = useAutomatedPolls(user?.id)
   const query = useQuery({
     queryKey: ['dev-analytics', user?.id],
     queryFn: async ({ signal }) => {
@@ -454,13 +544,13 @@ export default function Dashboard() {
         {query.data ? 'Could not refresh the analytics snapshot — showing cached data.' : 'Could not load the analytics snapshot.'}{' '}
         <button type="button" className="analytics-button" onClick={() => { void query.refetch() }}>Try again</button>
       </div>}
-      {query.data ? <DashboardContent snapshot={query.data} captureQuery={captureQuery} /> :
+      {query.data ? <DashboardContent snapshot={query.data} captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} /> :
         <div className="analytics-heading">
           <div><p className="analytics-eyebrow">Dev · Analytics</p><h1>Analytics</h1></div>
         </div>}
       {query.isPending && <p className="analytics-note" role="status">Loading hourly snapshot…</p>}
       {query.isSuccess && !query.data && <p className="analytics-note">The first hourly snapshot is pending.</p>}
-      {!query.data && <div className="analytics-push-card"><RecentCapturePushes query={captureQuery} /></div>}
+      {!query.data && <div className="analytics-push-card"><RecentActivity captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} /></div>}
     </main>
   </div>
 }

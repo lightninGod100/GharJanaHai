@@ -201,6 +201,12 @@
 .analytics-table-scroll tfoot th[scope="row"] { font-weight: 700; }
 .analytics-swatch { margin-right: 7px; }
 .analytics-push-card { margin-bottom: 16px; }
+.analytics-activity-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.analytics-activity-controls .analytics-button { min-width: 86px; }
+.analytics-poll-table table { font-variant-numeric: tabular-nums; }
+.analytics-poll-table :is(th, td):nth-child(3),
+.analytics-poll-table :is(th, td):nth-child(5) { text-align: left; }
+.analytics-poll-outcomes { display: flex; flex-wrap: wrap; gap: 3px 10px; }
 .analytics-push-table { position: relative; isolation: isolate; }
 .analytics-push-table thead { position: sticky; top: 0; z-index: 2; background: var(--paper); }
 .analytics-push-table tr > :first-child {
@@ -235,6 +241,10 @@
   font-weight: 650;
 }
 .analytics-push-status[data-draining="true"] { background: #f9ebcd; color: #764600; }
+.analytics-poll-table :is(th, td):last-child { text-align: right; }
+.analytics-push-status[data-status="partial"] { background: #f9ebcd; color: #764600; }
+.analytics-push-status:is([data-status="failed"], [data-status="blocked"]) { background: #fae5df; color: #8f2f20; }
+.analytics-push-status[data-status="running"] { background: #e8eef9; color: #2d4978; }
 .analytics-push-error { margin: 8px 0; font-size: .8rem; color: #8a3b21; }
 .analytics-push-progress {
   position: relative;

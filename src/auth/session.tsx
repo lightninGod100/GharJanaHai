@@ -18,6 +18,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         queryClient.removeQueries({ queryKey: ['hunt', currentOwner.current] })
         queryClient.removeQueries({ queryKey: ['dev-analytics', currentOwner.current] })
         queryClient.removeQueries({ queryKey: ['dev-push-batches', currentOwner.current] })
+        queryClient.removeQueries({ queryKey: ['dev-ingest-runs', currentOwner.current] })
         queryClient.removeQueries({ queryKey: ['is-dev', currentOwner.current] })
       }
       currentOwner.current = nextOwner

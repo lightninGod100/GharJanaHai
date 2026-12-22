@@ -75,9 +75,106 @@ const pushes = {
   ],
 }
 
+const polls = {
+  fetched_at: new Date().toISOString(),
+  runs: [
+    { id: 'nobroker-run', source: 'nobroker', handle: 'nobroker_pune', label: 'NoBroker Pune',
+      started_at: '2026-12-22T08:07:00Z', finished_at: '2026-12-22T08:07:02.400Z', duration_ms: 2400,
+      status: 'ok', error: null, fetched_items: 8, new_items: 5, dup_items: 2, skipped_items: 1,
+      published: 2, queued: 2, wasted: 1 },
+    { id: 'telegram-run', source: 'telegram', handle: 'pune_housing', label: 'Pune housing',
+      started_at: '2026-12-22T07:07:00Z', finished_at: '2026-12-22T07:07:01.000Z', duration_ms: 1000,
+      status: 'failed', error: 'HTTP 503', fetched_items: 0, new_items: 0, dup_items: 0, skipped_items: 0,
+      published: 0, queued: 0, wasted: 0 },
+  ],
+}
+
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test.describe(`Analytics at ${viewport.width}px`, () => {
     test.use({ viewport, hasTouch: viewport.width === 390 })
+
+    test('switches, filters, auto-updates and refreshes automated polls', async ({ page }) => {
+      const errors: string[] = []
+      page.on('pageerror', error => errors.push(error.message))
+      page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+      await page.clock.install()
+      await offline(page)
+      await signIn(page)
+      let releaseSnapshot: () => void = () => {}
+      const waitForSnapshot = new Promise<void>(resolve => { releaseSnapshot = resolve })
+      let pollCalls = 0
+      let pushCalls = 0
+      let releaseRefresh: () => void = () => {}
+      const waitForRefresh = new Promise<void>(resolve => { releaseRefresh = resolve })
+      await page.route(backend.origin + '/**', async route => {
+        switch (new URL(route.request().url()).pathname.split('/').pop()) {
+          case 'user': return route.fulfill({ json: user })
+          case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+          case 'dev_analytics':
+            await waitForSnapshot
+            return route.fulfill({ json: snapshot })
+          case 'dev_recent_push_batches': pushCalls++; return route.fulfill({ json: pushes })
+          case 'dev_recent_ingest_runs':
+            expect(route.request().postDataJSON()).toEqual({ p_limit: 30 })
+            pollCalls++
+            if (pollCalls === 1) return route.fulfill({ json: polls })
+            if (pollCalls === 3) await waitForRefresh
+            return route.fulfill({ json: { ...polls, runs: polls.runs.map(run =>
+              run.source === 'nobroker' ? { ...run, published: pollCalls + 1, queued: 3 - pollCalls } : run,
+            ) } })
+          default: return route.fulfill({ json: [] })
+        }
+      })
+      await page.goto('/analytics')
+      const activity = page.getByRole('region', { name: 'Recent Activity' })
+      const captureTab = activity.getByRole('button', { name: 'Capture Pushes' })
+      const pollsTab = activity.getByRole('button', { name: 'Automated Polls' })
+      await expect(captureTab).toHaveAttribute('aria-pressed', 'true')
+      await pollsTab.click()
+      await expect(pollsTab).toHaveAttribute('aria-pressed', 'true')
+      const history = activity.getByRole('region', { name: 'Automated poll history' })
+      const nobroker = history.getByRole('row', { name: /nobroker_pune/ })
+      await expect(nobroker).toContainText('2.4s')
+      await expect(nobroker).toContainText('5 new')
+      await expect(nobroker.locator('time')).toHaveAttribute('title', /13:37:00 IST/)
+      await expect(history.getByText('Failed', { exact: true })).toHaveAttribute('title', 'HTTP 503')
+      await expect(history.getByRole('row', { name: /Total/ })).toContainText('2 Published')
+      await expect(history.locator('tfoot')).toHaveCSS('position', 'sticky')
+      if (viewport.width === 390) {
+        expect(await history.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true)
+        await expect(history.locator('tbody th').first()).toHaveCSS('position', 'sticky')
+      }
+      releaseSnapshot()
+      const source = page.getByLabel('Source', { exact: true })
+      await expect(source).toBeVisible()
+      await expect(pollsTab).toHaveAttribute('aria-pressed', 'true')
+      await source.selectOption('nobroker')
+      await expect(history.getByText('pune_housing')).toHaveCount(0)
+      await captureTab.click()
+      await expect(activity.getByText('No recent pushes for this source.')).toBeVisible()
+      await pollsTab.click()
+      await expect(nobroker).toBeVisible()
+
+      await page.clock.fastForward(30_001)
+      await expect(nobroker).toContainText('3 Published')
+      const refresh = activity.getByRole('button', { name: 'Refresh', exact: true })
+      await expect(refresh).toBeEnabled()
+      const previousPushCalls = pushCalls
+      await refresh.evaluate(button => {
+        const refresh = button as HTMLButtonElement
+        refresh.click()
+        refresh.click()
+      })
+      await expect(activity.getByRole('button', { name: /Refreshing/ })).toBeDisabled()
+      await expect(nobroker).toContainText('3 Published')
+      releaseRefresh()
+      await expect(nobroker).toContainText('4 Published')
+      await expect(refresh).toBeEnabled()
+      expect(pollCalls).toBe(3)
+      expect(pushCalls).toBe(previousPushCalls)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+      expect(errors).toEqual([])
+    })
 
     test('filters one snapshot and inspects the chart without overflow or console errors', async ({ page }) => {
       const errors: string[] = []
@@ -113,7 +210,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(analyticsLink).toHaveAttribute('href', '/analytics')
       await expect(analyticsLink.locator('xpath=preceding-sibling::*[1]')).toContainText('Curation')
       await analyticsLink.click()
-      const activity = page.getByRole('region', { name: 'Recent Capture Pushes' })
+      const activity = page.getByRole('region', { name: 'Recent Activity' })
       await expect(activity.getByText('Live · updated just now')).toBeVisible()
       await expect(activity.getByText('Draining (2 left)', { exact: true }).first()).toBeVisible()
       await expect(activity.locator('tbody time').first()).toHaveAttribute('title', /13:37:00 IST/)
@@ -182,7 +279,7 @@ test('keeps the last capture activity visible when Refresh fails and retries inl
   })
 
   await page.goto('/analytics')
-  const activity = page.getByRole('region', { name: 'Recent Capture Pushes' })
+  const activity = page.getByRole('region', { name: 'Recent Activity' })
   await expect(activity.getByText('PuneClassifieds')).toBeVisible()
   await activity.getByRole('button', { name: 'Refresh', exact: true }).click()
   await expect(activity.getByRole('alert')).toContainText('Showing the last update')
@@ -233,7 +330,7 @@ test('a signed-in non-dev cannot open Analytics or request the snapshot', async 
     switch (new URL(route.request().url()).pathname.split('/').pop()) {
       case 'user': return route.fulfill({ json: user })
       case 'is_dev_user': case 'curation_role': return route.fulfill({ json: false })
-      case 'dev_analytics': case 'dev_recent_push_batches': calls++; return route.fulfill({ json: snapshot })
+      case 'dev_analytics': case 'dev_recent_push_batches': case 'dev_recent_ingest_runs': calls++; return route.fulfill({ json: snapshot })
       default: return route.fulfill({ json: [] })
     }
   })
