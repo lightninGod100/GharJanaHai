@@ -2,10 +2,10 @@ import { timingSafeEqual } from 'node:crypto'
 import { extractProvider } from '../extract-provider.ts'
 import { isRecord } from '../import-gateway.ts'
 import {
-  fetchPortalSearch, fetchRedditOAuth, fetchTelegramChannel, isNextFlatBackfill,
-  type Cursor, type Household, type NextFlatBackfill, type RawCandidate, type StructuredExtraction,
+  parseRentMeUpDetail, rentMeUpListingLink, fetchPortalSearch, fetchRedditOAuth, fetchTelegramChannel, isNextFlatBackfill,
+  type ConnectorResult, type Cursor, type Household, type NextFlatBackfill, type RawCandidate, type StructuredExtraction,
 } from './connectors.ts'
-import { resolvePin, type Rpc } from './geocode.ts'
+import { resolvePin, type IngestCity, type Rpc } from './geocode.ts'
 import { checkListingText, probeListing, recheckPendingIngest, runLiveListingChecks, saleEvidence } from './listing-quality.ts'
 import { fetchRentMeUpBackfillDetail, inPublishWindow } from './rentmeup-backfill.ts'
 import { collectRentMeUpBangalore, type RentMeUpArchiveStore } from './rentmeup-bangalore.ts'
@@ -37,6 +37,7 @@ type Source = {
   source_id: string
   handle: string
   kind: string
+  city?: IngestCity
   config: Record<string, unknown>
   cursor: Cursor | null
 }
@@ -90,6 +91,7 @@ function keyValue(value: unknown): value is string | number {
 function isSource(value: unknown): value is Source {
   return isRecord(value) && typeof value.run_id === 'string' && typeof value.source_id === 'string' &&
     typeof value.handle === 'string' && typeof value.kind === 'string' && isRecord(value.config) &&
+    (value.city === undefined || value.city === 'pune' || value.city === 'bengaluru') &&
     (value.cursor === null || (isRecord(value.cursor) && keyValue(value.cursor.last_id)))
 }
 
@@ -198,7 +200,7 @@ export function createIngestProcessor(config: IngestConfig) {
   const rpc = callRpc
 
   async function processCandidate(
-    source: { source_id: string; run_id: string | null },
+    source: { source_id: string; run_id: string | null; city?: IngestCity },
     candidate: Omit<RawCandidate, 'posted_at'> & {
       posted_at: string | null; verification_url?: string; seenAt?: string; allowDateEstimate?: boolean
     },
@@ -363,7 +365,7 @@ export function createIngestProcessor(config: IngestConfig) {
       if (name === 'ingest_reserve_budget' && result === true) stats.geocode_calls++
       return result
     }
-    const pin = await resolvePin(locality, extraction.society, trackGeoBudget, config.geoapifyKey, providerFetch, candidate.external_id, candidate.source_point)
+    const pin = await resolvePin(locality, extraction.society, trackGeoBudget, config.geoapifyKey, providerFetch, candidate.external_id, candidate.source_point, source.city)
     const rent = getRent(extraction.charges)
     const richness = rent === null ? scoreRentRichness(extraction, text, rawText, {
       precision: pin.precision, hasPhotos: Boolean(candidate.photo_urls?.length),
@@ -431,8 +433,8 @@ export function createIngestProcessor(config: IngestConfig) {
     }, ready)
   }
 
-  async function loadLocalities() {
-    const rows = await rpc('ingest_localities')
+  async function loadLocalities(city: IngestCity = 'pune') {
+    const rows = await rpc('ingest_localities', { p_city: city })
     if (!Array.isArray(rows) || !rows.every(isLocality)) throw new Error('Invalid locality list')
     return rows
   }
@@ -443,8 +445,29 @@ export function createIngestProcessor(config: IngestConfig) {
 export function createIngestPollHandler(config: IngestConfig) {
   const { rpc, externalFetch, processCandidate, loadLocalities } = createIngestProcessor(config)
 
+  async function archivedBengaluru(runId: string): Promise<ConnectorResult> {
+    const rows = await rpc('ingest_rentmeup_bengaluru_candidates', { p_run_id: runId })
+    if (!Array.isArray(rows)) throw new Error('Invalid RentMeUp archive response')
+    const items: RawCandidate[] = []
+    let skippedItems = 0
+    for (const row of rows) {
+      const link = isRecord(row) && typeof row.canonical_url === 'string' ? rentMeUpListingLink(row.canonical_url) : null
+      if (!link || link.id !== row.external_id || typeof row.posted_at !== 'string' || !isRecord(row.json_ld)) {
+        skippedItems++
+        continue
+      }
+      const candidate = parseRentMeUpDetail('', link, 'Public listing on RentMeUp', row.json_ld)
+      if (!candidate || Date.parse(candidate.posted_at ?? '') !== Date.parse(row.posted_at)) {
+        skippedItems++
+        continue
+      }
+      items.push(candidate)
+    }
+    return { status: 'ok' as const, items, skippedItems, httpStatus: null }
+  }
+
   async function runSource(
-    source: Source, localities: Locality[], budgetSignal: AbortSignal, providerFetch: typeof fetch,
+    source: Source, localitiesFor: (city?: IngestCity) => Promise<Locality[]>, budgetSignal: AbortSignal, providerFetch: typeof fetch,
     backfill?: NextFlatBackfill, rentMeUpCandidate?: RawCandidate,
   ) {
     const stats: Stats = {
@@ -470,6 +493,7 @@ export function createIngestPollHandler(config: IngestConfig) {
       if (!['tg_channel', 'portal_search', 'reddit_api'].includes(source.kind)) {
         throw new Error('Unsupported pull source kind')
       }
+      const localities = await localitiesFor(source.city)
       const supportedPortal = source.kind === 'portal_search' &&
         /^(nobroker|magicbricks|nextflat|flatmate)_/.test(source.handle)
       const expandedPortal = supportedPortal && (
@@ -479,8 +503,10 @@ export function createIngestPollHandler(config: IngestConfig) {
       const collectionSignal = expandedPortal && !backfill
         ? AbortSignal.any([budgetSignal, AbortSignal.timeout(portalCollectionTimeoutMs)]) : budgetSignal
       const itemLimit = backfill ? 20 : expandedPortal ? expandedPortalMaxItems : maxItems
-      const result = rentMeUpCandidate
-        ? { status: 'ok' as const, items: [rentMeUpCandidate], httpStatus: 200 }
+      const result = source.handle === 'rentmeup_bengaluru'
+        ? await archivedBengaluru(source.run_id)
+        : rentMeUpCandidate
+          ? { status: 'ok' as const, items: [rentMeUpCandidate], httpStatus: 200 }
         : source.kind === 'tg_channel'
         ? await fetchTelegramChannel(source.handle, source.config, source.cursor, providerFetch)
         : source.kind === 'portal_search'
@@ -610,6 +636,8 @@ export function createIngestPollHandler(config: IngestConfig) {
       try { return reply(await recheckPendingIngest(rpc, handle, after, config.openAIKey, providerFetch), 200) }
       catch { return reply({ error: 'Pending ingest check failed' }, 503) }
     }
+    const promoteBengaluru = body.action === 'rentmeup_bengaluru_promote'
+    if (promoteBengaluru && backfill !== undefined) return reply({ error: 'Invalid Bengaluru promotion request' }, 400)
     let rentMeUpCandidate: RawCandidate | undefined
     if (body.action === 'rentmeup_backfill') {
       const id = body.id
@@ -628,12 +656,19 @@ export function createIngestPollHandler(config: IngestConfig) {
     const pollSignal = AbortSignal.any([budgetSignal, AbortSignal.timeout(pollWorkTimeoutMs)])
     const pollFetch = withBudget(pollSignal)
     let sources: Source[]
-    let localities: Locality[]
+    const byCity = new Map<IngestCity, Promise<Locality[]>>()
+    function localitiesFor(city: IngestCity = 'pune') {
+      let pending = byCity.get(city)
+      if (!pending) {
+        pending = loadLocalities(city)
+        byCity.set(city, pending)
+      }
+      return pending
+    }
     try {
-      localities = await loadLocalities()
       const claims = await rpc('ingest_claim_sources', {
-        p_force: backfill || rentMeUpCandidate ? true : body.force ?? false,
-        p_handles: rentMeUpCandidate ? ['rentmeup_pune'] : backfill ? ['nextflat_pune'] : body.handles ?? null,
+        p_force: backfill || rentMeUpCandidate || promoteBengaluru ? true : body.force ?? false,
+        p_handles: promoteBengaluru ? ['rentmeup_bengaluru'] : rentMeUpCandidate ? ['rentmeup_pune'] : backfill ? ['nextflat_pune'] : body.handles ?? null,
       })
       if (!Array.isArray(claims) || !claims.every(isSource)) throw new Error('Invalid ingest claims')
       sources = claims
@@ -644,12 +679,19 @@ export function createIngestPollHandler(config: IngestConfig) {
     if (rentMeUpCandidate) {
       const source = sources.find(source => source.handle === 'rentmeup_pune' && source.kind === 'portal_search')
       if (!source) return reply({ error: 'RentMeUp source is busy, paused, or disabled' }, 409)
-      const run = await runSource(source, localities, budgetSignal, providerFetch, undefined, rentMeUpCandidate)
+      const run = await runSource(source, localitiesFor, budgetSignal, providerFetch, undefined, rentMeUpCandidate)
       const status = Object.keys(run.stages)[0] ?? run.status
       return reply({ status }, !run.finalized || run.status !== 'ok' ? 503 : 200)
     }
 
-    const runs = await Promise.all(sources.map((source) => runSource(source, localities, pollSignal, pollFetch, backfill)))
+    if (promoteBengaluru) {
+      const source = sources.find(source => source.handle === 'rentmeup_bengaluru' && source.city === 'bengaluru')
+      if (!source) return reply({ error: 'RentMeUp Bengaluru source is busy, paused, or disabled' }, 409)
+      const run = await runSource(source, localitiesFor, pollSignal, pollFetch)
+      return reply(run, !run.finalized || run.status === 'failed' ? 503 : 200)
+    }
+
+    const runs = await Promise.all(sources.map((source) => runSource(source, localitiesFor, pollSignal, pollFetch, backfill)))
     const summary = runs.reduce((total, run) => ({
       fetched: total.fetched + run.fetched, new_items: total.new_items + run.new_items,
       dup_items: total.dup_items + run.dup_items, skipped_items: total.skipped_items + run.skipped_items,

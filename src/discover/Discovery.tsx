@@ -1,3 +1,4 @@
+import { resolveCity, type CityConfig } from '../cities'
 import { formatListingTitle } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { lazyMap } from '../components/lazyMap'
@@ -18,7 +19,6 @@ import { photoOptions } from '../connect/data'
 import './discovery.css'
 import './explore.css'
 const DiscoveryMap = lazyMap(() => import('./DiscoveryMap'), <div className="map-status">Loading map…</div>)
-const pune: Extent = [73.45,18.15,74.44,19.14]
 type ExploreSort = CatalogSort | 'near'
 function findHub(hubs:Hub[], value:string) {
   const aliases:Record<string,string>={'baner it park':'baner-balewadi','cybercity magarpatta':'magarpatta-cybercity'}
@@ -26,6 +26,12 @@ function findHub(hubs:Hub[], value:string) {
   return hubs.find(h=>normalize(h.name)===term||normalize(h.slug)===term||h.slug===aliases[term])
 }
 export function Discovery() {
+  const [params]=useSearchParams()
+  const city=resolveCity(params.get('city'))
+  return <CityDiscovery key={city.slug} city={city}/>
+}
+
+function CityDiscovery({city}: {city:CityConfig}) {
   const [params,setParams]=useSearchParams()
   const { user, ready } = useAuth()
   const isDev = useIsDev()
@@ -63,8 +69,8 @@ export function Discovery() {
   const raw=params.get('category')
   const category:Category|null=raw==='room'||raw==='flat'||raw==='pg'?raw:null
   const [sort,setSort]=useState<ExploreSort | ''>('')
-  const [hidden,setHidden]=useState(false)
-  const [mobileMap,setMobileMap]=useState(false)
+  const [mapVisible,setMapVisible]=useState(false)
+  const mapToggle=useRef<HTMLButtonElement>(null)
   const [mapExpanded,setMapExpanded]=useState(false)
   const [placing,setPlacing]=useState(false)
   const [area,setArea]=useState<Extent|null>(null)
@@ -75,15 +81,23 @@ export function Discovery() {
   const [selected,setSelected]=useState<Pin|null>(null)
   const [limit,setLimit]=useState(24)
   const {destination:stored,setOffice}=useOffice()
-  const hubsQuery=useHubs()
+  const hubsQuery=useHubs(city.slug)
   const hubs=useMemo(()=>hubsQuery.data?.hubs??[],[hubsQuery.data])
   const hubText=params.get('hub')?.trim()??''
   const queryText=params.get('q')?.trim()??''
   const hub=findHub(hubs,hubText||queryText)
   const pinParam=params.get('pin')
   const coords=useMemo(()=>pinParam?.split(',').map(Number),[pinParam])
-  const dest=useMemo(()=>isPoint(coords)?{kind:'custom' as const,point:coords}:hub?{kind:'hub' as const,slug:hub.slug}:
-    hubText||queryText?null:stored,[coords,hub,hubText,queryText,stored])
+  const dest=useMemo(()=>{
+    const [west,south,east,north]=city.extent
+    const inCity=([lng,lat]:Point)=>lng>=west&&lng<=east&&lat>=south&&lat<=north
+    if(isPoint(coords))return {kind:'custom' as const,point:coords}
+    if(hub)return {kind:'hub' as const,slug:hub.slug}
+    if(hubText||queryText)return null
+    if(stored?.kind==='custom'&&inCity(stored.point))return stored
+    if(stored?.kind==='hub'&&hubs.some(h=>h.slug===stored.slug))return stored
+    return null
+  },[city,coords,hub,hubs,hubText,queryText,stored])
   const officeHub=hubs.find(h=>dest?.kind==='hub'&&h.slug===dest.slug)
   const point=dest?.kind==='custom'?dest.point:officeHub?.point
   const office=dest?.kind==='custom'?'Your office pin':officeHub?.name??''
@@ -101,13 +115,19 @@ export function Discovery() {
   },[filters,platform,photoMode,showTest])
   const result=useInfiniteQuery({
     enabled:ready&&!reviewing,
-    queryKey:['explore',user?.id ?? null,isDev,category,rpcFilters,catalogSort],
-    queryFn:({pageParam,signal})=>fetchCatalog(pune,category,rpcFilters,pageParam,signal,
-      catalogSort==='recommended'?undefined:{sort:catalogSort}),
+    queryKey:['explore',city.slug,user?.id ?? null,isDev,category,rpcFilters,catalogSort],
+    queryFn:({pageParam,signal})=>fetchCatalog(city.extent,category,rpcFilters,pageParam,signal,
+      {sort:catalogSort,include_pins:false}),
     initialPageParam:null as Parameters<typeof fetchCatalog>[3],getNextPageParam:page=>page.next_cursor??undefined,staleTime:30000,retry:false,
   })
   const loaded=useMemo(()=>result.data?.pages.flatMap(p=>p.cards)??[],[result.data])
-  const allPins=useMemo(()=>result.data?.pages[0]?.pins??[],[result.data])
+  const pinQuery=useQuery({
+    enabled:ready&&!reviewing&&mapVisible,
+    queryKey:['explore-pins',city.slug,user?.id ?? null,isDev,category,rpcFilters],
+    queryFn:({signal})=>fetchCatalog(city.extent,category,rpcFilters,null,signal,{include_pins:true,page_size:1}),
+    staleTime:30000,retry:false,
+  })
+  const allPins=useMemo(()=>pinQuery.data?.pins??[],[pinQuery.data])
   const commute=useCommutePages(result.data?.pages??[],dest)
   const matching=useMemo(()=>loaded.filter(c=>terms.every(t=>normalize(c.locality+' '+c.title).includes(t))&&
     (!area||c.point[0]>=area[0]&&c.point[0]<=area[2]&&c.point[1]>=area[1]&&c.point[1]<=area[3])
@@ -117,7 +137,7 @@ export function Discovery() {
     const ids=new Set(matching.map(c=>catalogKey(c)))
     return allPins.filter(p=>ids.has(catalogKey(p)))
   },[matching,terms.length,area,allPins])
-  const active=selected&&pins.some(p=>p.id===selected.id&&p.kind===selected.kind)?selected:null
+  const active=selected&&(pins.some(p=>catalogKey(p)===catalogKey(selected))||matching.some(c=>catalogKey(c)===catalogKey(selected)))?selected:null
   const loadedSelection=useMemo(()=>loaded.find(c=>c.id===active?.id&&c.kind===active?.kind),[loaded,active])
   const pinDetail=useQuery({
     ...listingDetailOptions(active?.kind??'vacancy',active?.id),
@@ -184,8 +204,12 @@ export function Discovery() {
     setSort('')
     setPlacing(false)
   },[setOffice,update])
-  function clear(){setParams(params.has('city')?{city:'pune'}:{});setOffice(null);setArea(null);setSort('');setSelected(null);setLimit(24)}
-  function showMap(){setHidden(false);if(matchMedia('(max-width:760px)').matches)setMobileMap(true)}
+  function clear(){setParams(params.has('city')?{city:city.slug}:{});setOffice(null);setArea(null);setSort('');setSelected(null);setLimit(24)}
+  function showMap(){setMapVisible(true)}
+  const hideMap=useCallback(()=>{
+    setMapVisible(false);setMapExpanded(false);setPlacing(false);setSelected(null);setArea(null);setHover(null)
+    requestAnimationFrame(()=>mapToggle.current?.focus({preventScroll:true}))
+  },[])
   function drop(){showMap();setPlacing(v=>!v)}
   const place=useCallback((point:Point)=>{
     setOffice({kind:'custom',point})
@@ -197,16 +221,18 @@ export function Discovery() {
     const escape=(e:KeyboardEvent)=>{
       if(e.defaultPrevented||e.key!=='Escape')return
       if(mapExpanded){setMapExpanded(false);return}
-      setPlacing(false);setMobileMap(false)
+      if(placing){setPlacing(false);return}
+      if(mapVisible&&matchMedia('(max-width:760px)').matches)hideMap()
     }
     window.addEventListener('keydown',escape);return ()=>window.removeEventListener('keydown',escape)
-  },[mapExpanded])
+  },[hideMap,mapExpanded,mapVisible,placing])
   const [mobile,setMobile]=useState(()=>matchMedia('(max-width:760px)').matches)
   useEffect(()=>{const mq=matchMedia('(max-width:760px)');const change=()=>setMobile(mq.matches);mq.addEventListener('change',change);return()=>mq.removeEventListener('change',change)},[])
-  const places=pins.filter(p=>p.kind==='place').length
-  return <><div inert={!!open} className={'explore-page'+(mobile&&mobileMap?' mmap':'')+(hidden?' nomap':'')}>
+  const places=shown.filter(p=>p.kind==='place').length
+  const mobileOverlay=mobile&&mapVisible&&!reviewing
+  return <><div inert={!!open} className={'explore-page'+(mobileOverlay?' mmap':'')+(!mapVisible||reviewing?' nomap':'')}>
     {mapExpanded&&<div className="map-pop-scrim" aria-hidden="true" onClick={()=>setMapExpanded(false)}/>}
-    <ExploreControls inert={mapExpanded} {...{category,filters,params,update,clear,hubs,office}} count={pins.length} onHub={setHub} onLocation={setLocation} onPlace={()=>{showMap();setPlacing(true)}}>
+    <ExploreControls inert={mapExpanded} {...{city,category,filters,params,update,clear,hubs,office}} count={matching.length} onHub={setHub} onLocation={setLocation} onPlace={()=>{showMap();setPlacing(true)}}>
       {isDev&&<div className="dev-rail"><div className="dev-toolbar" role="group" aria-label="Dev filters">
         <span className="dev-badge">DEV</span>
         <button type="button" className="dev-button" aria-pressed={reviewing} disabled={reviewBusy} onClick={()=>{
@@ -228,16 +254,17 @@ export function Discovery() {
       </div></div>}
     </ExploreControls>
     {reviewing?<ListingReviewList reviewQuery={reviewQuery} showTest={showTest} onShowTest={setShowTest}
-      lock={reviewLock} busy={reviewBusy} onBusy={setReviewBusy}/>:<><main className={'ws'+(hidden&&!mobile?' nomap':'')}>
-    <aside id="mapcol" className={'mapcol'+(placing?' dropping':'')+(mapExpanded?' expanded':'')}
-      role={mapExpanded?'dialog':undefined} aria-modal={mapExpanded||undefined} aria-label="Pune map">
-      {(mapExpanded||(mobile?mobileMap:!hidden))&&<ErrorBoundary variant="inline" message="Map couldn't load right now."><DiscoveryMap cards={pins} hubs={hubs} office={point} officeName={office}
+      lock={reviewLock} busy={reviewBusy} onBusy={setReviewBusy}/>:<main className={'ws'+(!mapVisible?' nomap':'')}>
+    {mapVisible&&<aside id="mapcol" className={'mapcol'+(placing?' dropping':'')+(mapExpanded?' expanded':'')}
+      role={mapExpanded?'dialog':undefined} aria-modal={mapExpanded||undefined} aria-label={city.name+' map'}>
+      <ErrorBoundary variant="inline" message="Map couldn't load right now."><DiscoveryMap {...{city}} cards={pins} hubs={hubs} office={point} officeName={office}
         selected={active??undefined} hover={hover??cardHover} placing={placing} onHover={setHover} onSelect={setSelected}
-        onHub={setHub} onPlace={place} onArea={setArea} resetKey={resetKey} focusKey={focusKey}/></ErrorBoundary>}
+        onHub={setHub} onPlace={place} onArea={setArea} resetKey={resetKey} focusKey={focusKey}/></ErrorBoundary>
+      {pinQuery.isError&&<div className="map-status" role="alert">Pins could not load. <button type="button" onClick={()=>void pinQuery.refetch()}>Try again</button></div>}
       {mapExpanded?<button type="button" className="map-ico-btn map-close-btn" aria-label="Close fullscreen map" onClick={()=>setMapExpanded(false)}>&#215;
         <span className="map-tip" aria-hidden="true">Close fullscreen map</span>
-      </button>:!mobile&&!hidden&&<button type="button" id="mapToggle" className="map-ico-btn map-hide-btn" aria-label="Hide map" onClick={()=>{setHidden(true);setPlacing(false)}}>
-        <Icon name="map"/><span className="map-tip" aria-hidden="true">Hide map</span>
+      </button>:mobile&&<button type="button" className="ctl map-mobile-hide" onClick={hideMap}>
+        <Icon name="map"/>Hide map
       </button>}
       <div className="drop-hint" hidden={!placing}>Click the map to set your office · Esc to cancel</div>
       <div className="legend" hidden={!!active}>{[['','Exact society'],['ap','Approx. area'],['pg','Directory PG'],['hub','IT hub']].map(([c,t])=><span key={t}><i className={'lg '+c}/>{t}</span>)}</div>
@@ -264,28 +291,31 @@ export function Discovery() {
           <span className="map-tip" aria-hidden="true">{mapExpanded?'Exit fullscreen map':'Fullscreen map'}</span>
         </button>
       </div>
-    </aside><section className="feed" id="feed" aria-label="Listings" inert={mapExpanded}>
-      <div className="rbar"><div><p className="eyebrow">Pune · all-in cost ledger</p><h1>{result.isPending?'Homes in Pune':pins.length+' homes in Pune'}</h1>
-      <p className="sum"><b>{pins.length-places}</b> vacancies · <b>{places}</b> directory PGs</p></div>
+    </aside>}<section className="feed" id="feed" aria-label="Listings" inert={mapExpanded||mobileOverlay}>
+      <div className="rbar"><div><p className="eyebrow">{city.name} · all-in cost ledger</p><h1>Homes in {city.name}</h1>
+      {shown.length>0&&<p className="sum">Showing <b>{shown.length-places}</b> vacancies · <b>{places}</b> directory PGs</p>}</div>
       <div className="rbar-ctl"><label className="sort">Sort<select aria-label="Sort listings" value={activeSort} onChange={e=>{setSort(e.target.value as ExploreSort);setLimit(24)}}>
         <option value="recommended">Recommended</option>
         <option value="fresh">Freshest first</option>
         <option value="monthly_asc">Lowest monthly</option><option value="monthly_desc">Highest monthly</option>
         <option value="signing_asc">Lowest move-in</option><option value="signing_desc">Highest move-in</option>
         {office&&<option value="near">Nearest office</option>}</select></label>
-        {hidden&&<button type="button" id="mapToggle" className="ctl" onClick={showMap}><Icon name="map"/>Show map</button>}</div></div>
+        {!mobileOverlay&&<button type="button" ref={mapToggle} className="ctl" aria-expanded={mapVisible}
+          aria-controls={mapVisible?'mapcol':undefined} onClick={mapVisible?hideMap:showMap}>
+          <Icon name="map"/>{mapVisible?'Hide map':'Show map'}
+        </button>}</div></div>
       <p className="lede"><b>Compare monthly and move-in costs.</b> Each home shows the charges quoted so far and whether its pin marks the exact society or just the area.</p>
       {office&&<p className="note">Commute to {office} · Locality drive estimates where available, otherwise straight-line distance.</p>}
-      {area&&<button className="btn text" onClick={()=>setArea(null)}>Show all of Pune</button>}
+      {area&&<button className="btn text" onClick={()=>setArea(null)}>Show all of {city.name}</button>}
       <div className="list" id="list">{shown.map(c=><ExploreCard onOpen={openDetail} key={catalogKey(c)} card={c} isDev={isDev} selected={false} hovered={cardHover===c.id} onPrefetch={prefetchDetail}
         onHover={setCardHover} onMap={()=>{showMap();setSelected(c);setFocusKey(n=>n+1)}} office={office} commute={commute[catalogKey(c)]}/>)}</div>
-      {result.isPending?<p role="status">Loading Pune listings…</p>:result.isError?<div role="alert">Listings could not load. <button className="btn line" onClick={()=>void(result.isFetchNextPageError?next():result.refetch())}>Try again</button></div>:
+      {result.isPending?<p role="status">Loading {city.name} listings…</p>:result.isError?<div role="alert">Listings could not load. <button className="btn line" onClick={()=>void(result.isFetchNextPageError?next():result.refetch())}>Try again</button></div>:
         !matching.length&&!result.isFetching&&<div className="empty"><h3>No matching homes</h3><button className="btn line" onClick={clear}>Clear filters</button></div>}
       {hasMore&&<div ref={loadMoreRef} className="load-more" aria-live="polite">
         {result.isFetchingNextPage&&<p role="status">Loading more listings…</p>}
         {result.isFetchNextPageError&&<button className="btn line" onClick={()=>void next()}>Try loading more</button>}
       </div>}
       {office&&<p className="fine">Commute baselines powered by <a href="https://www.geoapify.com/">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p>}
-    </section></main><div className="dock" inert={mapExpanded}><button className="pill-dark" onClick={()=>{setMobileMap(v=>!v);setPlacing(false)}}><Icon name="map"/>{mobileMap?'List':'Show map'}</button></div></>}
+    </section></main>}
   </div>{openId && <ListingDetail key={openKind+':'+openId} kind={openKind} modalId={openId} initialCard={openCard} onClose={closeDetail}/>}</>
 }

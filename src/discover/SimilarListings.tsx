@@ -1,3 +1,4 @@
+import { cityAtPoint } from '../cities'
 import { formatListingTitle } from '../listingLayout'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -7,7 +8,6 @@ import { useNearViewport } from '../components/useNearViewport'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { ledger } from './ExploreCard'
 
-const pune: Extent = [73.45, 18.15, 74.44, 19.14]
 const normalizeLocality = (locality: string) => locality.trim().toLowerCase()
 const radians = (degrees: number) => degrees * Math.PI / 180
 
@@ -17,11 +17,11 @@ function distanceKm([lng, lat]: Card['point'], [otherLng, otherLat]: Card['point
   return 6371 * 2 * Math.asin(Math.min(1, Math.sqrt(haversine)))
 }
 
-async function fetchPool(signal: AbortSignal) {
+async function fetchPool(extent: Extent, signal: AbortSignal) {
   const cards: Card[] = []
   let cursor: Parameters<typeof fetchCatalog>[3] = null
   for (let page = 0; page < 3 && cards.length < 80; page++) {
-    const result = await fetchCatalog(pune, null, {}, cursor, signal, { include_pins: false, page_size: 40 })
+    const result = await fetchCatalog(extent, null, {}, cursor, signal, { include_pins: false, page_size: 40 })
     cards.push(...result.cards)
     cursor = result.next_cursor
     if (!cursor) break
@@ -54,11 +54,13 @@ function SimilarCard({ card }: { card: Card }) {
 }
 
 export function SimilarListings({ listing }: { listing: Detail }) {
+  const city = cityAtPoint(listing.point)
+  const explorePath = '/explore?city=' + city.slug
   const [sentinel, near] = useNearViewport()
   const pool = useQuery({
     enabled: near,
-    queryKey: ['similar-pool', 'pune'],
-    queryFn: ({ signal }) => fetchPool(signal),
+    queryKey: ['similar-pool', city.slug],
+    queryFn: ({ signal }) => fetchPool(city.extent, signal),
     staleTime: 60_000,
     retry: false,
   })
@@ -92,8 +94,8 @@ export function SimilarListings({ listing }: { listing: Detail }) {
         {similar.map(({ card }) => <SimilarCard key={catalogKey(card)} card={card} />)}
       </div>
       <div className="sim-foot">
-        <Link className="sim-more" to={moreLocal ? `/explore?city=pune&q=${encodeURIComponent(listing.locality)}` : '/explore?city=pune'}>
-          {moreLocal ? `Explore more in ${listing.locality} →` : 'Explore all Pune homes →'}
+        <Link className="sim-more" to={moreLocal ? `${explorePath}&q=${encodeURIComponent(listing.locality)}` : explorePath}>
+          {moreLocal ? `Explore more in ${listing.locality} →` : `Explore all ${city.name} homes →`}
         </Link>
       </div>
     </section>

@@ -42,7 +42,7 @@ export type RawCandidate = {
 
 type SourceConfig = Record<string, unknown>
 export type Cursor = { last_id: number | string }
-type ConnectorResult = {
+export type ConnectorResult = {
   status: 'ok' | 'partial' | 'blocked' | 'failed' | 'skipped'
   httpStatus: number | null
   pauseReason?: string

@@ -871,3 +871,11 @@
     transition-duration: 1ms !important;
   }
 }
+
+/* Align the Explore header to the card rail. */
+@media (min-width: 761px) {
+  .explore-page.nomap .ghj-nav-root .o1-inner { width: min(1184px, calc(100% - 56px)); }
+}
+@media (max-width: 760px) {
+  .explore-page .ghj-nav-root .o1-inner { width: calc(100% - 32px); }
+}

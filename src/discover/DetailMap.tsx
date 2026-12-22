@@ -1,3 +1,4 @@
+import { cityAtPoint } from '../cities'
 import { useEffect, useRef, useState } from 'react'
 import { Map, Marker, LngLatBounds, NavigationControl, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
@@ -80,5 +81,5 @@ export default function DetailMap({listing,hub}:{listing:Detail;hub?:Hub}){
   return <div className="mapbox"><div ref={slot} className="mapslot" aria-label={'Map of '+listing.locality}/>
     <div className="maplegend"><span><i className={approx?'lg-area':'lg-pin'}/>{approx?'~600 m approximate area':listing.kind==='place'?'Directory location':'Exact society pin'}</span>
     {hub&&<span><i className="lg-teth"/>Commute tether to {hub.name}</span>}</div>
-    {failed&&<div className="mapfall on"><b>Map unavailable</b>{listing.locality}, Pune · {listing.point.slice().reverse().join(', ')}</div>}</div>
+    {failed&&<div className="mapfall on"><b>Map unavailable</b>{listing.locality}, {cityAtPoint(listing.point).name} · {listing.point.slice().reverse().join(', ')}</div>}</div>
 }

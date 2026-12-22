@@ -1,3 +1,4 @@
+import { cityAtPoint, type CityConfig } from '../cities'
 import { formatListingTitle } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { lazyMap } from '../components/lazyMap'
@@ -32,7 +33,7 @@ function relative(date:string){
   const m=Math.max(0,Math.round((Date.now()-Date.parse(date))/60000))
   return m<60?m+' min ago':m<1440?Math.floor(m/60)+'h ago':Math.floor(m/1440)+'d ago'
 }
-function Head({l}:{l:Detail}){
+function Head({l,city}:{l:Detail;city:CityConfig}){
   const title = formatListingTitle(l.title)
   const parts=title.split(' · ')
   const at=title.lastIndexOf(' at ')
@@ -47,7 +48,7 @@ function Head({l}:{l:Detail}){
     {place?<span className="pill dir">OpenStreetMap directory · Call to verify</span>:<span className="pill fresh"><i/>{magicBricks?'Availability unverified':l.last_confirmed_at?(l.posted_at?'Confirmed ':'Seen ')+relative(l.last_confirmed_at):'Freshness unconfirmed'}</span>}
     {l.is_broker&&<span className="pill broker">Brokerage applicable</span>}{l.source_url&&<span className="pill src">{magicBricks?'MagicBricks':'Social media source'}</span>}
     {l.is_demo&&<span className="pill">Demo listing</span>}</div><h1 className="ttl"><span>{first}</span> <span className="t2">{second}</span></h1>
-    <div className="sub"><span><I name="pin"/><span><b>{l.locality}</b>, Pune</span></span><span>{place?'OpenStreetMap directory entry':magicBricks?'Asking rent from MagicBricks':l.poster_name?'Posted by '+l.poster_name:l.source_url?'From a social media post':l.contact_kind==='tenant_request'?'Posted by a tenant':'Poster listing'}</span></div></div>
+    <div className="sub"><span><I name="pin"/><span><b>{l.locality}</b>, {city.name}</span></span><span>{place?'OpenStreetMap directory entry':magicBricks?'Asking rent from MagicBricks':l.poster_name?'Posted by '+l.poster_name:l.source_url?'From a social media post':l.contact_kind==='tenant_request'?'Posted by a tenant':'Poster listing'}</span></div></div>
 }
 function EngagementStrip({l,confirmed}:{l:Detail;confirmed:boolean}){
   const { liveViewers, totalViews } = useListingEngagement(l.kind, confirmed ? l.id : undefined)
@@ -117,10 +118,12 @@ function Gallery({l,modal,photo}:{l:Detail;modal:boolean;photo?:ListingPhoto}){
 }
 function DetailBody({l,close,confirmed,photo}:{l:Detail;close?:()=>void;confirmed:boolean;photo?:ListingPhoto}){
   const modal=!!close
+  const city=cityAtPoint(l.point)
+  const explorePath=city.slug==='pune'?'/explore':'/explore?city='+city.slug
   const isDev=useIsDev()
   const navigate=useNavigate()
   const devActions=isDev&&confirmed&&l.kind==='vacancy'&&<div className="detail-dev-actions">
-    <DevUnpublish id={l.id} onSuccess={close??(()=>navigate('/explore',{replace:true}))}/>
+    <DevUnpublish id={l.id} onSuccess={close??(()=>navigate(explorePath,{replace:true}))}/>
   </div>
   const place=l.kind==='place'
   const href=place?'https://www.openstreetmap.org/?mlat='+l.point[1]+'&mlon='+l.point[0]+'#map=18/'+l.point[1]+'/'+l.point[0]:l.source_url
@@ -144,12 +147,12 @@ function DetailBody({l,close,confirmed,photo}:{l:Detail;close?:()=>void;confirme
     <p className="guard"><I name="lock"/><span>GharJanaHai never collects tokens or deposits. Pay only after you've seen the home.</span></p></div>
   const sections=<><EngagementStrip l={l} confirmed={confirmed}/><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><ErrorBoundary variant="inline" message="Map couldn't load right now."><DetailLocation listing={l}/></ErrorBoundary></>
   return <>{modal&&<header className="bar"><Brand/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
-    <div id="scroller">{modal?<div className="wrap"><Head l={l}/>{devActions}<div className="hero"><Gallery key={l.id} l={l} photo={photo} modal/>{totals}</div>{sections}
+    <div id="scroller">{modal?<div className="wrap"><Head l={l} city={city}/>{devActions}<div className="hero"><Gallery key={l.id} l={l} photo={photo} modal/>{totals}</div>{sections}
     {report&&<div style={{marginTop:24}}>{report}</div>}
-    <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for Pune</p></div>:
-    <><Navbar surface="app" /><div className="crumbbar"><Link className="backbtn" to="/explore"><I name="back"/>Back to Explore</Link>
-    <span className="crumbs">Explore Pune / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':formatListingTitle(l.title)}</b></span><span className="sp"/>{source}{share}{save}</div>
-    <main className="fp"><Head l={l}/>{devActions}<div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} photo={photo} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
+    <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for {city.name}</p></div>:
+    <><Navbar surface="app" /><div className="crumbbar"><Link className="backbtn" to={explorePath}><I name="back"/>Back to Explore</Link>
+    <span className="crumbs">Explore {city.name} / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':formatListingTitle(l.title)}</b></span><span className="sp"/>{source}{share}{save}</div>
+    <main className="fp"><Head l={l} city={city}/>{devActions}<div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} photo={photo} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
     <aside className="rail" aria-label="Receipt and contact">{totals}{contact}</aside></div>
     <SimilarListings listing={l}/></main>
     <SiteFooter mode="full" onBackToTop={() => document.getElementById('scroller')?.scrollTo({ top: 0, behavior: 'smooth' })} /></>}</div>

@@ -2,6 +2,13 @@
 
 Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Check the participant kit for the required submission format. [Official event page](https://www.geeksforgeeks.org/build-with-codex)
 
+## 2026-12-23 Bengaluru public discovery and ingest
+
+- Enabled Bengaluru in the public catalog. Discovery, commute baselines, metro, ingest locality matching, society caching and preview bounds now resolve by city. Explore opens on a 1240px card rail and requests map assets and pins when the map opens. Home uses the public city summary to show Bengaluru inventory and route searches to Bengaluru.
+- The manual `ingest-poll` action `rentmeup_bengaluru_promote` claims the seeded archive source, submits rows posted within 28 days through the standard ingest checks, and skips previously ingested IDs on reruns. Published RentMeUp listings enter the existing photo enrichment queue.
+- TypeScript, changed-file ESLint, the build, 113 focused Vitest tests and 11 focused Chromium tests passed. A disposable PostgreSQL/PostGIS database verified both city catalogs, commute isolation, metro, permissions, society caching, preview bounds and archive lease and replay behavior. The promotion action published a fixture after source verification and fixture moderation, queued photo enrichment, and skipped the listing on replay. The Bengaluru homepage, card results, hubs and city navigation passed at 1440px and 390px against the disposable database.
+- Rollout remains with the orchestrator. Apply the migration, deploy the updated application and ingest function, invoke the promotion action, and verify moderation outcomes and photo enrichment for the fresh archived listings.
+
 ## 2026-12-22 Curation queue reduction
 
 - NoBroker source probes ignore the verified report control and accept PG titles. Telegram verifies Marathi and long posts. Portal filtering checks the property type before queueing, and rent verification accepts styled digits, compact amounts and dot grouping. The Facebook extension uses the same text keys for DOM and GraphQL.

@@ -5,12 +5,13 @@ import { Map, Marker, NavigationControl, LngLatBounds, setWorkerUrl, type GeoJSO
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import { formatMoney, type Pin, type Extent } from './catalog'
+import type { CityConfig } from '../cities'
 import type { Hub, Point } from '../commute/data'
 import { Icon } from './ExploreIcon'
 
 setWorkerUrl(workerUrl)
 type Props = {
-  cards: Pin[]; hubs: Hub[]; office?: Point; officeName: string
+  city: CityConfig; cards: Pin[]; hubs: Hub[]; office?: Point; officeName: string
   selected?: Pin; hover: string | null; placing: boolean
   onHover: (id: string | null) => void; onSelect: (c: Pin) => void
   onHub: (h: Hub) => void; onPlace: (p: Point) => void
@@ -41,6 +42,7 @@ const PinMarker = memo(function PinMarker({map,pin,isHovered,isSelected,placing,
 })
 
 export default memo(function DiscoveryMap(props: Props) {
+  const {center, zoom, extent} = props.city
   const container = useRef<HTMLDivElement>(null)
   const latest = useRef(props)
   useEffect(() => { latest.current = props }, [props])
@@ -54,7 +56,7 @@ export default memo(function DiscoveryMap(props: Props) {
     let instance: Map
     try {
       instance = new Map({container: container.current, style:'https://tiles.openfreemap.org/styles/liberty',
-        center:[73.84,18.545], zoom:11.4, maxZoom:16, maxPitch:0, attributionControl:{compact:true}, renderWorldCopies:false})
+        center, zoom, maxBounds:[[extent[0]-0.25,extent[1]-0.25],[extent[2]+0.25,extent[3]+0.25]], maxZoom:16, maxPitch:0, attributionControl:{compact:true}, renderWorldCopies:false})
     } catch { const timer = setTimeout(() => setFailed(true)); return () => clearTimeout(timer) }
     instance.addControl(new NavigationControl({showCompass:false}), 'top-right')
     const timer = setTimeout(() => { if (!instance.isStyleLoaded()) setFailed(true) }, 20000)
@@ -73,14 +75,18 @@ export default memo(function DiscoveryMap(props: Props) {
     const observer = new ResizeObserver(() => instance.resize())
     observer.observe(container.current)
     return () => { clearTimeout(timer); observer.disconnect(); instance.remove() }
-  }, [generation])
+  }, [center, zoom, extent, generation])
   useEffect(() => {
-    if (!map || !props.cards.length) return
+    if (!map || latest.current.selected) return
+    if (!props.cards.length) {
+      map.jumpTo({center, zoom})
+      return
+    }
     const bounds = new LngLatBounds()
     props.cards.forEach(c => bounds.extend(c.point))
     if (props.office) bounds.extend(props.office)
     if (map.getContainer().clientWidth) map.fitBounds(bounds, {padding:45, maxZoom:14, duration:0})
-  }, [map, props.cards, props.office, props.resetKey])
+  }, [center, zoom, map, props.cards, props.office, props.resetKey])
   const lastFocused = useRef(0)
   useEffect(() => {
     if (!map || !props.focusKey || props.focusKey === lastFocused.current) return
@@ -105,7 +111,7 @@ export default memo(function DiscoveryMap(props: Props) {
       props.office && target ? [{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:[props.office,target.point]}}] : []})
   }, [map, props.office, target, props.selected, props.hover])
   return <>
-    <div id="map" ref={container} aria-label="Interactive street map of Pune listings">
+    <div id="map" ref={container} aria-label={'Interactive street map of '+props.city.name+' listings'}>
       {map && props.cards.map(pin => <PinMarker key={pin.id} map={map} pin={pin}
         isHovered={props.hover===pin.id} isSelected={props.selected?.id===pin.id}
         placing={props.placing} onHover={props.onHover} onSelect={props.onSelect}/>)}
@@ -117,6 +123,6 @@ export default memo(function DiscoveryMap(props: Props) {
     {moved && map && <div className="area-control"><button className="mtool primary" onClick={() => {
       const b = map.getBounds(); props.onArea([b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]); setMoved(false)
     }}>Search this area</button></div>}
-    {!ready && <div className="map-status">{failed ? <div>Map unavailable. <button className="btn line" onClick={() => {setFailed(false); retry(n => n+1)}}>Retry map</button></div> : 'Loading Pune street map…'}</div>}
+    {!ready && <div className="map-status">{failed ? <div>Map unavailable. <button className="btn line" onClick={() => {setFailed(false); retry(n => n+1)}}>Retry map</button></div> : 'Loading '+props.city.name+' street map…'}</div>}
   </>
 })

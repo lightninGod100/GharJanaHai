@@ -23,8 +23,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     const { url, anonKey } = devEnv()
     const response = await request.post(url + '/rest/v1/rpc/city_summary', { headers: { apikey: anonKey }, data: {} })
     expect(response.ok()).toBe(true)
-    const cities = await response.json() as { slug: string; live_count: number }[]
+    const cities = await response.json() as { slug: string; live_count: number; public_enabled: boolean }[]
     const count = cities.find(city => city.slug === 'pune')!.live_count
+    const bengaluru = cities.find(city => city.slug === 'bengaluru')!
     const buddyResponse = await request.post(url + '/rest/v1/rpc/list_search_buddies', {
       headers: { apikey: anonKey }, data: { p_city: 'pune' },
     })
@@ -47,8 +48,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(page.locator('.home-page')).toBeVisible()
     await expect(disclaimer).toBeHidden()
     expect(await page.locator('.home-page > :is(.mast,section,footer)').evaluateAll(nodes => nodes.map(n => n.id || n.className)))
-      .toEqual(['top','popular-cities','explore','flatmates','buddies','import','host-broker','ed-foot'])
-    await expect(page.getByText(count + ' live listings')).toBeVisible()
+      .toEqual(['top','popular-cities','explore', ...(bengaluru.public_enabled ? ['featured-bengaluru'] : []),
+        'flatmates','buddies','import','host-broker','ed-foot'])
+    await expect(page.locator('[data-popcity=Pune]')).toContainText(count + ' live listings')
     await expect(page.locator('.mini-price').first()).toContainText('₹')
     await expect(page.locator('.price-line').first()).toContainText('₹')
     await expect(page.locator('.person-sheet .fact-pair')).toHaveCount(Math.min(buddies.length, 4))
@@ -72,7 +74,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       expect(detail.ok()).toBe(true)
       expect((await detail.json()).source_url ?? '').not.toMatch(/nobroker\.in|magicbricks\.com/i)
     }))
-    await page.getByRole('button', {name:'More properties'}).click()
+    await page.locator('#explore').getByRole('button', {name:'More properties'}).click()
     await expect(page.locator('#carTrack')).not.toHaveCSS('transform','matrix(1, 0, 0, 1, 0, 0)')
     await page.getByRole('button', {name:'Previous properties'}).click()
     const rail = page.locator('#flatmates .editor-rail')
@@ -177,8 +179,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
 
     await page.goto('/')
     const track = page.locator('#carTrack')
-    const previous = page.locator('.car-prev')
-    const next = page.locator('.car-next')
+    const previous = page.locator('#explore .car-prev')
+    const next = page.locator('#explore .car-next')
     const explore = track.locator('a.card')
     await expect(track.locator('article.card')).toHaveCount(10)
     await expect(track.locator(':scope > .card')).toHaveCount(11)

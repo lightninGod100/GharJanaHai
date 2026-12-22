@@ -7,7 +7,7 @@ test('only devs can open the review filter and keep a flagged rental', async ({ 
   test.setTimeout(90_000)
   await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
   await page.goto('/explore?review=1')
-  await expect(page.getByRole('heading', { name: /homes in Pune/ })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /homes in Pune/i })).toBeVisible()
   await expect(page.getByRole('button', { name: /Needs review/ })).toHaveCount(0)
   const { session } = await auth('CURATOR')
   await page.addInitScript(({ key, session }) => localStorage.setItem(key, JSON.stringify(session)), {

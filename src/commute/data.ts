@@ -1,5 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { catalogKey, type CatalogRef } from '../discover/catalog'
+import type { CitySlug } from '../cities'
 import { supabase } from '../supabase'
 
 export type Point = [number, number]
@@ -70,7 +71,7 @@ function isHub(value: unknown): value is Hub {
   return record(value) && typeof value.slug === 'string' && typeof value.name === 'string' && isPoint(value.point)
 }
 
-async function request(refs: CatalogRef[], destination: Destination | null, signal: AbortSignal, includePois = true): Promise<Context> {
+async function request(refs: CatalogRef[], destination: Destination | { kind: 'city'; slug: CitySlug } | null, signal: AbortSignal, includePois = true): Promise<Context> {
   if (!supabase) throw new Error('Office context unavailable.')
   const { data, error } = await supabase.rpc('commute_context', {
     p_refs: refs.map(({ kind, id }) => ({ kind, id })), p_destination: destination,
@@ -84,8 +85,9 @@ async function request(refs: CatalogRef[], destination: Destination | null, sign
   return data as Context
 }
 
-export function useHubs() {
-  return useQuery({ queryKey: ['office-hubs'], queryFn: ({ signal }) => request([], null, signal),
+export function useHubs(city: CitySlug = 'pune') {
+  return useQuery({ queryKey: ['office-hubs', city], queryFn: ({ signal }) =>
+    request([], city === 'pune' ? null : { kind: 'city', slug: city }, signal),
     staleTime: 5 * 60_000, retry: false })
 }
 

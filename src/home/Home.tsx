@@ -9,29 +9,45 @@ import { useSignIn } from '../auth/useSignIn'
 import { ProtectedLink } from '../auth/ProtectedLink'
 import { Featured, Flatmates } from './Listings'
 import { Buddies, HomeDialog, WaitlistForm, type DialogState } from './People'
-import { puneLocalities } from '../puneLocalities'
+import { cities, resolveCity, type CityConfig } from '../cities'
+import { useHubs } from '../commute/data'
 import './home.css'
 
 const cityNames = ['Pune','Bengaluru','Mumbai','Hyderabad','Delhi NCR','Chennai']
-const hubs = [...new Set([
-  'EON IT Park', 'Hinjewadi Ph 1', 'Hinjewadi Ph 2', 'Baner IT Park', 'Weikfield IT Park',
-  'Cybercity Magarpatta', 'Kharadi', 'Balewadi High Street', 'Baner', 'Viman Nagar',
-  'Wakad', 'Magarpatta', 'Kothrud', ...puneLocalities,
-])]
+function FeaturedSection({city}: {city: CityConfig}) {
+  const sectionId = city.slug === 'pune' ? 'explore' : 'featured-bengaluru'
+  return <section className="wrap" id={sectionId} aria-labelledby={sectionId+'-heading'}>
+    <div className="between sectionTitle"><h2 id={sectionId+'-heading'}>Featured homes in {city.name}</h2>
+      <div className="broker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2l9 4v6q-1 7-9 10-8-3-9-10V6ZM8 12l3 3 5-6"/></svg> Honest cost · Direct first</div>
+    </div>
+    <Featured city={city}/>
+  </section>
+}
 
 export function Home() {
   const navigate = useNavigate()
   const signIn = useSignIn()
-  const { hash } = useLocation()
+  const { hash, state } = useLocation()
   const { user } = useAuth()
   const [output, setOutput] = useState(false)
+  const [heroCity, setHeroCity] = useState('Pune')
   const [near, setNear] = useState('')
   const [nearOpen, setNearOpen] = useState(false)
-  const [dialog, setDialog] = useState<DialogState | null>(null)
-  const matchedHubs = hubs.filter(h => !near.trim() || h.toLowerCase().includes(near.trim().toLowerCase()))
+  const [dialog, setDialog] = useState<DialogState | null>(() =>
+    cityNames.includes(state?.waitlistCity) ? {kind:'city', city:state.waitlistCity} : null)
+  const heroConfig = resolveCity(heroCity)
+  const hubs = useHubs(heroConfig.slug)
+  const nearOptions = [...new Set([...(hubs.data?.hubs.map(hub => hub.name) ?? []), ...heroConfig.localities])]
+  const matchedHubs = nearOptions.filter(h => !near.trim() || h.toLowerCase().includes(near.trim().toLowerCase()))
   const summary = useQuery(citySummaryOptions)
-  const pune = summary.data?.find(city => city.slug === 'pune')
-  const liveCount = pune ? pune.live_count + ' live listings' : summary.isError ? 'Count unavailable' : 'Loading…'
+  const cityInfo = (name: string) => summary.data?.find(city => city.name === name)
+  const isLive = (name: string) => cityInfo(name)?.public_enabled ?? name === 'Pune'
+  const cityStatus = (name: string) => isLive(name) ? 'Live' : summary.isPending ? 'Loading…' : 'Coming soon'
+  const liveCount = (name: string) => {
+    const city = cityInfo(name)
+    if (city?.public_enabled) return city.live_count + ' live listings'
+    return summary.isError ? 'Count unavailable' : summary.isPending ? 'Loading…' : 'Join waitlist'
+  }
 
   useEffect(() => {
     if (typeof window.requestIdleCallback === 'function') {
@@ -52,7 +68,7 @@ export function Home() {
   }, [hash])
 
   function openCity(city: string) {
-    if (city === 'Pune') navigate('/explore?city=pune')
+    if (isLive(city)) navigate('/explore?city='+resolveCity(city).slug)
     else setDialog({kind: 'city', city})
   }
   function openBuddy(next: DialogState) {
@@ -63,8 +79,8 @@ export function Home() {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
     const city = String(data.get('city'))
-    if (city !== 'Pune') return openCity(city)
-    const params = new URLSearchParams({city:'pune'})
+    if (!isLive(city)) return openCity(city)
+    const params = new URLSearchParams({city:resolveCity(city).slug})
     for (const key of ['category','hub','max_rent']) {
       const value = String(data.get(key) ?? '').trim()
       if (value) params.set(key,value)
@@ -84,13 +100,17 @@ export function Home() {
 
 <div className="controls">
 <form className="search" id="search" onSubmit={search} onFocus={prefetchExplore} onMouseEnter={prefetchExplore}>
-<label>City<select id="city" name="city" onChange={e => { if (e.target.value !== "Pune") openCity(e.target.value) }}>{cityNames.map(c => <option key={c} value={c}>{c} · {c === "Pune" ? "Live" : "Coming soon"}</option>)}</select></label>
+<label>City<select id="city" name="city" aria-label="City" value={heroCity} onChange={e => {
+  const city = e.target.value
+  setHeroCity(city); setNear(''); setNearOpen(false)
+  if (!isLive(city)) openCity(city)
+}}>{cityNames.map(c => <option key={c} value={c} disabled={summary.isPending && c !== 'Pune'}>{c} · {cityStatus(c)}</option>)}</select></label>
 <label>Looking for<select id="intent" name="category"><option value="">All</option><option value="room">Rooms &amp; Flatmates</option><option value="flat">Full Flats</option><option value="pg">PGs</option></select></label>
 <label className="near-field">Near<input type="search" autoComplete="off" id="near" name="hub" value={near} placeholder="Locality, society or IT hub"
   onFocus={() => setNearOpen(true)} onBlur={() => setNearOpen(false)}
   onKeyDown={e => { if (e.key === 'Escape') setNearOpen(false) }}
   onChange={e => { setNear(e.target.value); setNearOpen(true) }} />
-  {nearOpen && matchedHubs.length > 0 && <div className="near-list" role="listbox" aria-label="Pune localities and IT hubs">
+  {nearOpen && matchedHubs.length > 0 && <div className="near-list" role="listbox" aria-label={heroConfig.name+' localities and IT hubs'}>
     {matchedHubs.map(h => <button type="button" role="option" aria-selected={near === h} key={h}
       onMouseDown={e => { e.preventDefault(); setNear(h); setNearOpen(false) }}>{h}</button>)}
   </div>}</label>
@@ -102,18 +122,16 @@ export function Home() {
 </main>
 </div>
 <section className="wrap popular-cities" id="popular-cities" aria-labelledby="popCitiesHeading">
-<div className="popular-cities-head"><h2 id="popCitiesHeading">View rooms in Popular Cities</h2><p>Pune is live today. Select any city to check live availability or join the launch waitlist.</p></div>
-<div className="pop-grid"><button type="button" className="pop-card" data-popcity="Pune" onClick={() => openCity("Pune")} aria-pressed="true" style={{background: "linear-gradient(145deg,#3b2f24,#1d1916)"}}><img src="/images/cities/pune.webp" alt="Shaniwar Wada landmark in Pune" loading="lazy" decoding="async" /><span className="pop-badge pop-live">Live</span><span className="pop-overlay"><span className="pop-city">PUNE</span><span className="pop-count">{liveCount}</span></span></button>
-<button type="button" className="pop-card" data-popcity="Bengaluru" onClick={() => openCity("Bengaluru")} aria-pressed="false" style={{background: "linear-gradient(145deg,#2c3e50,#18222d)"}}><img src="/images/cities/bengaluru.webp" alt="Vidhana Soudha landmark in Bengaluru" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">BENGALURU</span><span className="pop-count">Join waitlist</span></span></button>
+<div className="popular-cities-head"><h2 id="popCitiesHeading">View rooms in Popular Cities</h2><p>Select a city to browse live listings or join the launch waitlist.</p></div>
+<div className="pop-grid"><button type="button" className="pop-card" data-popcity="Pune" onClick={() => openCity("Pune")} aria-pressed="true" style={{background: "linear-gradient(145deg,#3b2f24,#1d1916)"}}><img src="/images/cities/pune.webp" alt="Shaniwar Wada landmark in Pune" loading="lazy" decoding="async" /><span className={'pop-badge '+(isLive('Pune')?'pop-live':'pop-soon')}>{cityStatus('Pune')}</span><span className="pop-overlay"><span className="pop-city">PUNE</span><span className="pop-count">{liveCount('Pune')}</span></span></button>
+<button type="button" className="pop-card" data-popcity="Bengaluru" disabled={summary.isPending} onClick={() => openCity("Bengaluru")} aria-pressed="false" style={{background: "linear-gradient(145deg,#2c3e50,#18222d)"}}><img src="/images/cities/bengaluru.webp" alt="Vidhana Soudha landmark in Bengaluru" loading="lazy" decoding="async" /><span className={'pop-badge '+(isLive('Bengaluru')?'pop-live':'pop-soon')}>{cityStatus('Bengaluru')}</span><span className="pop-overlay"><span className="pop-city">BENGALURU</span><span className="pop-count">{liveCount('Bengaluru')}</span></span></button>
 <button type="button" className="pop-card" data-popcity="Mumbai" onClick={() => openCity("Mumbai")} aria-pressed="false" style={{background: "linear-gradient(145deg,#4b382a,#241c17)"}}><img src="/images/cities/mumbai.webp" alt="Gateway of India landmark in Mumbai" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">MUMBAI</span><span className="pop-count">Join waitlist</span></span></button>
 <button type="button" className="pop-card" data-popcity="Hyderabad" onClick={() => openCity("Hyderabad")} aria-pressed="false" style={{background: "linear-gradient(145deg,#3f372c,#1d1a16)"}}><img src="/images/cities/hyderabad.webp" alt="Charminar landmark in Hyderabad" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">HYDERABAD</span><span className="pop-count">Join waitlist</span></span></button>
 <button type="button" className="pop-card" data-popcity="Delhi NCR" onClick={() => openCity("Delhi NCR")} aria-pressed="false" style={{background: "linear-gradient(145deg,#4f3b28,#221a13)"}}><img src="/images/cities/delhi-ncr.webp" alt="India Gate landmark in Delhi NCR" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">DELHI NCR</span><span className="pop-count">Join waitlist</span></span></button>
 <button type="button" className="pop-card" data-popcity="Chennai" onClick={() => openCity("Chennai")} aria-pressed="false" style={{background: "linear-gradient(145deg,#3d362d,#1e1b18)"}}><img src="/images/cities/chennai.webp" alt="Shore Temple heritage landmark near Chennai" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">CHENNAI</span><span className="pop-count">Join waitlist</span></span></button></div>
 </section>
-<section className="wrap" id="explore">
-<div className="between sectionTitle"><h2 id="heading">Featured homes in Pune</h2><div className="broker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2l9 4v6q-1 7-9 10-8-3-9-10V6ZM8 12l3 3 5-6"/></svg> Honest cost · Direct first</div></div>
-<Featured />
-</section>
+<FeaturedSection city={cities.pune}/>
+{isLive('Bengaluru')&&<FeaturedSection city={cities.bengaluru}/>}
 <Flatmates />
 <section className="lower-band" id="buddies" aria-labelledby="buddiesHeading">
     <div className="inside split-layout"><div className="editor-rail"><div>

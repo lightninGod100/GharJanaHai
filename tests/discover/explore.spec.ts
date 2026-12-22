@@ -37,19 +37,24 @@ for (const width of [1440, 390]) {
         }).toBe(true)
       }
       await sort.selectOption('recommended')
-      expect((await page.locator('#mapcol').boundingBox())!.x).toBeLessThan((await cards.first().boundingBox())!.x)
-      const columns = () => page.locator('#list').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)
-      expect(await columns()).toBe(2)
-      const hide = page.locator('#mapcol').getByRole('button', {name:'Hide map'})
-      await expect(page.locator('.rbar-ctl').getByRole('button', {name:'Show map'})).toHaveCount(0)
-      await hide.click()
-      expect(await columns()).toBe(4)
-      await page.locator('.rbar-ctl').getByRole('button', {name:'Show map'}).click()
-      await expect(hide).toBeVisible()
-    } else await page.getByRole('button', {name:'Show map'}).click()
+    }
+    const columns = () => page.locator('#list').evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)
+    await page.route('https://tiles.openfreemap.org/**', route => route.fulfill({
+      json: { version: 8, sources: {}, layers: [] },
+    }))
+    const show = page.locator('.rbar-ctl').getByRole('button', {name:'Show map'})
+    await expect(page.locator('#mapcol')).toBeHidden()
+    expect(await columns()).toBe(width === 1440 ? 4 : 1)
+    await show.click()
     await expect(page.locator('#map canvas')).toBeVisible()
     await expect(page.locator('#map .pin').first()).toBeAttached()
-    if (width === 390) await page.getByRole('button', {name:'List', exact:true}).click()
+    if (width === 1440) {
+      expect((await page.locator('#mapcol').boundingBox())!.x).toBeLessThan((await cards.first().boundingBox())!.x)
+      expect(await columns()).toBe(2)
+    }
+    await page.getByRole('button', {name:'Hide map', exact:true}).click()
+    await expect(page.locator('#mapcol')).toBeHidden()
+    expect(await columns()).toBe(width === 1440 ? 4 : 1)
     await page.goto('/explore?category=room&max_rent=15000')
     await expect(cards.first()).toBeVisible()
     await expect(page.getByRole('button', {name:'Rooms',exact:true})).toHaveAttribute('aria-pressed','true')
@@ -169,18 +174,20 @@ test('a pin outside the first page opens Details using one listing lookup', asyn
   await page.route('https://tiles.openfreemap.org/**', route => route.fulfill({
     json: { version: 8, sources: {}, layers: [] },
   }))
-  let catalogRequests=0
+  let pinRequests=0
   let detailRequests=0
   page.on('request', request => {
-    if(request.url().endsWith('/rpc/discover'))catalogRequests++
+    if(request.url().endsWith('/rpc/discover')&&request.postDataJSON().p_query.include_pins)pinRequests++
     if(request.url().endsWith('/rpc/listing_detail'))detailRequests++
   })
-  const catalogResponse=page.waitForResponse(response=>response.url().endsWith('/rpc/discover'))
   await page.goto('/explore')
-  const catalog=await (await catalogResponse).json() as {
-    cards:{id:string}[]; pins:{id:string; title:string}[]
-  }
-  const pin=catalog.pins.find(candidate=>!catalog.cards.some(card=>card.id===candidate.id)
+  await expect(page.locator('#list .card').first()).toBeVisible()
+  const ids=await page.locator('#list .card').evaluateAll(cards=>cards.map(card=>card.id.replace('card-','')))
+  const pinsResponse=page.waitForResponse(response=>response.url().endsWith('/rpc/discover')&&
+    response.request().postDataJSON().p_query.include_pins)
+  await page.getByRole('button', {name:'Show map'}).click()
+  const catalog=await (await pinsResponse).json() as {pins:{id:string; title:string}[]}
+  const pin=catalog.pins.find(candidate=>!ids.includes(candidate.id)
     && catalog.pins.filter(other=>other.title===candidate.title).length===1)!
   const marker=page.locator('#map .pin').and(page.getByRole('button',{name:pin.title,exact:true}))
   await expect(marker).toBeAttached()
@@ -194,7 +201,7 @@ test('a pin outside the first page opens Details using one listing lookup', asyn
   await expect(page.locator('#list .card.sel, #list .card.hl')).toHaveCount(0)
   await preview.getByRole('link',{name:/^Details/}).click()
   await expect(page.getByRole('dialog',{name:pin.title,exact:true})).toBeVisible()
-  expect(catalogRequests).toBe(1)
+  expect(pinRequests).toBe(1)
   expect(detailRequests).toBe(1)
 })
 
@@ -295,7 +302,7 @@ for (const width of [1440, 390]) {
     devEnv()
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
     await page.goto('/explore')
-    if (width === 390) await page.getByRole('button', { name: 'Show map' }).click()
+    await page.getByRole('button', { name: 'Show map' }).click()
 
     const map = page.locator('#mapcol')
     const expand = map.getByRole('button', { name: 'Expand map fullscreen' })

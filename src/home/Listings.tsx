@@ -6,14 +6,15 @@ import { ProtectedLink } from '../auth/ProtectedLink'
 import { categories, fetchCatalog, fetchDetail, formatCatalogDate, formatMoney, precisionLabel, PUNE_EXTENT, type Card } from '../discover/catalog'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { photoURL } from '../connect/data'
+import { cities, type CityConfig } from '../cities'
 
-function useVacancies(category: 'room' | null, limit: number, excludeCommercialPortals = false) {
-  return useQuery({ queryKey: ['home','vacancies',category,limit,excludeCommercialPortals], queryFn: async ({signal}) => {
+function useVacancies(city: CityConfig, category: 'room' | null, limit: number, excludeCommercialPortals = false) {
+  return useQuery({ queryKey: ['home','vacancies',city.slug,category,limit,excludeCommercialPortals], queryFn: async ({signal}) => {
     const cards: Card[] = []
     let cursor: Awaited<ReturnType<typeof fetchCatalog>>['next_cursor'] = null
     let pages = 0
     do {
-      const page = await fetchCatalog(PUNE_EXTENT, category, {}, cursor, signal, { include_pins: false, page_size: 24 })
+      const page = await fetchCatalog(city.slug === 'pune' ? PUNE_EXTENT : city.extent, category, {}, cursor, signal, { include_pins: false, page_size: 24 })
       pages += 1
       const vacancies = page.cards.filter(c => c.kind === 'vacancy' && !c.is_demo && c.rent_inr !== null)
       if (excludeCommercialPortals) {
@@ -65,8 +66,9 @@ function ListingCard({card, edge, visible}: {card: Card; edge?: string; visible:
   </article>
 }
 
-export function Featured() {
-  const query = useVacancies(null, 10, true)
+export function Featured({city}: {city: CityConfig}) {
+  const query = useVacancies(city, null, 10, true)
+  const suffix = city.slug === 'pune' ? '' : '-' + city.slug
   const cards = query.data ?? []
   const total = cards.length + (cards.length > 0 ? 1 : 0)
   const track = useRef<HTMLDivElement>(null)
@@ -88,13 +90,13 @@ export function Featured() {
   const max = Math.max(0, total - layout.per)
   const current = Math.min(index,max)
   const step = (dir: number) => setIndex(prev => Math.min(max, Math.max(0, Math.min(prev, max) + dir)))
-  return <div className="carousel-wrap" id="carouselWrap">
+  return <div className="carousel-wrap" id={'carouselWrap'+suffix}>
     <button className="car-arrow car-prev" hidden={current <= 0} onClick={() => step(-1)} aria-label="Previous properties">←</button>
-    <div className="carousel-viewport" id="carViewport"><div className="grid track" id="carTrack" aria-live="polite" ref={track} style={{ transform: `translateX(-${Math.round(current * layout.stride)}px)` }}>
+    <div className="carousel-viewport" id={'carViewport'+suffix}><div className="grid track" id={'carTrack'+suffix} aria-live="polite" ref={track} style={{ transform: `translateX(-${Math.round(current * layout.stride)}px)` }}>
       {cards.map((card,i) => <ListingCard key={card.id} card={card} visible={i >= current && i < current + layout.per} edge={i === current ? 'left' : i === current + layout.per - 1 ? 'right' : undefined}/>)}
-      {cards.length > 0 && <Link className="card pune-more" to="/explore?city=pune" inert={cards.length >= current + layout.per}>
-        <h3>See all Pune homes</h3>
-        <span>Explore Pune &rarr;</span>
+      {cards.length > 0 && <Link className="card pune-more" to={'/explore?city='+city.slug} inert={cards.length >= current + layout.per}>
+        <h3>{city.slug === 'pune' ? 'See all Pune homes' : 'View all in ' + city.name}</h3>
+        <span>Explore {city.name} &rarr;</span>
       </Link>}
       {!cards.length && <p className="empty">{query.isPending ? 'Loading homes…' : query.isError ? 'Homes could not be loaded.' : 'No priced homes available.'}</p>}
     </div></div>
@@ -103,7 +105,7 @@ export function Featured() {
 }
 
 export function Flatmates() {
-  const query = useVacancies('room', 12, true)
+  const query = useVacancies(cities.pune, 'room', 12, true)
   const rooms = query.data ?? []
   const [gender,setGender] = useState('All')
   const filtered = (value: string) => rooms.filter(card => value === 'All' || card.gender === value.toLowerCase())

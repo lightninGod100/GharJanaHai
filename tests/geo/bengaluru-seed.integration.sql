@@ -2,6 +2,9 @@
 \set ON_ERROR_STOP on
 begin;
 
+-- Exercise pre-launch visibility even when the launch migration is installed.
+update private.cities set public_enabled = false where slug = 'bengaluru';
+
 create temporary view bengaluru_seed_state as
 select jsonb_build_object(
   'city', to_jsonb(c),

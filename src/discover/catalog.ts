@@ -136,7 +136,7 @@ async function request(name: 'discover' | 'listing_detail' | 'city_summary', pay
   if (!supabase) throw new Error('Set the hosted Supabase URL and publishable key to load the catalog.')
   const query = supabase.rpc(name, payload)
   const { data, error } = await (signal ? query.abortSignal(signal) : query)
-  if (error) throw new Error('The Pune catalog could not be loaded. Try again.')
+  if (error) throw new Error('The catalog could not be loaded. Try again.')
   return data
 }
 

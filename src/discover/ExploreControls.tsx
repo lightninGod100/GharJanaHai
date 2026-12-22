@@ -5,7 +5,8 @@ import { useQuery } from '@tanstack/react-query'
 import type { Hub } from '../commute/data'
 import { citySummaryOptions, type Filters, type Category } from './catalog'
 import { Icon } from './ExploreIcon'
-import { puneLocalities } from '../puneLocalities'
+import { Link } from 'react-router-dom'
+import type { CityConfig } from '../cities'
 
 export function normalizeLocation(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
@@ -55,9 +56,9 @@ export function readFilters(params:URLSearchParams): Filters {
   return f
 }
 type Change = (values:Record<string,string | null>)=>void
-type Props={children?:ReactNode;category:Category|null;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
+type Props={city:CityConfig;children?:ReactNode;category:Category|null;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
   onHub:(hub:Hub)=>void;onLocation:(query:string|null)=>void;onPlace:()=>void;count:number;inert?:boolean}
-export function ExploreControls({category,filters,params,update,clear,hubs,office,onHub,onLocation,onPlace,count,inert,children}:Props) {
+export function ExploreControls({city:activeCity,category,filters,params,update,clear,hubs,office,onHub,onLocation,onPlace,count,inert,children}:Props) {
   const cities=useQuery(citySummaryOptions)
   const [locationInput,setLocationInput]=useState('')
   const [pop,setPop]=useState('')
@@ -99,7 +100,7 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
   }
   const strict=Object.keys(filters).filter(k=>!['min_rent','max_rent'].includes(k)).length
   const city=<button className="city-pill" aria-expanded={pop==='city'} onClick={e=>open(e,'city')}>
-    <i className="dot"/>Pune<span className="sep">·</span><span className="live">{cities.data?.find(c=>c.slug==='pune')?.live_count??'…'} live</span><Icon name="chevron"/></button>
+    <i className="dot"/>{activeCity.name}<span className="sep">·</span><span className="live">{cities.data?.find(c=>c.slug===activeCity.slug)?.live_count??'…'} live</span><Icon name="chevron"/></button>
   const budget=filters.min_rent!==undefined||filters.max_rent!==undefined
   const social = filters.source_type === 'social'
   const query = params.get('q')?.trim()
@@ -108,7 +109,7 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
   const hasLocation = !!(locationLabel || params.get('pin'))
   const locationTerm = locationInput.trim()
   const searchTerm = normalizeLocation(locationTerm)
-  const matchingLocalities = puneLocalities.filter(locality=>normalizeLocation(locality).includes(searchTerm))
+  const matchingLocalities = activeCity.localities.filter(locality=>normalizeLocation(locality).includes(searchTerm))
   const matchingHubs = hubs.filter(h=>normalizeLocation(h.name).includes(searchTerm)||normalizeLocation(h.slug).includes(searchTerm))
   function selectLocation(value: string|null) {
     onLocation(value)
@@ -166,20 +167,27 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
       <div className="dr-foot"><button className="btn text" onClick={clear}>Clear all</button><span className="grow"/><button className="btn dark" onClick={close}>Show {count} homes</button></div></div></>:
       pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} inert={inert} className={'pop'+(pop==='office'?' location-pop':'')} role="dialog"
       aria-label={pop==='office'?'Location':pop} style={pop==='office'?{...pos,'--location-top':pos.top+'px'} as CSSProperties:pos}>
-      {pop==='city'&&<><h4>Cities</h4><p className="hint">GharJanaHai is live in Pune.</p>{cities.data?.map(c=><a key={c.slug} className="city-row" href="/#popular-cities"><b>{c.name}</b><span className={c.public_enabled?'tag-live':'soon'}>{c.public_enabled?c.live_count+' live':'Coming soon'}</span></a>)}</>}
+      {pop==='city'&&<><h4>Cities</h4>{cities.data?.map(c=><Link key={c.slug} className="city-row"
+        to={c.public_enabled?'/explore?city='+c.slug:'/#popular-cities'}
+        state={c.public_enabled?undefined:{waitlistCity:c.name}}
+        aria-current={c.slug===activeCity.slug?'page':undefined} onClick={close}>
+        <b>{c.name}</b><span className={c.public_enabled?'tag-live':'soon'}>{c.public_enabled?c.live_count+' live':'Join waitlist'}</span>
+      </Link>)}</>}
       {pop==='office'&&<form onSubmit={e=>{e.preventDefault();if(locationTerm)selectLocation(locationTerm)}}>
-        <h4>Location</h4><p className="hint">Search any Pune locality, IT hub, or drop a pin on the map.</p>
-        <input className="location-search" type="search" aria-label="Search Pune locations"
-          placeholder="Search Viman Nagar, Baner, EON IT Park…" value={locationInput} onChange={e=>setLocationInput(e.target.value)}/>
+        <h4>Location</h4><p className="hint">Search a {activeCity.name} locality, IT hub, or drop a pin on the map.</p>
+        <input className="location-search" type="search" aria-label={'Search '+activeCity.name+' locations'}
+          placeholder={'Search '+activeCity.localities.slice(0,2).join(', ')+'…'} value={locationInput} onChange={e=>setLocationInput(e.target.value)}/>
         <div className="location-options">
           {locationTerm&&<button className="hub-row" type="submit">Search '{locationTerm}'</button>}
-          {matchingLocalities.length>0&&<div className="hub-group"><span>Popular Pune localities</span>
+          {matchingLocalities.length>0&&<div className="hub-group"><span>Popular {activeCity.name} localities</span>
             {matchingLocalities.map(locality=><button className="locality-row" type="button" key={locality}
               aria-pressed={query===locality} onClick={()=>selectLocation(locality)}>{locality}</button>)}
           </div>}
-          {['West Pune','East / Central Pune'].map((group,index)=>{
-            const regionalHubs=matchingHubs.filter(h=>/hinjewadi|baner/.test(h.slug)===!index)
-            return regionalHubs.length>0&&<div className="hub-group" key={group}><span>{group}</span>
+          {activeCity.hubGroups.map(group=>{
+            const regionalHubs=matchingHubs.filter(h=>group.match
+              ? group.match.test(h.slug)
+              : !activeCity.hubGroups.some(other=>other.match?.test(h.slug)))
+            return regionalHubs.length>0&&<div className="hub-group" key={group.label}><span>{group.label}</span>
               {regionalHubs.map(h=><button className="hub-row" type="button" key={h.slug} aria-pressed={office===h.name}
                 onClick={()=>{onHub(h);close()}}>{h.name}<small>Commute estimates</small></button>)}
             </div>

@@ -138,7 +138,8 @@ svg{flex:none}
 
 /* ---------- Workspace (Map LEFT, Cards RIGHT, balanced framing) ---------- */
 .ws{display:grid;grid-template-columns:minmax(420px,45fr) minmax(0,55fr);gap:24px;max-width:1600px;margin:0 auto;padding:22px 28px 48px;align-items:start}
-.ws.nomap{grid-template-columns:minmax(0,1fr);gap:0}
+:scope.nomap :is(.cmd-row,.chips,.dev-rail){max-width:1240px}
+.ws.nomap{max-width:1240px;grid-template-columns:minmax(0,1fr);gap:0}
 .ws.nomap .mapcol{display:none}
 .feed{padding:2px 0 110px;min-width:0}
 .rbar{display:flex;align-items:flex-end;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-bottom:14px}
@@ -230,7 +231,7 @@ svg{flex:none}
 .map-ico-btn.armed{background:var(--gold);border-color:var(--ink)}
 .map-tip{position:absolute;right:calc(100% + 8px);top:50%;transform:translateY(-50%);padding:5px 9px;border-radius:999px;background:#1b1814;color:#fff;font-size:12px;font-weight:650;line-height:1.4;white-space:nowrap;visibility:hidden;pointer-events:none}
 .map-ico-btn:hover .map-tip,.map-ico-btn:focus-visible .map-tip{visibility:visible}
-.map-hide-btn,.map-close-btn{position:absolute;top:12px;right:12px;z-index:32}
+.map-close-btn{position:absolute;top:12px;right:12px;z-index:32}
 .map-close-btn{width:38px;height:38px;border-radius:50%;font-size:22px;line-height:1}
 .map-close-btn:hover{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .mapcol{position:sticky;top:calc(var(--top) + 18px);height:calc(100vh - var(--top) - 36px);min-height:520px;max-height:840px;min-width:0;overflow:hidden;border:1px solid var(--line);border-radius:20px;background:#e4e9df;box-shadow:var(--soft)}
@@ -290,11 +291,7 @@ svg{flex:none}
 .mini .heart svg{width:15px;height:15px}
 
 /* ---------- Dock (compare tray over RIGHT cards + mobile map pill) ---------- */
-.dock{position:fixed;right:0;bottom:22px;width:55%;z-index:70;display:flex;justify-content:center;gap:10px;pointer-events:none}
-:scope.nomap .dock{width:100%}
-.dock>*{pointer-events:auto}
-.pill-dark{display:none;height:48px;padding:0 20px;border-radius:999px;background:var(--ink);color:#fff;font-weight:700;font-size:14.5px;align-items:center;gap:8px;box-shadow:0 12px 28px -10px rgba(27,24,20,.7)}
-.pill-dark svg{width:17px;height:17px}
+.map-mobile-hide{position:absolute;top:12px;left:12px;z-index:32}
 .tray{height:48px;padding:0 8px 0 16px;border-radius:999px;background:var(--paper);border:1px solid var(--ink);display:inline-flex;align-items:center;gap:10px;font-weight:700;font-size:14px;box-shadow:0 12px 28px -12px rgba(27,24,20,.55);animation:rise .25s ease}
 .tray[hidden]{display:none}
 .tray svg{width:16px;height:16px;color:var(--sienna)}
@@ -425,7 +422,6 @@ svg{flex:none}
   .rbar-ctl{width:100%}
   .sort{flex:1}
   .sort select{flex:1;min-width:0}
-  #mapToggle{display:none}
   .list,.ws.nomap .list{grid-template-columns:minmax(0,1fr);gap:16px}
   .card,.ws.nomap .card{grid-template-columns:minmax(0,1fr)}
   .ph,.ws.nomap .ph{min-height:0;aspect-ratio:16/10}
@@ -439,8 +435,6 @@ svg{flex:none}
   :scope.mmap{overflow:hidden}
   .legend{display:none}
   .mini{left:10px;right:10px;width:auto;bottom:84px}
-  .dock{left:0;right:0;width:100%;bottom:18px;padding:0 12px}
-  .pill-dark{display:inline-flex}
   .tray{padding:0 6px 0 13px;font-size:13px;gap:8px}
   .tray .tlabel{display:none}
   .pop{left:0!important;right:0;top:auto!important;bottom:0;width:100%;max-width:none;border-radius:22px 22px 0 0;padding:20px 18px 26px;max-height:80vh;overflow-y:auto}
