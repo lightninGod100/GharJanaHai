@@ -2,6 +2,12 @@
 
 Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Check the participant kit for the required submission format. [Official event page](https://www.geeksforgeeks.org/build-with-codex)
 
+## 2026-12-22 Expanded Pune portal polling
+
+- Enabled ten verified pages for MagicBricks, NoBroker flats and NextFlat. NoBroker PGs and both FlatMate feeds use 12 locality searches plus the city page. Each poll deduplicates listing IDs, waits 350 ms between requests, and stops paging on empty or repeated results. Access denials still pause a source and preserve earlier candidates.
+- The robots.txt-checked, read-only dry run found these unique candidate counts before and after expansion. MagicBricks 30 → 300, NoBroker flats 20 → 200, NoBroker PGs 20 → 248, FlatMate flats 20 → 196, FlatMate PGs 20 → 184, and NextFlat 20 → 200. MagicBricks' verified recency filter returned source dates from 20–22 December UTC. NextFlat was already newest-first. The sampled NoBroker and FlatMate sort parameters did not establish date ordering. Candidate counts precede database deduplication and publication checks.
+- Typecheck, changed-file ESLint, the production build, and 118 focused Vitest tests passed. Scratch PostgreSQL 17 verified that the migration updates the six enabled portal configs and preserves disabled and unrelated sources. Rollout remains local.
+
 ## 2026-12-22 Automated poll activity
 
 - Added a dev-only live poll history to Recent Activity on /analytics. Both tabs respect the Source filter. Automated Polls updates every 30 seconds and shows per-run item counts, current curator outcomes, duration, and sanitized failure status.

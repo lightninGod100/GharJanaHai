@@ -43,7 +43,7 @@ export type RawCandidate = {
 type SourceConfig = Record<string, unknown>
 export type Cursor = { last_id: number | string }
 type ConnectorResult = {
-  status: 'ok' | 'blocked' | 'failed' | 'skipped'
+  status: 'ok' | 'partial' | 'blocked' | 'failed' | 'skipped'
   httpStatus: number | null
   pauseReason?: string
   error?: string
@@ -652,74 +652,146 @@ async function fetchRentMeUpDetails(
 
 const portal = {
   flatmate_pune: {
-    url: 'https://www.flatmate.in/flats-for-rent-in-pune', access: 'Login required on FlatMate.in', parse: parseFlatMate,
+    url: 'https://www.flatmate.in/flats-for-rent-in-pune', localityPath: /^\/flats-for-rent-in-[a-z]+(?:-[a-z]+)*-pune$/, access: 'Login required on FlatMate.in', parse: parseFlatMate,
   },
   flatmate_pg_pune: {
-    url: 'https://www.flatmate.in/pg-in-pune', access: 'Login required on FlatMate.in',
+    url: 'https://www.flatmate.in/pg-in-pune', localityPath: /^\/pg-in-[a-z]+(?:-[a-z]+)*-pune$/, access: 'Login required on FlatMate.in',
     parse: (html: string, access: string, today: string) => parseFlatMate(html, access, today, 'pg'),
   },
   nobroker_pune: {
-    url: 'https://www.nobroker.in/flats-for-rent-in-pune_pune', access: 'Login required on NoBroker', parse: parseNoBroker,
+    url: 'https://www.nobroker.in/flats-for-rent-in-pune_pune', pageParam: 'pageNo', access: 'Login required on NoBroker', parse: parseNoBroker,
   },
   nobroker_pg_pune: {
-    url: 'https://www.nobroker.in/pg-in-pune_pune', access: 'Login required on NoBroker',
+    url: 'https://www.nobroker.in/pg-in-pune_pune', localityPath: /^\/pg-in-[a-z]+(?:_[a-z]+)*_pune$/, access: 'Login required on NoBroker',
     parse: (html: string, access: string, today: string) => parseNoBroker(html, access, today, 'pg'),
   },
   magicbricks_pune: {
     url: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune',
-    access: 'Public listing on MagicBricks', parse: parseMagicBricks,
+    freshUrl: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune&postedSince=1',
+    pageParam: 'page', access: 'Public listing on MagicBricks', parse: parseMagicBricks,
   },
   rentmeup_pune: {
     url: rentMeUpOrigin + '/flats-and-rooms-in-pune', access: 'Public listing on RentMeUp', fetchDetails: fetchRentMeUpDetails,
   },
   nextflat_pune: {
     url: 'https://nextflat.in/flats/flats-in-pune',
-    access: 'Public listing on NextFlat', parse: parseNextFlat,
+    pageParam: 'path', access: 'Public listing on NextFlat', parse: parseNextFlat,
   },
+}
+
+type Portal = (typeof portal)[keyof typeof portal]
+
+function portalSearchUrls(source: Portal, config: SourceConfig) {
+  const configured = textValue(config.url).replace(/\/$/, '') || source.url
+  const extra = config.urls ?? []
+  if (!Array.isArray(extra) || extra.length > 12) return null
+  const base = new URL(source.url)
+  const urls = new Set<string>()
+  for (const value of [configured, ...extra]) {
+    let url: URL
+    try { url = new URL(textValue(value).replace(/\/$/, '')) } catch { return null }
+    if (url.origin !== base.origin || url.username || url.password || url.href.includes('#')) return null
+    const isLocality = 'localityPath' in source && !url.search && source.localityPath.test(url.pathname)
+    const isFreshSearch = 'freshUrl' in source && url.href === source.freshUrl
+    if (url.href !== base.href && !isLocality && !isFreshSearch) return null
+    urls.add(url.href)
+  }
+  return [...urls]
+}
+
+function portalPageUrl(url: string, page: number, pageParam: string) {
+  if (page === 1) return url
+  if (pageParam === 'path') return url + '/page/' + page
+  const next = new URL(url)
+  next.searchParams.set(pageParam, String(page))
+  return next.href
+}
+
+function waitBetweenPortalRequests(signal?: AbortSignal) {
+  return new Promise<void>(resolve => {
+    const done = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', done)
+      resolve()
+    }
+    const timer = setTimeout(done, 350)
+    signal?.addEventListener('abort', done, { once: true })
+  })
 }
 
 export async function fetchPortalSearch(
   handle: string, config: SourceConfig, fetcher: typeof fetch = fetch,
   backfill?: NextFlatBackfill,
   alreadyIngested?: (ids: string[]) => Promise<ReadonlySet<string>>,
+  budgetSignal?: AbortSignal,
 ): Promise<ConnectorResult> {
   if (!Object.hasOwn(portal, handle)) return failed('Unknown portal connector')
   const source = portal[handle as keyof typeof portal]
-  const configured = textValue(config.url).replace(/\/$/, '')
-  if (configured && configured !== source.url) return failed('Invalid portal search URL')
+  const urls = portalSearchUrls(source, config)
+  if (!urls) return failed('Invalid portal search URL')
   if (backfill && (handle !== 'nextflat_pune' || !isNextFlatBackfill(backfill))) return failed('Invalid NextFlat backfill page')
-  const url = backfill && backfill.page > 1 ? source.url + '/page/' + backfill.page : source.url
+  const pageParam = 'pageParam' in source ? source.pageParam : ''
+  const cap = config.max_pages
+  const maxPages = pageParam && typeof cap === 'number' && Number.isInteger(cap) ? Math.min(10, Math.max(1, cap)) : 1
+  const access = accessFrom(config, source.access)
+  const today = new Date().toISOString()
+  const items = new Map<string, RawCandidate>()
+  let httpStatus: number | null = null
+  let requested = false
+
+  const partial = (error: string): ConnectorResult => ({ status: 'partial', httpStatus, error, items: [...items.values()] })
   try {
-    const response = await fetcher(url, {
-      headers: backfill ? { Accept: 'text/html' } : portalHeaders, signal: AbortSignal.timeout(12_000), redirect: 'manual',
-    })
-    if (denied.has(response.status)) return blocked('Portal returned HTTP ' + response.status, response.status)
-    const html = await response.text()
-    if (boundary.test(handle === 'rentmeup_pune' ? html.match(/<title[^>]*>[^<]*/i)?.[0] ?? '' : html)) return blocked('Portal returned an access challenge', response.status)
-    if (!response.ok) return failed('Portal returned HTTP ' + response.status, response.status)
-    const access = accessFrom(config, source.access)
-    const today = new Date().toISOString()
-    if (backfill) {
-      const rows = extractNextFlatResults(html)
-      if (!rows.length) return failed('No NextFlat page data found', response.status)
-      const cutoff = Date.parse(backfill.postedSince)
-      const date = (row: unknown) => isRecord(row) ? Date.parse(textValue(row.created_at)) : NaN
-      const recent = rows.filter(row => date(row) >= cutoff && date(row) <= Date.parse(today))
-      return {
-        status: 'ok', httpStatus: response.status, olderPage: rows.every(row => date(row) < cutoff),
-        items: parseNextFlat(html, access, today, recent),
+    for (const url of backfill ? [source.url] : urls) {
+      for (let page = 1; page <= (backfill ? 1 : maxPages); page++) {
+        budgetSignal?.throwIfAborted()
+        if (requested) await waitBetweenPortalRequests(budgetSignal)
+        budgetSignal?.throwIfAborted()
+        const timeout = AbortSignal.timeout(12_000)
+        const signal = budgetSignal ? AbortSignal.any([budgetSignal, timeout]) : timeout
+        requested = true
+        const response = await fetcher(portalPageUrl(url, backfill?.page ?? page, pageParam), {
+          headers: backfill ? { Accept: 'text/html' } : portalHeaders, signal, redirect: 'manual',
+        })
+        httpStatus = response.status
+        if (denied.has(httpStatus)) {
+          return { ...blocked('Portal returned HTTP ' + httpStatus, httpStatus), items: [...items.values()] }
+        }
+        const html = await response.text()
+        if (boundary.test(handle === 'rentmeup_pune' ? html.match(/<title[^>]*>[^<]*/i)?.[0] ?? '' : html)) {
+          return { ...blocked('Portal returned an access challenge', httpStatus), items: [...items.values()] }
+        }
+        if (!response.ok) {
+          const error = 'Portal returned HTTP ' + httpStatus
+          return items.size ? partial(error) : failed(error, httpStatus)
+        }
+        if (backfill) {
+          const rows = extractNextFlatResults(html)
+          if (!rows.length) return failed('No NextFlat page data found', httpStatus)
+          const cutoff = Date.parse(backfill.postedSince)
+          const date = (row: unknown) => isRecord(row) ? Date.parse(textValue(row.created_at)) : NaN
+          const recent = rows.filter(row => date(row) >= cutoff && date(row) <= Date.parse(today))
+          return {
+            status: 'ok', httpStatus, olderPage: rows.every(row => date(row) < cutoff),
+            items: parseNextFlat(html, access, today, recent),
+          }
+        }
+        if ('fetchDetails' in source) return await source.fetchDetails(html, access, httpStatus, fetcher, alreadyIngested)
+        const previousSize = items.size
+        for (const item of await source.parse(html, access, today)) {
+          if (items.has(item.external_id)) continue
+          if (item.structured && item.structured.bhk === null) {
+            const slugText = new URL(item.canonical_url).pathname.replace(/%20|[-_/]/g, ' ')
+            item.structured.bhk = bhkFromText(item.raw_text) ?? bhkFromText(slugText)
+          }
+          items.set(item.external_id, item)
+        }
+        if (items.size === previousSize) break
       }
     }
-    if ('fetchDetails' in source) return await source.fetchDetails(html, access, response.status, fetcher, alreadyIngested)
-    const items = await source.parse(html, access, today)
-    for (const item of items) {
-      if (!item.structured || item.structured.bhk !== null) continue
-      const slugText = new URL(item.canonical_url).pathname.replace(/%20|[-_/]/g, ' ')
-      item.structured.bhk = bhkFromText(item.raw_text) ?? bhkFromText(slugText)
-    }
-    return { status: 'ok', httpStatus: response.status, items }
+    return { status: 'ok', httpStatus, items: [...items.values()] }
   } catch {
-    return failed('Portal request failed')
+    if (budgetSignal?.aborted) return partial('Portal polling time budget reached')
+    return items.size ? partial('Portal request failed') : failed('Portal request failed')
   }
 }
 

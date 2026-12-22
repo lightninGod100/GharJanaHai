@@ -60,6 +60,9 @@ type ItemResult = { stage: ItemStage; listingId?: string }
 const encoder = new TextEncoder()
 const kolkata = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', dateStyle: 'short' })
 const maxItems = 15
+const expandedPortalMaxItems = 40
+const portalCollectionTimeoutMs = 50_000
+const pollWorkTimeoutMs = 100_000
 
 const buddyTagLabels: Record<string, string> = {
   semi_furnished: 'Semi-furnished',
@@ -180,13 +183,17 @@ export function createIngestProcessor(config: IngestConfig) {
     apikey: config.serviceKey,
     ...(!config.serviceKey.startsWith('sb_secret_') && { Authorization: 'Bearer ' + config.serviceKey }),
   }
-  const rpc: Rpc = async (name, params = {}) => {
+  const callRpc = async (name: string, params: object = {}, budget?: AbortSignal): Promise<unknown> => {
+    const timeout = AbortSignal.timeout(5_000)
     const response = await send(config.url + '/rest/v1/rpc/' + name, {
-      method: 'POST', headers, body: JSON.stringify(params), signal: AbortSignal.timeout(5_000),
+      method: 'POST', headers, body: JSON.stringify(params),
+      signal: budget ? AbortSignal.any([timeout, budget]) : timeout,
     })
     if (!response.ok) throw new Error(name + ' failed')
     return response.json() as Promise<unknown>
   }
+
+  const rpc: Rpc = callRpc
 
   async function processCandidate(
     source: { source_id: string; run_id: string | null },
@@ -195,8 +202,11 @@ export function createIngestProcessor(config: IngestConfig) {
     },
     localities: Locality[],
     stats: Pick<Stats, 'llm_calls' | 'llm_tokens' | 'geocode_calls'>, providerFetch: typeof fetch,
-    { skipSourceFetch = false, chromeLinkHeal = false } = {},
+    { skipSourceFetch = false, chromeLinkHeal = false, budgetSignal }: {
+      skipSourceFetch?: boolean; chromeLinkHeal?: boolean; budgetSignal?: AbortSignal
+    } = {},
   ): Promise<ItemResult | { defer: string; failed?: boolean }> {
+    const rpc: Rpc = (name, params) => callRpc(name, params, budgetSignal)
     const text = candidate.raw_text.slice(0, 12_000)
     const rawText = redactPhones(text).slice(0, 12_000)
     const normalized = normText(text)
@@ -449,12 +459,21 @@ export function createIngestPollHandler(config: IngestConfig) {
       if (!['tg_channel', 'portal_search', 'reddit_api'].includes(source.kind)) {
         throw new Error('Unsupported pull source kind')
       }
+      const supportedPortal = source.kind === 'portal_search' &&
+        /^(nobroker|magicbricks|nextflat|flatmate)_/.test(source.handle)
+      const expandedPortal = supportedPortal && (
+        (typeof source.config.max_pages === 'number' && source.config.max_pages > 1) ||
+        (Array.isArray(source.config.urls) && source.config.urls.length > 0)
+      )
+      const collectionSignal = expandedPortal && !backfill
+        ? AbortSignal.any([budgetSignal, AbortSignal.timeout(portalCollectionTimeoutMs)]) : budgetSignal
+      const itemLimit = backfill ? 20 : expandedPortal ? expandedPortalMaxItems : maxItems
       const result = rentMeUpCandidate
         ? { status: 'ok' as const, items: [rentMeUpCandidate], httpStatus: 200 }
         : source.kind === 'tg_channel'
         ? await fetchTelegramChannel(source.handle, source.config, source.cursor, providerFetch)
         : source.kind === 'portal_search'
-          ? await fetchPortalSearch(source.handle, source.config, providerFetch, backfill, alreadyIngested)
+          ? await fetchPortalSearch(source.handle, source.config, providerFetch, backfill, alreadyIngested, collectionSignal)
           : await fetchRedditOAuth(source.handle, source.config, source.cursor,
             { clientId: config.redditClientId, clientSecret: config.redditClientSecret }, providerFetch)
       stats.http_status = result.httpStatus
@@ -462,30 +481,30 @@ export function createIngestPollHandler(config: IngestConfig) {
       stats.dup_items = result.duplicateItems ?? 0
       stats.fetched = result.items.length + stats.skipped_items + stats.dup_items
       olderPage = result.olderPage === true
+      pauseReason = result.pauseReason ?? null
       if (result.status !== 'ok') {
-        status = result.status === 'blocked' ? 'blocked' : 'failed'
-        pauseReason = result.pauseReason ?? null
+        status = result.status === 'skipped' ? 'failed' : result.status
         stats.error = pauseReason ?? result.error ?? 'Source unavailable'
-      } else {
+      }
+      if (result.status === 'ok' || result.items.length > 0) {
         if (result.failedItems) {
           status = stats.fetched === 0 ? 'failed' : 'partial'
           stats.error = 'RentMeUp detail requests failed: ' + result.failedItems
         }
         // Cursor sources are oldest-first. A cap or a deferred item must not move the cursor past unread posts.
         let processed = 0
-        const supportedPortal = source.kind === 'portal_search' &&
-          /^(nobroker|magicbricks|nextflat|flatmate)_/.test(source.handle)
         const seenAt = new Date().toISOString()
         for (const candidate of result.items) {
-          if (stats.new_items >= (backfill ? 20 : maxItems) || budgetSignal.aborted) {
+          if (stats.new_items >= itemLimit || budgetSignal.aborted) {
             status = 'partial'
+            if (budgetSignal.aborted && !stats.error) stats.error = 'Ingest processing time budget reached'
             break
           }
           const outcome = await processCandidate(source, {
             ...candidate,
             posted_at: supportedPortal && !candidate.source_dated ? null : candidate.posted_at,
             seenAt, allowDateEstimate: supportedPortal && !backfill,
-          }, localities, stats, providerFetch)
+          }, localities, stats, providerFetch, { budgetSignal })
           if ('defer' in outcome) {
             status = outcome.failed && processed === 0 ? 'failed' : 'partial'
             stats.error = outcome.defer
@@ -507,10 +526,14 @@ export function createIngestPollHandler(config: IngestConfig) {
         if (processed === result.items.length && result.nextCursor) cursor = result.nextCursor
       }
     } catch {
-      status = Object.keys(stages).length ? 'partial' : 'failed'
-      stats.error = 'Ingest item processing failed'
+      status = budgetSignal.aborted || Object.keys(stages).length ? 'partial' : 'failed'
+      stats.error = budgetSignal.aborted ? 'Ingest processing time budget reached' : 'Ingest item processing failed'
     }
 
+    if (pauseReason) {
+      status = 'blocked'
+      stats.error = pauseReason
+    }
     let finalized = false
     try {
       finalized = await rpc('ingest_finish_run', {
@@ -546,10 +569,11 @@ export function createIngestPollHandler(config: IngestConfig) {
     const backfill = body.nextflat_backfill
     if (backfill !== undefined && !isNextFlatBackfill(backfill)) return reply({ error: 'Invalid NextFlat backfill request' }, 400)
 
-    const budgetSignal = AbortSignal.timeout(115_000)
-    const providerFetch: typeof fetch = (input, init) => externalFetch(input, {
-      ...init, signal: init?.signal ? AbortSignal.any([init.signal, budgetSignal]) : budgetSignal,
+    const withBudget = (budget: AbortSignal): typeof fetch => (input, init) => externalFetch(input, {
+      ...init, signal: init?.signal ? AbortSignal.any([init.signal, budget]) : budget,
     })
+    const budgetSignal = AbortSignal.timeout(115_000)
+    const providerFetch = withBudget(budgetSignal)
     if (body.action === 'rentmeup_bangalore_archive') {
       if (!config.rentMeUpArchive) return reply({ error: 'RentMeUp archive unavailable' }, 503)
       try {
@@ -589,6 +613,9 @@ export function createIngestPollHandler(config: IngestConfig) {
         return reply({ error: 'RentMeUp detail unavailable' }, 502)
       }
     }
+    // Leave time for the finish and purge RPCs after the regular poll stops.
+    const pollSignal = AbortSignal.any([budgetSignal, AbortSignal.timeout(pollWorkTimeoutMs)])
+    const pollFetch = withBudget(pollSignal)
     let sources: Source[]
     let localities: Locality[]
     try {
@@ -611,7 +638,7 @@ export function createIngestPollHandler(config: IngestConfig) {
       return reply({ status }, !run.finalized || run.status !== 'ok' ? 503 : 200)
     }
 
-    const runs = await Promise.all(sources.map((source) => runSource(source, localities, budgetSignal, providerFetch, backfill)))
+    const runs = await Promise.all(sources.map((source) => runSource(source, localities, pollSignal, pollFetch, backfill)))
     const summary = runs.reduce((total, run) => ({
       fetched: total.fetched + run.fetched, new_items: total.new_items + run.new_items,
       dup_items: total.dup_items + run.dup_items, skipped_items: total.skipped_items + run.skipped_items,

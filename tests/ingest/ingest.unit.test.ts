@@ -32,7 +32,7 @@ const magicBricks = '<script type="application/ld+json">' + JSON.stringify({
 
 describe('morning listing checks', () => {
   it('records an already-rented source page as a removal candidate', async () => {
-    const rpc = vi.fn(async (name: string, _params?: object) => {
+    const rpc = vi.fn(async (name: string) => {
       if (name === 'claim_live_listing_checks') return [{ id: 'listing', lease: 'lease', source_url: noBrokerUrl }]
       if (name === 'finish_live_listing_check') return true
       throw new Error(name)
@@ -245,6 +245,100 @@ describe('pull connectors', () => {
   })
 })
 
+describe('expanded portal polls', () => {
+  const noBrokerSearch = 'https://www.nobroker.in/flats-for-rent-in-pune_pune'
+  const flatMateSearch = 'https://www.flatmate.in/flats-for-rent-in-pune'
+
+  const noBrokerPage = (...ids: string[]) => new Response(
+    ids.map(id => '<a href="' + noBrokerUrl.replace('/abc/', '/' + id + '/') + '">View flat</a>').join(''),
+  )
+  const flatMatePage = (...ids: string[]) => new Response('<script id="__NEXT_DATA__">' + JSON.stringify({
+    props: { pageProps: { serverData: ids.map(id => ({ id, address: 'Kharadi, Pune' })) } },
+  }) + '</script>')
+
+  it.each([['duplicate', ['one', 'two']], ['empty', []]])(
+    'collects partially overlapping NoBroker pages and stops on a %s page',
+    async (_kind, lastPage) => {
+      const fetcher = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(noBrokerPage('one', 'two'))
+        .mockResolvedValueOnce(noBrokerPage('two', 'three'))
+        .mockResolvedValueOnce(noBrokerPage(...lastPage))
+      const result = await fetchPortalSearch('nobroker_pune', { max_pages: 10 }, fetcher)
+
+      expect(result.status).toBe('ok')
+      expect(result.items.map(item => item.external_id)).toEqual(['one', 'two', 'three'])
+      expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+        noBrokerSearch, noBrokerSearch + '?pageNo=2', noBrokerSearch + '?pageNo=3',
+      ])
+    },
+  )
+
+  it('keeps the MagicBricks freshness filter on subsequent pages', async () => {
+    const url = 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune&postedSince=1'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(magicBricks))
+      .mockResolvedValueOnce(new Response(magicBricks.replace('4d423834393032333837', '4d423834393032333838')))
+    const result = await fetchPortalSearch('magicbricks_pune', { url, max_pages: 2 }, fetcher)
+
+    expect(result.status).toBe('ok')
+    expect(result.items).toHaveLength(2)
+    expect(fetcher.mock.calls.map(([request]) => request)).toEqual([url, url + '&page=2'])
+  })
+
+  it('deduplicates locality results and continues after a locality repeats the city-wide IDs', async () => {
+    const kharadi = 'https://www.flatmate.in/flats-for-rent-in-kharadi-pune'
+    const baner = 'https://www.flatmate.in/flats-for-rent-in-baner-pune'
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(flatMatePage('a', 'b'))
+      .mockResolvedValueOnce(flatMatePage('b', 'a'))
+      .mockResolvedValueOnce(flatMatePage('a', 'c'))
+    const result = await fetchPortalSearch('flatmate_pune', { urls: [kharadi, baner, kharadi] }, fetcher)
+
+    expect(result.status).toBe('ok')
+    expect(result.items.map(item => item.external_id)).toEqual(['a', 'b', 'c'])
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([flatMateSearch, kharadi, baner])
+  })
+
+  it.each([403, 429])('returns collected candidates and the HTTP %d pause reason', async (status) => {
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(noBrokerPage('one'))
+      .mockResolvedValueOnce(new Response('', { status }))
+    const result = await fetchPortalSearch('nobroker_pune', { max_pages: 10 }, fetcher)
+
+    expect(result).toMatchObject({
+      status: 'blocked', httpStatus: status, pauseReason: 'Portal returned HTTP ' + status,
+      items: [{ external_id: 'one' }],
+    })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+  })
+
+  it('keeps candidates when the poll budget aborts an in-flight page', async () => {
+    const budget = new AbortController()
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(noBrokerPage('one'))
+      .mockImplementationOnce(async (_url, init) => {
+        budget.abort()
+        init?.signal?.throwIfAborted()
+        throw new Error('Budget signal was not passed to the request')
+      })
+    const result = await fetchPortalSearch('nobroker_pune', { max_pages: 10 }, fetcher, undefined, undefined, budget.signal)
+
+    expect(result).toMatchObject({ status: 'partial', httpStatus: 200, items: [{ external_id: 'one' }] })
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    expect(fetcher.mock.calls[1]?.[1]?.signal?.aborted).toBe(true)
+  })
+
+  it('rejects a locality URL outside the source search routes before making requests', async () => {
+    const fetcher = vi.fn<typeof fetch>()
+    const result = await fetchPortalSearch('flatmate_pune', {
+      urls: ['https://www.flatmate.in/pg-in-kharadi-pune'],
+    }, fetcher)
+
+    expect(result).toMatchObject({ status: 'failed', items: [] })
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+})
+
 describe('ingest normalization', () => {
   it('normalizes Indian phones, removes them from text and produces a keyed SHA-256 digest', async () => {
     const text = 'Call +91 98765-43210, 09876543210 or ८१२३४ ५६७८९. Ignore 5123456789.'
@@ -379,6 +473,46 @@ describe('ingest poll handler', () => {
     expect(backendFetch).not.toHaveBeenCalled()
     expect(await (await handle(request(secret))).json()).toMatchObject({ new_items: 1, llm_calls: 0, errors: [] })
     expect(providerFetch).toHaveBeenCalledExactlyOnceWith(url, expect.any(Object))
+  })
+
+  it('processes a collected portal page above the single-page cap and finalizes a later rate limit as blocked', async () => {
+    const secret = 'test-secret-for-ingest-poll-only'
+    const links = Array.from({ length: 20 }, (_, index) =>
+      '<a href="' + noBrokerUrl.replace('/abc/', '/listing-' + index + '/') + '">View flat</a>').join('')
+    const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const rpc = String(input).split('/').at(-1)
+      if (rpc === 'ingest_localities') return Response.json([locality])
+      if (rpc === 'ingest_claim_sources') return Response.json([{
+        source_id: 'source-id', run_id: 'run-id', handle: 'nobroker_pune',
+        kind: 'portal_search', config: { max_pages: 10 }, cursor: null,
+      }])
+      if (rpc === 'ingest_check_item') return Response.json({ duplicate: false, phone_clusters_30d: 0 })
+      if (rpc === 'ingest_save_item') return Response.json({ stage: 'queued' })
+      if (rpc === 'ingest_finish_run') {
+        expect(JSON.parse(String(init?.body))).toMatchObject({
+          p_status: 'blocked', p_pause_reason: 'Portal returned HTTP 429',
+          p_stats: { http_status: 429, fetched: 20, new_items: 20, llm_calls: 0 },
+        })
+        return Response.json(true)
+      }
+      if (rpc === 'ingest_purge_expired') return Response.json(0)
+      throw new Error('Unexpected RPC: ' + rpc)
+    })
+    const providerFetch = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(links))
+      .mockResolvedValueOnce(new Response('', { status: 429 }))
+    const handle = createIngestPollHandler({
+      url: 'https://abcdefghijklmnopqrst.supabase.co', serviceKey: 'test-key', invocationSecret: secret,
+      phonePepper: 'unit-test-pepper', backendFetch, providerFetch,
+    })
+
+    const response = await handle(new Request('https://test.example/ingest-poll', {
+      method: 'POST', headers: { 'x-ingest-secret': secret },
+    }))
+    expect(await response.json()).toMatchObject({
+      new_items: 20, llm_calls: 0, runs: [{ status: 'blocked', finalized: true }],
+    })
+    expect(providerFetch).toHaveBeenCalledTimes(2)
   })
 
   it('routes clean wanted seekers to buddies and skips promotional posts', async () => {
