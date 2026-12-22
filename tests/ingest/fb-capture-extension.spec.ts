@@ -6,11 +6,12 @@ const base = 'https://www.facebook.com/groups/current-group/'
 const epoch = Math.floor(Date.now() / 1000) - 60
 const prefix = 'Available immediately in an owner-managed furnished flat near the main road in Kharadi. '.repeat(2)
 
-async function mount(page: Page, cards: string, stories: object[] = [], storedPosts: object[] = []) {
-  await page.route('https://www.facebook.com/**', route => route.request().url().includes('/api/graphql')
+async function mount(page: Page, cards: string, stories: object[] = [], storedPosts: object[] = [],
+  { url = base, metadata = '' } = {}) {
+  await page.route(new URL(url).origin + '/**', route => route.request().url().includes('/api/graphql')
     ? route.fulfill({ json: { data: { stories } } })
-    : route.fulfill({ contentType: 'text/html', body: '<main role="feed">' + cards + '</main>' }))
-  await page.goto(base)
+    : route.fulfill({ contentType: 'text/html', body: metadata + '<main role="feed">' + cards + '</main>' }))
+  await page.goto(url)
   await page.evaluate(posts => {
     Reflect.set(window, 'chrome', {
       storage: { local: { get: async () => ({ gjhFbCapture: { posts } }), set: async () => undefined } },
@@ -27,7 +28,9 @@ async function mount(page: Page, cards: string, stories: object[] = [], storedPo
   await page.addScriptTag({ path: resolve(extension, 'fb-text-match.js') })
   await page.addScriptTag({ path: resolve(extension, 'fb-main.js') })
   await page.addScriptTag({ path: resolve(extension, 'content.js') })
-  await page.evaluate(() => fetch('/api/graphql/').then(response => response.json()))
+  if (new URL(url).hostname === 'www.facebook.com') {
+    await page.evaluate(() => fetch('/api/graphql/').then(response => response.json()))
+  }
 }
 async function start(page: Page, city = 'Pune') {
   await page.getByRole('button', { name: 'Start' }).click()
@@ -147,6 +150,44 @@ test('asks for a city before capturing and cancels without starting', async ({ p
   await expect(status(page)).toHaveText('Capture | 0 of 0 have links')
   await expect(page.getByRole('button', { name: 'Send to GJH' })).toBeDisabled()
 })
+
+for (const [action, city] of [['Switch to Bengaluru', 'bengaluru'], ['Continue as Pune', 'pune'], ['Cancel', null]] as const) {
+  test(`pauses a conflicting city choice until the user selects ${action}`, async ({ page }) => {
+    await mount(page, card('Room for rent, available now'), [], [], { metadata: '<h1>Bangalore Flatmates</h1>' })
+    await start(page)
+    await expect(status(page)).toHaveText('Page looks like Bengaluru')
+    await expect(page.getByRole('button', { name: 'Send to GJH' })).toBeDisabled()
+    await expect(page.getByRole('button', { name: 'Switch to Bengaluru' })).toBeFocused()
+    if (action === 'Cancel') {
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('button', { name: 'Start' })).toBeFocused()
+      await expect(page.getByRole('button', { name: 'Send to GJH' })).toBeDisabled()
+    } else {
+      await page.getByRole('button', { name: action }).click()
+      await expect(page.getByRole('button', { name: 'Pause' })).toBeFocused()
+      expect((await send(page)).map(post => post.city)).toEqual([city])
+    }
+  })
+}
+
+for (const metadata of ['<title>PCMC Rentals</title>', '', '<title>PCMC Rentals</title><header><span title="BLR Rentals">Rentals</span></header>']) {
+  test(`starts directly with matching, missing or mixed metadata (${metadata || 'none'})`, async ({ page }) => {
+    await mount(page, card('Bengaluru room for rent'), [], [], { metadata })
+    await start(page)
+    await expect(page.getByRole('button', { name: 'Pause' })).toBeFocused()
+    await expect(status(page)).toContainText('Pune')
+  })
+}
+
+for (const subreddit of ['PuneFlat_Flatmates', 'PuneClassifieds']) {
+  test(`detects Pune from the r/${subreddit} slug`, async ({ page }) => {
+    await mount(page, '', [], [], { url: `https://www.reddit.com/r/${subreddit}/` })
+    await start(page, 'Bengaluru')
+    await expect(status(page)).toHaveText('Page looks like Pune')
+    await page.getByRole('button', { name: 'Cancel' }).click()
+    await expect(page.getByRole('button', { name: 'Start' })).toBeFocused()
+  })
+}
 
 for (const [label, city] of [['Pune', 'pune'], ['Bengaluru', 'bengaluru']] as const) {
   test('stamps ' + city + ' on captured posts and the sent payload', async ({ page }) => {

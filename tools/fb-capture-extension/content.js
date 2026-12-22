@@ -37,6 +37,7 @@
   let sending = false
   let activeCity = null       // 'pune' | 'bengaluru'
   let choosingCity = false
+  let cityMismatch = null
   let root = null
   let observer = null
   let throttleTimer = 0
@@ -561,8 +562,7 @@
     throttleTimer = 0
     lastScan = performance.now()
     if (platform === 'facebook') {
-      if (!location.pathname.startsWith('/groups/')) return
-      scanFacebook()
+      if (location.pathname.startsWith('/groups/')) scanFacebook()
     } else if (platform === 'wa_channel') {
       for (const post of channelPosts()) harvest(post)
     } else {
@@ -610,6 +610,23 @@
   }
 
   // ---------- capture control ----------
+  const cityLabels = { pune: 'Pune', bengaluru: 'Bengaluru' }
+
+  function detectPageCity() {
+    const slug = location.pathname.match(/^\/(?:groups|channel|r)\/([^/]+)/i)?.[1] || ''
+    let decodedSlug = slug
+    try { decodedSlug = decodeURIComponent(slug) } catch { /* Keep the original slug if escapes are malformed. */ }
+    const titles = [...document.querySelectorAll('h1, [role="heading"][aria-level="1"], header[title], header [title], header h2, header [role="heading"]')]
+      .filter(el => !el.closest('[role="feed"], article, [role="article"], shreddit-post'))
+      .flatMap(el => [el.textContent, el.getAttribute('title')])
+    const metadata = [document.title, ...titles, decodedSlug]
+      .map(value => (value || '').replace(/([a-z])([A-Z])/g, '$1 $2'))
+      .join(' ')
+    const pune = /(?:^|[^\p{L}\p{N}])(?:pune|pcmc|puneflat_flatmates|puneclassifieds)(?![\p{L}\p{N}])/iu.test(metadata)
+    const bengaluru = /(?:^|[^\p{L}\p{N}])(?:bengaluru|bangalore|blr)(?![\p{L}\p{N}])/iu.test(metadata)
+    return pune === bengaluru ? null : pune ? 'pune' : 'bengaluru'
+  }
+
   function askCity() {
     if (sending) return
     choosingCity = true
@@ -621,9 +638,29 @@
     root.querySelector('[data-act="toggle"]').focus({ preventScroll: true })
   }
 
+  function chooseCity(city) {
+    const hint = detectPageCity()
+    if (hint && hint !== city) {
+      choosingCity = false
+      cityMismatch = { hint, chosen: city }
+      render()
+      root.querySelector('[data-act="switch-city"]').focus({ preventScroll: true })
+      return
+    }
+    start(city)
+  }
+
+  function cancelCity() {
+    choosingCity = false
+    cityMismatch = null
+    render()
+    focusToggle()
+  }
+
   function start(city) {
     activeCity = city === 'bengaluru' ? 'bengaluru' : 'pune'
     choosingCity = false
+    cityMismatch = null
     statusMessage = ''
     statusError = false
     capturing = true
@@ -633,11 +670,13 @@
     observer.observe(document.body, { childList: true, characterData: true, subtree: true })
     window.addEventListener('scroll', schedule, { passive: true, capture: true })
     scan()
+    focusToggle()
   }
 
   function pause() {
     capturing = false
     choosingCity = false
+    cityMismatch = null
     if (observer) observer.disconnect()
     window.removeEventListener('scroll', schedule, true)
     clearTimeout(throttleTimer)
@@ -809,20 +848,25 @@
     if (!root) return
     const n = posts.size
     const s = root.querySelector('.gjh-status')
-    s.classList.toggle('gjh-err', statusError)
+    s.classList.toggle('gjh-err', statusError && !choosingCity && !cityMismatch)
     const linked = platform === 'facebook' ? [...posts.values()].filter(post => post.url).length : n
     const count = platform === 'facebook'
       ? linked + ' of ' + n + ' have links' + (linked < n ? ' | Some posts are missing source links' : '')
       : n + ' captured'
-    const cityLabel = activeCity === 'bengaluru' ? 'Bengaluru' : activeCity === 'pune' ? 'Pune' : ''
+    const cityLabel = cityLabels[activeCity]
     const prefix = statusMessage || [cityLabel, platform === 'wa_channel' ? 'Channel' : 'Capture'].filter(Boolean).join(' · ')
-    s.textContent = choosingCity ? 'Select city to start:' : prefix + ' | ' + count
+    s.textContent = cityMismatch ? 'Page looks like ' + cityLabels[cityMismatch.hint]
+      : choosingCity ? 'Select city to start:' : prefix + ' | ' + count
     root.classList.toggle('gjh-live', capturing)
-    root.classList.toggle('gjh-picking', choosingCity)
-    const picker = root.querySelector('.gjh-city-picker')
-    picker.hidden = !choosingCity
+    root.classList.toggle('gjh-mismatch', Boolean(cityMismatch))
+    root.querySelector('.gjh-city-picker').hidden = !choosingCity
+    root.querySelector('.gjh-city-warning').hidden = !cityMismatch
+    if (cityMismatch) {
+      root.querySelector('[data-act="switch-city"]').textContent = 'Switch to ' + cityLabels[cityMismatch.hint]
+      root.querySelector('[data-act="continue-city"]').textContent = 'Continue as ' + cityLabels[cityMismatch.chosen]
+    }
     const toggle = root.querySelector('[data-act="toggle"]')
-    toggle.hidden = choosingCity
+    toggle.hidden = choosingCity || Boolean(cityMismatch)
     toggle.textContent = capturing ? 'Pause' : 'Start'
     toggle.disabled = sending
     const send = root.querySelector('[data-act="send"]')
@@ -844,6 +888,11 @@
         <button type="button" class="gjh-btn gjh-city" data-act="city" data-city="bengaluru">Bengaluru</button>
         <button type="button" class="gjh-btn" data-act="cancel-city">Cancel</button>
       </span>
+      <span class="gjh-city-warning" hidden>
+        <button type="button" class="gjh-btn gjh-primary" data-act="switch-city"></button>
+        <button type="button" class="gjh-btn" data-act="continue-city"></button>
+        <button type="button" class="gjh-btn" data-act="cancel-city">Cancel</button>
+      </span>
       <button type="button" class="gjh-btn gjh-primary" data-act="toggle"></button>
       <button type="button" class="gjh-btn gjh-accent" data-act="send"></button>
       <button type="button" class="gjh-btn" data-act="download">Download JSON</button>
@@ -854,13 +903,21 @@
       const btn = e.target.closest('[data-act]')
       const act = btn?.dataset.act
       if (act === 'toggle') { if (capturing) pause(); else askCity() }
-      else if (act === 'city') { start(btn.dataset.city); focusToggle() }
-      else if (act === 'cancel-city') { choosingCity = false; render(); focusToggle() }
+      else if (act === 'city') chooseCity(btn.dataset.city)
+      else if (act === 'switch-city' && cityMismatch) start(cityMismatch.hint)
+      else if (act === 'continue-city' && cityMismatch) start(cityMismatch.chosen)
+      else if (act === 'cancel-city') cancelCity()
       else if (act === 'send') sendCaptured()
       else if (act === 'download') download()
       else if (act === 'clear') clearAll()
       else if (act === 'options') chrome.runtime.sendMessage({ type: 'gjh-options' })
       else if (act === 'close') unmount()
+    })
+    root.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || (!choosingCity && !cityMismatch)) return
+      event.preventDefault()
+      event.stopPropagation()
+      cancelCity()
     })
     document.body.appendChild(root)
     render()

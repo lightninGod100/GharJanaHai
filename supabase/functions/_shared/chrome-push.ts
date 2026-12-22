@@ -168,7 +168,7 @@ export function createChromePushHandler(config: IngestConfig) {
       if (!pending) {
         pending = loadLocalities(city)
         localitiesByCity.set(city, pending)
-        // Items are already claimed, so one failed lookup must not fail the rest of the city's batch.
+        // Later items must be able to retry a failed lookup.
         pending.catch(() => localitiesByCity.delete(city))
       }
       return pending
@@ -234,7 +234,8 @@ export function createChromePushHandler(config: IngestConfig) {
         const sourceId = await sources.get(item.source_handle)
         if (typeof sourceId !== 'string') throw new Error('Capture source unavailable')
         const city = captureCity(item.source_handle)
-        const localities = await localitiesFor(city)
+        const otherCity = city === 'pune' ? 'bengaluru' : 'pune'
+        const [localities, otherCityLocalities] = await Promise.all([localitiesFor(city), localitiesFor(otherCity)])
         const canonical = item.canonical_url ?? ''
         const outcome = await processCandidate({ source_id: sourceId, run_id: null, city }, {
           canonical_url: canonical,
@@ -250,6 +251,7 @@ export function createChromePushHandler(config: IngestConfig) {
           photo_urls: item.photos,
         }, localities, stats, providerFetch, {
           skipSourceFetch: true, chromeLinkHeal: item.platform === 'facebook', budgetSignal: signal, llmPauseSignal: llmPause.signal,
+          otherCityLocalities,
         })
         if ('defer' in outcome) {
           if (outcome.defer === dailyLlmBudgetExhausted) {

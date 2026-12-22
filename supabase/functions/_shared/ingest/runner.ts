@@ -59,6 +59,18 @@ type ItemStage = 'duplicate' | 'skipped_prefilter' | 'rejected_intent' | 'extrac
 
 type ItemResult = { stage: ItemStage; listingId?: string; held?: boolean }
 
+const cityMentions = { pune: /\b(?:pune|pcmc)\b/, bengaluru: /\b(?:bengaluru|bangalore|blr)\b/ }
+
+function isWrongCaptureCity(text: string, city: IngestCity, localities: Locality[], otherLocalities: Locality[]) {
+  const otherCity = city === 'pune' ? 'bengaluru' : 'pune'
+  // PCMC is also a locality alias. Count city names as city evidence once, so they
+  // cannot override a more specific locality when a post mentions both cities.
+  const localityText = text.replace(/\b(?:pune|pcmc|bengaluru|bangalore|blr)\b/g, ' ')
+  if (matchLocality(localityText, localities)) return false
+  return matchLocality(localityText, otherLocalities) !== null ||
+    (cityMentions[otherCity].test(text) && !cityMentions[city].test(text))
+}
+
 const encoder = new TextEncoder()
 const kolkata = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', dateStyle: 'short' })
 const maxItems = 15
@@ -206,14 +218,27 @@ export function createIngestProcessor(config: IngestConfig) {
     },
     localities: Locality[],
     stats: Pick<Stats, 'llm_calls' | 'llm_tokens' | 'geocode_calls'>, providerFetch: typeof fetch,
-    { skipSourceFetch = false, chromeLinkHeal = false, budgetSignal, llmPauseSignal }: {
+    { skipSourceFetch = false, chromeLinkHeal = false, budgetSignal, llmPauseSignal, otherCityLocalities }: {
       skipSourceFetch?: boolean; chromeLinkHeal?: boolean; budgetSignal?: AbortSignal; llmPauseSignal?: AbortSignal
+      otherCityLocalities?: Locality[]
     } = {},
   ): Promise<ItemResult | { defer: string; failed?: boolean }> {
     const rpc: Rpc = (name, params) => callRpc(name, params, budgetSignal)
     const text = candidate.raw_text.slice(0, 12_000)
     const rawText = redactPhones(text).slice(0, 12_000)
     const normalized = normText(text)
+    const seenAt = candidate.seenAt ?? new Date().toISOString()
+    if (source.city && otherCityLocalities && isWrongCaptureCity(normalized, source.city, localities, otherCityLocalities)) {
+      // The source-scoped external ID records the rejection. Omitting the URL and
+      // text fingerprints lets a later capture in the correct city pass deduplication.
+      await rpc('ingest_save_item', { p_item: {
+        source_id: source.source_id, run_id: source.run_id, external_id: candidate.external_id,
+        posted_at: candidate.posted_at, seen_at: seenAt, raw_text: rawText,
+        canonical_url: null, text_hash: null, norm_text: null,
+        stage: 'skipped_prefilter', flags: ['wrong_city'], would_auto_publish: false,
+      } })
+      return { stage: 'skipped_prefilter' }
+    }
     const [textHash, phones] = await Promise.all([
       normalized ? sha256Hex(normalized) : null,
       Promise.all(extractIndianPhones(text).map((phone) => hmacHex(phone, config.phonePepper))),
@@ -225,7 +250,6 @@ export function createIngestProcessor(config: IngestConfig) {
     if (!isRecord(check) || typeof check.duplicate !== 'boolean' || typeof check.phone_clusters_30d !== 'number') {
       throw new Error('Invalid ingest duplicate check')
     }
-    const seenAt = candidate.seenAt ?? new Date().toISOString()
     let postedAt = candidate.posted_at
     let sourceDated = candidate.source_dated === true
     const base = {

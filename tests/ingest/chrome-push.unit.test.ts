@@ -273,7 +273,7 @@ describe('chrome push', () => {
     expect(saved['123']).toMatchObject({ source_id: 'fb_chrome_pune', locality_id: 'kharadi' })
     expect(saved['777']).toMatchObject({ source_id: 'fb_chrome_bengaluru', locality_id: 'hsr-layout' })
     expect(saved['blr:9']).toMatchObject({ source_id: 'wa_channel_bengaluru', locality_id: 'hsr-layout' })
-    expect(saved['778']).toMatchObject({ source_id: 'fb_chrome_pune', stage: 'extracted', flags: ['locality_unmatched'] })
+    expect(saved['778']).toMatchObject({ source_id: 'fb_chrome_pune', stage: 'skipped_prefilter', flags: ['wrong_city'] })
     // A pin resolved without the source city would be clamped to the Pune bounds.
     for (const id of ['777', 'blr:9']) {
       expect(saved[id].point[0]).toBeCloseTo(77.64, 1)
@@ -283,13 +283,46 @@ describe('chrome push', () => {
       .toEqual([['Bengaluru renter', ['HSR Layout']], ['Pune renter', ['Kharadi']]])
   })
 
+  it.each([
+    ['pune', '2 BHK flat for rent in BLR. Rent 22000'],
+    ['bengaluru', '2 BHK flat for rent in PCMC. Rent 22000'],
+    ['bengaluru', '2 BHK flat for rent in Kharadi. Rent 22000'],
+    ['pune', 'Moving from Pune to Bangalore. 1 room for rent in HSR Layout. Rent 22000'],
+  ])('rejects a wrong-city post captured as %s before extraction or link healing', async (city, text) => {
+    const { post, drain, backendFetch, providerFetch } = setup({
+      duplicateCheck: { duplicate: true, phone_clusters_30d: 0, link_heal: { id: 'earlier-item' } },
+      healed: { stage: 'published', listing_id: listingId },
+    })
+    await post([{ ...offers[1], text, city, postedAt: now() }])
+    expect(await (await drain()).json()).toMatchObject({ skipped: 1, published: 0, queued: 0, errors: 0 })
+    const saved = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/ingest_save_item'))
+    expect(JSON.parse(String(saved?.[1]?.body)).p_item).toMatchObject({
+      stage: 'skipped_prefilter', flags: ['wrong_city'], would_auto_publish: false,
+      canonical_url: null, text_hash: null, norm_text: null,
+    })
+    expect(backendFetch.mock.calls.some(([url]) => /\/(ingest_auto_publish|ingest_heal_chrome_link)$/.test(String(url)))).toBe(false)
+    expect(providerFetch).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['bengaluru', 'Moving from Pune to Bangalore. 1 room for rent in HSR Layout. Rent 22000'],
+    ['pune', 'Owners live in Bengaluru. 2 BHK flat for rent in Kharadi. Rent 22000'],
+    ['bengaluru', '2 BHK flat for rent in HSR Layout, BLR. Rent 22000'],
+    ['pune', '2 BHK flat for rent in Kharadi, Pune. Rent 22000'],
+  ])('preserves capture and publication for a confirmed %s locality', async (city, text) => {
+    const { post, drain, backendFetch } = setup()
+    await post([{ ...offers[1], text, city, postedAt: now() }])
+    expect(await (await drain()).json()).toMatchObject({ skipped: 0, published: 1, errors: 0 })
+    expect(backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_auto_publish'))).toHaveLength(1)
+  })
+
   it('holds a linkless Bengaluru Facebook capture', async () => {
     const { post, drain } = setup()
     await post([{ platform: 'facebook', city: 'bengaluru', text: '2 BHK flat for rent in HSR Layout. Rent 32000', postedAt: now() }])
     expect(await (await drain()).json()).toMatchObject({ held: 1, queued: 0, published: 0, errors: 0 })
   })
 
-  it('retries a failed locality lookup for later items without affecting the other city', async () => {
+  it('requires both locality lists and retries a failed lookup for later items', async () => {
     const { post, drain, backendFetch } = setup()
     const backend = backendFetch.getMockImplementation()!
     let failed = false
@@ -301,12 +334,16 @@ describe('chrome push', () => {
       return backend(input, init)
     })
     await post([
-      ...Array.from({ length: 8 }, (_, i) => ({ ...offers[1], city: 'bengaluru', postedAt: now(),
-        url: 'https://www.facebook.com/groups/blr/posts/' + (800 + i), text: '2 BHK flat for rent in HSR Layout. Rent 32000' })),
       { ...offers[1], postedAt: now() },
+      ...Array.from({ length: 7 }, (_, i) => ({ ...offers[1], city: 'bengaluru', postedAt: now(),
+        url: 'https://www.facebook.com/groups/blr/posts/' + (800 + i), text: '2 BHK flat for rent in HSR Layout. Rent 32000' })),
+      { ...offers[1], url: 'https://www.facebook.com/groups/pune/posts/899', postedAt: now() },
     ])
     // The six concurrent slots share the failed lookup. The remaining items load it again.
     expect(await (await drain()).json()).toMatchObject({ drained: 9, published: 3, errors: 6 })
+    const saved = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_save_item'))
+      .map(([, init]) => JSON.parse(String(init?.body)).p_item.external_id)
+    expect(saved.sort()).toEqual(['805', '806', '899'])
   })
 
   it('allows preflight without credentials and rejects an invalid secret', async () => {
