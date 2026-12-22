@@ -84,7 +84,7 @@ async function normalizePost(value: unknown) {
     externalId = match && match[2] ? match[1] + ':' + match[2] : suppliedId
   } else return null
 
-  const text = value.text.trim().slice(0, 12_000).replace(/\u0000|\p{Surrogate}/gu, '').trim()
+  const text = value.text.trim().slice(0, 12_000).replaceAll('\0', '').replace(/\p{Surrogate}/gu, '').trim()
   if (!text) return null
   const receivedAt = Date.now()
   const capturedAt = Date.parse(postedDate(value.captured_at) ?? '')
@@ -187,7 +187,7 @@ export function createChromePushHandler(config: IngestConfig) {
           raw_text: item.raw_text,
           access: accessLabels[item.platform],
           photo_urls: item.photos,
-        }, localities, stats, providerFetch, { skipSourceFetch: true })
+        }, localities, stats, providerFetch, { skipSourceFetch: true, chromeLinkHeal: item.platform === 'facebook' })
         if ('defer' in outcome) {
           error = outcome.defer
         } else if (outcome.stage === 'failed') {

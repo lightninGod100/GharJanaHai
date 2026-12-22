@@ -15,8 +15,9 @@ const jpeg = new Uint8Array(6000)
 jpeg.set([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 1, 44, 1, 144, 1, 1, 0x11, 0])
 jpeg.set([0xff, 0xd9], jpeg.length - 2)
 
-function setup({ duplicates = 0, defer = false, photoFailure, extractedRent }: {
+function setup({ duplicates = 0, defer = false, photoFailure, extractedRent, duplicateCheck, healed }: {
   duplicates?: number; defer?: boolean; photoFailure?: 'download' | 'quality' | 'attach'; extractedRent?: number
+  duplicateCheck?: object; healed?: object
 } = {}) {
   let inbox: Record<string, unknown>[] = []
   const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
@@ -37,7 +38,9 @@ function setup({ duplicates = 0, defer = false, photoFailure, extractedRent }: {
         { id: 'aundh', name: 'Aundh', lng: 73.81, lat: 18.56, aliases: [] },
         { id: 'viman-nagar', name: 'Viman Nagar', lng: 73.91, lat: 18.57, aliases: [] },
       ])
-      case 'ingest_check_item': return Response.json({ duplicate: false, reason: 'external_id', phone_clusters_30d: 0 })
+      case 'ingest_check_item': return Response.json(duplicateCheck ??
+        { duplicate: false, reason: 'external_id', phone_clusters_30d: 0 })
+      case 'ingest_heal_chrome_link': return Response.json(healed)
       case 'ingest_reserve_budget': return Response.json(!defer)
       case 'ingest_save_item': return Response.json({ id: 'item', stage: params.p_item.stage })
       case 'ingest_auto_publish': return Response.json({ state: 'approved', listing_id: listingId })
@@ -91,6 +94,39 @@ function setup({ duplicates = 0, defer = false, photoFailure, extractedRent }: {
 }
 
 describe('chrome push', () => {
+  it.each([
+    { flags: [], stage: 'published', moderate: true },
+    { flags: ['rent_unconfirmed'], stage: 'queued', moderate: false },
+  ])('heals a Facebook duplicate and reports $stage after checking saved flags', async ({ flags, stage, moderate }) => {
+    const { post, drain, backendFetch, providerFetch } = setup({
+      duplicateCheck: { duplicate: true, reason: 'text_hash', phone_clusters_30d: 0,
+        link_heal: { id: 'previous-item', stage: 'queued', flags, text: offers[1]!.text } },
+      healed: { stage, listing_id: stage === 'published' ? listingId : null },
+    })
+    await post([{ ...offers[1], postedAt: now() }])
+
+    expect(await (await drain()).json()).toMatchObject({ [stage]: 1, duplicate: 0, errors: 0 })
+    const heal = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/ingest_heal_chrome_link'))
+    expect(JSON.parse(String(heal?.[1]?.body)).p_item).toMatchObject({
+      existing_id: 'previous-item', canonical_url: 'https://www.facebook.com/groups/pune/posts/123',
+      external_id: '123', would_auto_publish: moderate,
+    })
+    expect(providerFetch.mock.calls.map(([url]) => String(url).split('/').at(-1)))
+      .toEqual(moderate ? ['moderations'] : [])
+    expect(backendFetch.mock.calls.some(([url]) => String(url).endsWith('/ingest_save_item'))).toBe(false)
+  })
+
+  it('leaves existing linked Facebook duplicates alone', async () => {
+    const { post, drain, backendFetch, providerFetch } = setup({
+      duplicateCheck: { duplicate: true, reason: 'external_id', phone_clusters_30d: 0 },
+    })
+    await post([{ ...offers[1], postedAt: now() }])
+
+    expect(await (await drain()).json()).toMatchObject({ published: 0, duplicate: 1, errors: 0 })
+    expect(backendFetch.mock.calls.some(([url]) => /ingest_(heal_chrome_link|save_item)$/.test(String(url)))).toBe(false)
+    expect(providerFetch).not.toHaveBeenCalled()
+  })
+
   it('publishes a detailed unpriced PG and separates sparse PGs from missed rent amounts', async () => {
     const { post, drain, backendFetch } = setup()
     const detailed = 'SWAMI GIRLS PG. Admissions Open. Address: Second Floor, 12 Lake Road, Viman Nagar, Pune. ' +

@@ -1,4 +1,4 @@
-/* global chrome, window, document, Node, location, URL, URLSearchParams, Blob, MutationObserver, setTimeout, clearTimeout, confirm */
+/* global chrome, window, document, Node, location, URL, URLSearchParams, Blob, MutationObserver, setTimeout, clearTimeout, confirm, TextEncoder, performance, fetch */
 // Capture posts while their source still has them mounted in the DOM.
 (() => {
   'use strict'
@@ -13,6 +13,7 @@
   const postPath = /^\/(?:groups\/[a-z0-9._-]+\/|[a-z0-9._-]+\/)?(?:posts|permalink)\/(\d+|pfbid[a-z0-9]+)\/?$/i
   const groupPath = /^\/groups\/([a-z0-9._-]+)\/?$/i
   const postIdPattern = /^(?:\d+|pfbid[a-z0-9]+)$/i
+  const groupPattern = /^[a-z0-9._-]{1,160}$/i
   const facebookCards = 'div[role="feed"] > div, div[role="article"], div[role="feed"] [aria-posinset]'
   const cardBoundary = '[role="article"], div[role="feed"] [aria-posinset]'
   const messageSelector = '[data-ad-preview="message"], [data-ad-comet-preview="message"], [data-ad-rendering-role="story_message"]'
@@ -27,6 +28,7 @@
   const fiberProbes = new WeakMap()
   const metaByPostId = new Map()
   const metaByTextHash = new Map()
+  const metaByPrefixHash = new Map()
   const timestampDrafts = new WeakMap()
   let timestampTimer = 0
   let activeTimestampProbe = null
@@ -47,13 +49,49 @@
     return (h >>> 0).toString(36)
   }
   const norm = (s) => s.replace(/\s+/g, ' ').trim()
-  const metaHash = text => text ? hash(norm(text).slice(0, 500).toLowerCase()) : ''
+  const metaHash = text => text ? hash(norm(text).toLowerCase()) : ''
+  const prefixHash = text => {
+    const normalized = norm(text).replace(/\s*(?:\u2026|\.{3})?\s*see more$/i, '').toLowerCase()
+    return normalized.length >= 140 ? hash(normalized.slice(0, 140)) : ''
+  }
+  const currentGroup = () => location.pathname.match(/^\/groups\/([a-z0-9._-]+)(?:\/|$)/i)?.[1]
+  const groupPost = (group, postId) => ({ url: 'https://www.facebook.com/groups/' + group + '/posts/' + postId + '/', postId })
   const dateRank = { dom: 1, fiber: 2, graphql: 3 }
 
   function epochDate(epoch) {
     const now = Date.now() / 1000
     return Number.isInteger(epoch) && epoch >= now - 3 * 365.25 * 86400 && epoch <= now + 60
       ? new Date(epoch * 1000).toISOString() : null
+  }
+
+  function indexMetadata(index, key, meta) {
+    if (typeof key !== 'string' || !key || key.length > 160) return
+    const previous = index.get(key)
+    if (previous === null) return
+    if (previous?.postId && meta.postId && previous.postId !== meta.postId) index.set(key, null)
+    else if (!previous || (!previous.postId && meta.postId) || (meta.postId && meta.group)) index.set(key, meta)
+    if (index.size > 4000) index.delete(index.keys().next().value)
+  }
+
+  function matchingMetadata(text, postId) {
+    const exact = metaByTextHash.get(metaHash(text))
+    if (postId) return metaByPostId.get(postId) ?? (exact?.postId === postId || !exact?.postId ? exact : null)
+    if (exact === null || exact?.postId) return exact
+    const prefix = metaByPrefixHash.get(prefixHash(text))
+    return prefix === undefined ? exact : prefix
+  }
+
+  function refreshPostMetadata(post, fallbackGroup) {
+    const meta = matchingMetadata(post.text, post.graphqlLink ? '' : post.postId)
+    const group = meta?.group || fallbackGroup
+    if ((!post.url || post.graphqlLink) && meta?.postId && group) {
+      Object.assign(post, groupPost(group, meta.postId), { graphqlLink: true })
+    } else if (post.graphqlLink && meta === null) {
+      Object.assign(post, { url: '', postId: '', graphqlLink: false })
+      if (post.dateSource === 'graphql') Object.assign(post, { postedAt: null, dateSource: null })
+    }
+    const date = epochDate(meta?.epoch)
+    if (date) Object.assign(post, { postedAt: date, dateSource: 'graphql' })
   }
 
   if (platform === 'facebook') {
@@ -66,18 +104,31 @@
       if (event.data?.type !== 'gjh-fb-meta' || !Array.isArray(event.data.items)) return
       for (const item of event.data.items.slice(0, 200)) {
         if (!epochDate(item?.epoch)) continue
-        for (const [index, key] of [[metaByPostId, item.postId], [metaByTextHash, item.textHash]]) {
-          if (typeof key !== 'string' || !key || key.length > 160) continue
-          index.set(key, item.epoch)
-          if (index.size > 4000) index.delete(index.keys().next().value)
-        }
+        const postId = typeof item.postId === 'string' && item.postId.length <= 160 && postIdPattern.test(item.postId) ? item.postId : ''
+        const group = typeof item.group === 'string' && groupPattern.test(item.group) ? item.group : ''
+        const meta = { epoch: item.epoch, postId, group }
+        indexMetadata(metaByPostId, postId, meta)
+        indexMetadata(metaByTextHash, item.textHash, meta)
+        if (postId) indexMetadata(metaByPrefixHash, item.prefixHash, meta)
       }
+      if (sending) return
+      const rekey = []
       for (const post of posts.values()) {
-        const date = epochDate(metaByPostId.get(post.postId) ?? metaByTextHash.get(metaHash(post.text)))
-        if (!date || (post.postedAt === date && post.dateSource === 'graphql')) continue
-        Object.assign(post, { postedAt: date, dateSource: 'graphql' })
-        save()
+        const { url, postedAt } = post
+        refreshPostMetadata(post, post.captureGroup)
+        if (url && post.key === url && post.url !== url) rekey.push(post)
+        if (url !== post.url || postedAt !== post.postedAt) save()
       }
+      for (const post of rekey) {
+        const th = hash(post.text.slice(0, 500).toLowerCase())
+        const key = post.url || 'h:' + th
+        posts.delete(post.key)
+        if (posts.has(key)) continue
+        post.key = key
+        posts.set(key, post)
+        textIndex.set(th, key)
+      }
+      render()
       requestScan()
     })
     window.postMessage({ type: 'gjh-fb-request-meta' }, location.origin)
@@ -88,48 +139,48 @@
   }
 
   function permalinkOf(container) {
-    const currentGroup = location.pathname.match(/^\/groups\/([a-z0-9._-]+)(?:\/|$)/i)?.[1]
-    const groupPost = (group, postId) => ({ url: 'https://www.facebook.com/groups/' + group + '/posts/' + postId + '/', postId })
+    const pageGroup = currentGroup()
     let photoId
     for (const a of container.querySelectorAll('a[href]')) {
       if (!own(container, a)) continue
       try {
         const u = new URL(a.href)
-        if (!/(^|\.)facebook\.com$/i.test(u.hostname)) continue
+        if (!/^(?:www\.|m\.)?facebook\.com$/i.test(u.hostname)) continue
         const postId = u.pathname.match(postPath)?.[1]
-        if (postId) return { url: 'https://www.facebook.com' + u.pathname.replace(/\/$/, '') + '/', postId }
+        if (postId) {
+          const group = u.pathname.match(/^\/groups\/([a-z0-9._-]+)\//i)?.[1]
+          return group ? groupPost(group, postId) : { url: 'https://www.facebook.com' + u.pathname.replace(/\/$/, '') + '/', postId }
+        }
 
         const group = u.pathname.match(groupPath)?.[1]
+        const photo = /^\/photo(?:\/|\.php)?$/i.test(u.pathname) || /(?:^|\/)photos\//i.test(u.pathname)
+        const listing = /^\/marketplace\/item\/\d+\/?$/i.test(u.pathname)
+        const story = /^\/(?:permalink|story)\.php$/i.test(u.pathname)
+        const linkedGroup = u.searchParams.get('group_id') || ''
+        const linkGroup = group || ((photo || listing || story) &&
+          (groupPattern.test(linkedGroup) ? linkedGroup : pageGroup))
         for (const param of ['multi_permalinks', 'story_fbid']) {
           const id = u.searchParams.get(param)
-          if (group && postIdPattern.test(id || '')) return groupPost(group, id)
+          if (linkGroup && postIdPattern.test(id || '')) return groupPost(linkGroup, id)
         }
 
-        if (/^\/(?:permalink|story)\.php$/.test(u.pathname)) {
-          const postId = u.searchParams.get('story_fbid')
-          if (!postIdPattern.test(postId || '')) continue
-          const params = new URLSearchParams({ story_fbid: postId })
-          const id = u.searchParams.get('id')
-          if (id) params.set('id', id)
-          return { url: 'https://www.facebook.com' + u.pathname + '?' + params, postId }
-        }
-        if (!photoId && /^\/photo(?:\/|\.php)?$/i.test(u.pathname)) {
-          photoId = u.searchParams.get('set')?.match(/^pcb\.(\d+)$/)?.[1]
+        if (!photoId && photo) {
+          photoId = u.searchParams.get('set')?.match(/^(?:pcb|gm)\.(\d+|pfbid[a-z0-9]+)$/i)?.[1]
         }
       } catch { /* ignore malformed links */ }
     }
-    if (currentGroup) {
-      if (photoId) return groupPost(currentGroup, photoId)
+    if (pageGroup) {
       for (const el of [container, ...container.querySelectorAll('[data-ft]')]) {
         if (!own(container, el)) continue
         try {
           const data = JSON.parse(el.getAttribute('data-ft'))
           const id = data?.top_level_post_id ?? data?.mf_story_key
           if ((typeof id === 'string' || Number.isSafeInteger(id)) && postIdPattern.test(String(id))) {
-            return groupPost(currentGroup, String(id))
+            return groupPost(pageGroup, String(id))
           }
         } catch { /* ignore malformed metadata */ }
       }
+      if (photoId) return groupPost(pageGroup, photoId)
     }
     return { url: '', postId: '' }
   }
@@ -331,7 +382,9 @@
   function facebookPost(container) {
     const { url, postId } = permalinkOf(container)
     const text = textOf(container, Boolean(url))
-    const graphql = epochDate(metaByPostId.get(postId) ?? metaByTextHash.get(metaHash(text)))
+    const post = { url, postId, text, captureGroup: currentGroup() }
+    refreshPostMetadata(post, post.captureGroup)
+    const graphql = post.postedAt
     const fiber = epochDate(Number(container.dataset.gjhCtime))
     let postedAt = graphql || fiber
     let dateSource = graphql ? 'graphql' : fiber ? 'fiber' : null
@@ -342,7 +395,7 @@
       if (postedAt) dateSource = 'dom'
     }
     const sort = new URLSearchParams(location.search).get('sorting_setting') || ''
-    return { url, postId, postedAt, dateSource, sort, text, photos: photosOf(container), author: authorOf(container) }
+    return { ...post, postedAt, dateSource, sort, photos: photosOf(container), author: authorOf(container) }
   }
 
   function scanFacebook() {
@@ -467,8 +520,11 @@
     const th = post.text ? hash(post.text.slice(0, 500).toLowerCase()) : ''
     const fallback = th && 'h:' + th
     const key = platform === 'wa_channel' ? (post.postId || fallback) : (post.url || post.postId || fallback)
-    if (!key || sent.has(key) || (fallback && sent.has(fallback))) return
-    const existingKey = posts.has(key) ? key : posts.has(draftKey) ? draftKey : textIndex.get(th) || textIndex.get(draftHash)
+    if (!key || sent.has(key) || (fallback && sent.has(fallback) && !(platform === 'facebook' && post.url))) return
+    const textKey = textIndex.get(th) || textIndex.get(draftHash)
+    const textMatch = posts.get(textKey)
+    const existingKey = posts.has(key) ? key : posts.has(draftKey) ? draftKey
+      : post.postId && textMatch?.postId && post.postId !== textMatch.postId ? null : textKey
     if (existingKey) {
       const existing = posts.get(existingKey)
       const photos = [...new Set([...existing.photos, ...post.photos])]
@@ -483,8 +539,10 @@
       const postedAt = upgradeDate ? post.postedAt : existing.postedAt
       const dateSource = upgradeDate ? post.dateSource : existing.dateSource
       if (hasNewDetail || photos.length !== existing.photos.length || text !== existing.text ||
-          url !== existing.url || postId !== existing.postId || postedAt !== existing.postedAt || dateSource !== existing.dateSource) {
-        Object.assign(existing, { text, url, postId, postedAt, dateSource, photos })
+          url !== existing.url || postId !== existing.postId || postedAt !== existing.postedAt || dateSource !== existing.dateSource ||
+          (post.url && existing.graphqlLink && !post.graphqlLink)) {
+        Object.assign(existing, { text, url, postId, postedAt, dateSource, photos,
+          ...(post.url && { graphqlLink: post.graphqlLink, captureGroup: post.captureGroup }) })
         if (hasNewDetail) existing.needsDetail = false
         if (th) textIndex.set(th, existingKey)
         save()
@@ -688,6 +746,7 @@
         for (const { key, post } of batch) {
           // The post may be redrawn with its permalink after an earlier text-only capture.
           sent.add(key)
+          if (post.url) sent.add(post.url)
           if (post.text) sent.add('h:' + hash(post.text.slice(0, 500).toLowerCase()))
           posts.delete(key)
         }
@@ -736,7 +795,10 @@
     const n = posts.size
     const s = root.querySelector('.gjh-status')
     s.classList.toggle('gjh-err', statusError)
-    const count = n + ' captured'
+    const linked = platform === 'facebook' ? [...posts.values()].filter(post => post.url).length : n
+    const count = platform === 'facebook'
+      ? linked + ' of ' + n + ' have links' + (linked < n ? ' | Some posts are missing source links' : '')
+      : n + ' captured'
     s.textContent = statusMessage ? statusMessage + ' | ' + count
       : (platform === 'wa_channel' ? 'Channel' : 'Capture') + ' | ' + count
     root.classList.toggle('gjh-live', capturing)

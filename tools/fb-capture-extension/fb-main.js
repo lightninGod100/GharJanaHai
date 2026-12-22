@@ -1,3 +1,4 @@
+/* global window, location, Request, URL, XMLHttpRequest, Element, document */
 // Runs in Facebook's page world so network and React metadata are visible.
 (() => {
   'use strict'
@@ -8,9 +9,7 @@
     const now = Date.now() / 1000
     return Number.isInteger(value) && value >= now - 3 * 365.25 * 86400 && value <= now + 60 ? value : null
   }
-  function textHash(text) {
-    if (typeof text !== 'string') return ''
-    const normalized = text.replace(/\s+/g, ' ').trim().slice(0, 500).toLowerCase()
+  function textHash(normalized) {
     if (!normalized) return ''
     let hash = 5381
     for (let i = 0; i < normalized.length; i++) hash = ((hash << 5) + hash + normalized.charCodeAt(i)) | 0
@@ -18,13 +17,27 @@
   }
 
   function metadata(node) {
-    const epoch = epochOf(node.creation_time)
+    const story = node.comet_sections?.content?.story
+    const epoch = epochOf(node.creation_time) ?? epochOf(story?.creation_time)
     if (!epoch || /comment|reply/i.test(node.__typename ?? '')) return null
-    let id = node.post_id ?? node.story_fbid ?? node.top_level_post_id ?? node.id
-    if (Number.isSafeInteger(id)) id = String(id)
-    const postId = typeof id === 'string' && /^[a-z0-9_.:-]{1,160}$/i.test(id) ? id : ''
-    const hash = textHash(node.message?.text ?? node.comet_sections?.content?.story?.message?.text)
-    return postId || hash ? { postId, textHash: hash, epoch } : null
+    const postId = [node.post_id, node.top_level_post_id, node.story_fbid,
+      story?.post_id, story?.top_level_post_id, story?.story_fbid]
+      .map(id => Number.isSafeInteger(id) ? String(id) : id)
+      .find(id => typeof id === 'string' && /^(?:\d+|pfbid[a-z0-9]+)$/i.test(id) && id.length <= 160) ?? ''
+    const fromUrl = value => typeof value === 'string'
+      ? value.match(/^https:\/\/(?:[\w-]+\.)?facebook\.com\/groups\/([a-z0-9._-]+)(?:[/?#]|$)/i)?.[1] : null
+    const groups = [node.group, node.owning_group, node.target_group, story?.group,
+      node.to?.__typename === 'Group' ? node.to : null]
+    const group = [fromUrl(node.url), fromUrl(node.permalink_url), node.group_slug, node.group_id,
+      ...groups.flatMap(value => [fromUrl(value?.url), value?.slug, value?.id])]
+      .map(value => Number.isSafeInteger(value) ? String(value) : value)
+      .find(value => typeof value === 'string' && /^[a-z0-9._-]{1,160}$/i.test(value)) ?? ''
+    const text = node.message?.text ?? story?.message?.text
+    const normalized = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim().toLowerCase() : ''
+    return postId || normalized ? {
+      postId, group, epoch, textHash: textHash(normalized),
+      prefixHash: normalized.length >= 140 ? textHash(normalized.slice(0, 140)) : '',
+    } : null
   }
 
   function send(items) {
@@ -50,7 +63,7 @@
       if (!node || typeof node !== 'object') continue
       const item = metadata(node)
       if (item) {
-        const key = item.postId + ':' + item.textHash
+        const key = item.postId + ':' + item.group + ':' + item.textHash
         pending.set(key, item)
         if (pending.size > 3000) pending.delete(pending.keys().next().value)
         items.push(item)

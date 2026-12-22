@@ -170,6 +170,8 @@ function isStage(value: unknown): value is ItemStage {
     value === 'extracted' || value === 'queued' || value === 'failed' || value === 'published'
 }
 
+const publishableFlags = ['broker', 'date_estimated', 'rent_on_request']
+
 export function createIngestProcessor(config: IngestConfig) {
   const send = config.backendFetch ?? fetch
   const externalFetch = config.providerFetch ?? fetch
@@ -193,7 +195,7 @@ export function createIngestProcessor(config: IngestConfig) {
     },
     localities: Locality[],
     stats: Pick<Stats, 'llm_calls' | 'llm_tokens' | 'geocode_calls'>, providerFetch: typeof fetch,
-    { skipSourceFetch = false } = {},
+    { skipSourceFetch = false, chromeLinkHeal = false } = {},
   ): Promise<ItemResult | { defer: string; failed?: boolean }> {
     const text = candidate.raw_text.slice(0, 12_000)
     const rawText = redactPhones(text).slice(0, 12_000)
@@ -209,8 +211,6 @@ export function createIngestProcessor(config: IngestConfig) {
     if (!isRecord(check) || typeof check.duplicate !== 'boolean' || typeof check.phone_clusters_30d !== 'number') {
       throw new Error('Invalid ingest duplicate check')
     }
-    if (check.duplicate && check.reason === 'external_id') return { stage: 'duplicate' }
-
     const seenAt = candidate.seenAt ?? new Date().toISOString()
     let postedAt = candidate.posted_at
     let sourceDated = candidate.source_dated === true
@@ -220,9 +220,41 @@ export function createIngestProcessor(config: IngestConfig) {
       seen_at: seenAt, raw_text: rawText, norm_text: normalized, text_hash: textHash, phone_hashes: phones,
     }
 
+    async function healLink(match: unknown): Promise<ItemResult | null> {
+      if (!chromeLinkHeal || !candidate.canonical_url || !isRecord(match) || typeof match.id !== 'string') return null
+      const flags = Array.isArray(match.flags) ? match.flags : null
+      let ready = config.autoPublish === true && match.stage === 'queued' &&
+        flags?.every(flag => publishableFlags.includes(flag)) === true
+      let moderationFlag: string | null = null
+      if (ready) {
+        if (typeof match.text !== 'string' || !match.text.trim()) moderationFlag = 'moderation_unavailable'
+        else if (match.needs_rent_check === true && !flags?.includes('rent_on_request') &&
+          (typeof match.rent !== 'number' || !rentInSource(match.text, match.rent))) moderationFlag = 'rent_unconfirmed'
+        else {
+          const screened = await checkListingText(match.text, config.openAIKey ?? '', providerFetch)
+          moderationFlag = screened.reason ?? (screened.retry ? 'moderation_unavailable' : null)
+        }
+        ready = moderationFlag === null
+      }
+      const healed = await rpc('ingest_heal_chrome_link', { p_item: {
+        source_id: base.source_id, external_id: base.external_id, canonical_url: base.canonical_url,
+        text_hash: base.text_hash, norm_text: base.norm_text, existing_id: match.id,
+        moderation_flag: moderationFlag, would_auto_publish: ready,
+      } })
+      if (!isRecord(healed) || !isStage(healed.stage)) throw new Error('Invalid ingest link recovery')
+      return healed.stage === 'published' && typeof healed.listing_id === 'string'
+        ? { stage: 'published', listingId: healed.listing_id } : { stage: healed.stage }
+    }
+
     async function save(stage: ItemStage, fields: object = {}, ready = false): Promise<ItemResult> {
-      const saved = await rpc('ingest_save_item', { p_item: { ...base, posted_at: postedAt, stage, ...fields } })
+      const saved = await rpc('ingest_save_item', { p_item: {
+        ...base, posted_at: postedAt, stage, ...fields, ...(chromeLinkHeal && { chrome_link_heal: true }),
+      } })
       if (!isRecord(saved) || !isStage(saved.stage)) throw new Error('Invalid ingest item response')
+      if (saved.link_heal) {
+        const healed = await healLink(saved.link_heal)
+        if (healed) return healed
+      }
       if (ready && saved.stage === 'queued' && typeof saved.id === 'string') {
         const published = await rpc('ingest_auto_publish', { p_item: saved.id }).catch(() => null)
         if (isRecord(published) && published.state === 'approved') {
@@ -234,7 +266,11 @@ export function createIngestProcessor(config: IngestConfig) {
       return { stage: saved.stage }
     }
 
-    if (check.duplicate) return save('duplicate')
+    if (check.duplicate) {
+      const healed = await healLink(check.link_heal)
+      if (healed) return healed
+      return check.reason === 'external_id' ? { stage: 'duplicate' } : save('duplicate')
+    }
     if (!candidate.structured && !isRentalRelevant(text)) {
       return config.autoPublish && saleEvidence(text) ? save('extracted', { flags: ['sale_candidate'] }) : save('skipped_prefilter')
     }
@@ -326,8 +362,7 @@ export function createIngestProcessor(config: IngestConfig) {
     }
 
     const title = titleFor(category, locality.name, extraction.bhk).slice(0, 180)
-    const hasOnlyPublishableFlags = () => flags.every(flag =>
-      flag === 'broker' || flag === 'date_estimated' || flag === 'rent_on_request')
+    const hasOnlyPublishableFlags = () => flags.every(flag => publishableFlags.includes(flag))
     const shadowEligible = flags.length === 0 && rent !== null && rent > 0 && pin.precision === 'exact_society' &&
       candidate.access.startsWith('Public') && Boolean(candidate.canonical_url)
     if (config.autoPublish) {
