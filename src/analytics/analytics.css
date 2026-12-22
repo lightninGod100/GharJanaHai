@@ -200,6 +200,61 @@
 .analytics-table-scroll tfoot { position: sticky; bottom: 0; background: #efefe5; font-weight: 700; }
 .analytics-table-scroll tfoot th[scope="row"] { font-weight: 700; }
 .analytics-swatch { margin-right: 7px; }
+.analytics-push-card { margin-bottom: 16px; }
+.analytics-push-table { position: relative; isolation: isolate; }
+.analytics-push-table thead { position: sticky; top: 0; z-index: 2; background: var(--paper); }
+.analytics-push-table tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--paper);
+  border-right: 1px solid var(--line);
+}
+.analytics-push-table tfoot { z-index: 2; }
+.analytics-push-table tfoot tr > :first-child { background: #efefe5; }
+.analytics-push-table :is(th, td):nth-child(2), .analytics-push-table :is(th, td):last-child { text-align: left; }
+.analytics-push-table td, .analytics-push-table tbody th { padding-block: 10px; }
+.analytics-push-table small { display: block; color: var(--analytics-muted); font-size: .71rem; margin-top: 3px; }
+.analytics-push-source { display: flex; align-items: center; font-weight: 650; }
+.analytics-push-table .analytics-push-chip {
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  width: fit-content;
+  padding: 2px 6px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+.analytics-push-outcomes { display: grid; grid-template-columns: repeat(2, max-content); gap: 3px 12px; }
+.analytics-push-status {
+  display: inline-block;
+  border-radius: 99px;
+  padding: 4px 8px;
+  background: #e6efe8;
+  color: #1b4e3c;
+  font-weight: 650;
+}
+.analytics-push-status[data-draining="true"] { background: #f9ebcd; color: #764600; }
+.analytics-push-error { margin: 8px 0; font-size: .8rem; color: #8a3b21; }
+.analytics-push-progress {
+  position: relative;
+  height: 3px;
+  overflow: hidden;
+  background: #e6efe8;
+  border-radius: 99px;
+}
+.analytics-push-progress::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 30%;
+  background: #39725e;
+  animation: analytics-push-refresh 1s ease-in-out infinite alternate;
+}
+@keyframes analytics-push-refresh { to { transform: translateX(230%); } }
+@media (prefers-reduced-motion: reduce) {
+  .analytics-push-progress::after { animation: none; }
+}
 .analytics-funnel { display: flex; overflow: hidden; border-radius: 6px; height: 12px; background: #efede4; }
 .analytics-funnel span:first-child { background: #39725e; }
 .analytics-funnel span:last-child { background: #92502f; }

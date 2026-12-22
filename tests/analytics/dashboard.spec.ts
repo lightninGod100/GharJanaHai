@@ -61,6 +61,20 @@ const snapshot = {
   },
 }
 
+const pushCounts = {
+  received: 5, enqueued: 4, duplicates: 1, rejected: 0, with_links: 3, with_photos: 2,
+  pending: 2, done: 1, failed: 1, published: 1, queued: 0, wasted: 1,
+}
+const pushes = {
+  fetched_at: new Date().toISOString(),
+  batches: [
+    { ...pushCounts, id: 'facebook-batch', platform: 'facebook', source_handle: 'fb_chrome_pune',
+      sort: 'CHRONOLOGICAL', pushed_at: '2026-12-22T08:07:00Z', backfilled: false },
+    { ...pushCounts, id: 'reddit-batch', platform: 'reddit', source_handle: 'PuneClassifieds',
+      sort: null, pushed_at: '2026-12-22T07:07:00Z', backfilled: true, pending: 0, done: 3 },
+  ],
+}
+
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test.describe(`Analytics at ${viewport.width}px`, () => {
     test.use({ viewport, hasTouch: viewport.width === 390 })
@@ -72,11 +86,22 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await offline(page)
       await signIn(page)
       let calls = 0
-      await page.route(`${backend.origin}/**`, route => {
+      let pushCalls = 0
+      let releaseRefresh: () => void = () => {}
+      const waitForRefresh = new Promise<void>(resolve => { releaseRefresh = resolve })
+      await page.route(`${backend.origin}/**`, async route => {
         switch (new URL(route.request().url()).pathname.split('/').pop()) {
           case 'user': return route.fulfill({ json: user })
           case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
           case 'dev_analytics': calls++; return route.fulfill({ json: snapshot })
+          case 'dev_recent_push_batches':
+            expect(route.request().postDataJSON()).toEqual({ p_limit: 25 })
+            pushCalls++
+            if (pushCalls === 1) return route.fulfill({ json: pushes })
+            await waitForRefresh
+            return route.fulfill({ json: { ...pushes, batches: pushes.batches.map(batch => ({
+              ...batch, pending: 0, done: 3, queued: 2,
+            })) } })
           default: return route.fulfill({ json: [] })
         }
       })
@@ -88,12 +113,36 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(analyticsLink).toHaveAttribute('href', '/analytics')
       await expect(analyticsLink.locator('xpath=preceding-sibling::*[1]')).toContainText('Curation')
       await analyticsLink.click()
+      const activity = page.getByRole('region', { name: 'Recent Capture Pushes' })
+      await expect(activity.getByText('Live · updated just now')).toBeVisible()
+      await expect(activity.getByText('Draining (2 left)', { exact: true }).first()).toBeVisible()
+      await expect(activity.locator('tbody time').first()).toHaveAttribute('title', /13:37:00 IST/)
+      await expect(activity.getByRole('row', { name: /Total/ })).toContainText('6 (60%)')
+      await activity.getByRole('button', { name: 'Refresh', exact: true }).evaluate(button => {
+        const refresh = button as HTMLButtonElement
+        refresh.click()
+        refresh.click()
+      })
+      await expect(activity.getByRole('button', { name: 'Refreshing…' })).toBeDisabled()
+      await expect(activity.getByText('PuneClassifieds')).toBeVisible()
+      releaseRefresh()
+      await expect(activity.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled()
+      await expect(activity.getByText('Draining (2 left)', { exact: true })).toHaveCount(0)
+      expect(pushCalls).toBe(2)
       const added = page.getByRole('region', { name: 'Listings Added / Day' })
       await expect(added.getByText('12 listings', { exact: true })).toBeVisible()
       await page.getByRole('button', { name: '7d', exact: true }).click()
       await page.getByLabel('Source', { exact: true }).selectOption('facebook')
       await expect(page).toHaveURL(/range=7d.*source=facebook/)
       await expect(added.getByText('7 listings', { exact: true })).toBeVisible()
+      await expect(activity.getByText('PuneClassifieds')).toHaveCount(0)
+      await expect(activity.getByRole('row', { name: /Total/ })).toContainText('3 (60%)')
+      const activityScroll = activity.getByRole('region', { name: 'Capture push history' })
+      if (viewport.width === 390) {
+        expect(await activityScroll.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true)
+        await expect(activity.locator('tbody th').first()).toHaveCSS('position', 'sticky')
+      }
+
       const bar = added.getByRole('button', { name: /20 Dec/ })
       if (viewport.width === 390) await bar.tap()
       else await bar.hover()
@@ -114,6 +163,35 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     })
   })
 }
+
+test('keeps the last capture activity visible when Refresh fails and retries inline', async ({ page }) => {
+  await offline(page)
+  await signIn(page)
+  let calls = 0
+  await page.route(backend.origin + '/**', route => {
+    switch (new URL(route.request().url()).pathname.split('/').pop()) {
+      case 'user': return route.fulfill({ json: user })
+      case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+      case 'dev_analytics': return route.fulfill({ json: snapshot })
+      case 'dev_recent_push_batches':
+        calls++
+        if (calls === 2) return route.fulfill({ status: 503, json: { message: 'Unavailable' } })
+        return route.fulfill({ json: pushes })
+      default: return route.fulfill({ json: [] })
+    }
+  })
+
+  await page.goto('/analytics')
+  const activity = page.getByRole('region', { name: 'Recent Capture Pushes' })
+  await expect(activity.getByText('PuneClassifieds')).toBeVisible()
+  await activity.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect(activity.getByRole('alert')).toContainText('Showing the last update')
+  await expect(activity.getByText('PuneClassifieds')).toBeVisible()
+  await activity.getByRole('button', { name: 'Try again' }).click()
+  await expect(activity.getByRole('alert')).toHaveCount(0)
+  await expect(activity.getByRole('button', { name: 'Refresh', exact: true })).toBeEnabled()
+  expect(calls).toBe(3)
+})
 
 test('public routes load zero dashboard assets and detail records outbound contact', async ({ page }) => {
   const assets: string[] = []
@@ -155,7 +233,7 @@ test('a signed-in non-dev cannot open Analytics or request the snapshot', async 
     switch (new URL(route.request().url()).pathname.split('/').pop()) {
       case 'user': return route.fulfill({ json: user })
       case 'is_dev_user': case 'curation_role': return route.fulfill({ json: false })
-      case 'dev_analytics': calls++; return route.fulfill({ json: snapshot })
+      case 'dev_analytics': case 'dev_recent_push_batches': calls++; return route.fulfill({ json: snapshot })
       default: return route.fulfill({ json: [] })
     }
   })

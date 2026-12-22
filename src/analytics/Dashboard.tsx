@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type ReactNode } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/session'
@@ -6,8 +6,8 @@ import { ErrorBoundary } from '../components/ErrorBoundary'
 import { Navbar } from '../components/Navbar'
 import { supabase } from '../supabase'
 import { ComboBarLineChart, HorizontalStackedBars, seriesColor, StackedBarChart } from './charts'
-import { bucketDays, count, filterRows, groupRows, inBuckets, labelFor, nextRefresh, pct, percent, ranges,
-  seriesPoints, sumRows, trackedDays, type DailyRow, type Metric, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
+import { bucketDays, captureSource, captureTime, count, filterRows, groupRows, inBuckets, labelFor, nextRefresh, pct, percent, ranges,
+  relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
 import './analytics.css'
 
 type Row = DailyRow | TotalRow
@@ -44,12 +44,17 @@ function Toggle<T extends string>({ choices, selected, onChange, label }: {
   </div>
 }
 
-function Freshness({ timestamp }: { timestamp: string }) {
+function useClock() {
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000)
     return () => window.clearInterval(timer)
   }, [])
+  return now
+}
+
+function Freshness({ timestamp }: { timestamp: string }) {
+  const now = useClock()
   const minutes = Math.max(0, Math.floor((now - Date.parse(timestamp)) / 60_000))
   return <time className="analytics-freshness" data-stale={minutes >= 90} dateTime={timestamp}
     title={new Date(timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', timeZoneName: 'short' })}>
@@ -242,12 +247,109 @@ function Engagement({ rows, totals, buckets, sessions, archived, archivedAll }: 
   </details>
 }
 
-function DashboardContent({ snapshot }: { snapshot: Snapshot }) {
+function useCaptureActivity(userId: string | undefined) {
+  return useQuery({
+    queryKey: ['dev-push-batches', userId],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase!.rpc('dev_recent_push_batches', { p_limit: 25 }).abortSignal(signal)
+      if (error) throw error
+      return data as CaptureActivity
+    },
+    enabled: !!userId && !!supabase,
+    staleTime: 15_000,
+    refetchInterval: 15_000,
+    retry: false,
+  })
+}
+
+type CaptureQuery = ReturnType<typeof useCaptureActivity>
+
+function CaptureCells({ row }: { row: CaptureCounts }) {
+  return <>
+    <td><strong>{count(row.received)}</strong>
+      <small>{count(row.enqueued)} new · {count(row.duplicates)} dupes · {count(row.rejected)} rejected</small>
+    </td>
+    <td>{count(row.with_links)} ({pct(row.with_links, row.received)})</td>
+    <td>{count(row.with_photos)}</td>
+    <td><span className="analytics-push-status" data-draining={row.pending > 0}>
+      {row.pending > 0 ? `Draining (${count(row.pending)} left)` : 'Done'}
+    </span></td>
+    <td><div className="analytics-push-outcomes">
+      <span><strong>{count(row.published)}</strong> Published</span>
+      <span><strong>{count(row.queued)}</strong> In /curator</span>
+      <span><strong>{count(row.wasted)}</strong> Wasted</span>
+      <span title="Inbox failures, also included in Wasted"><strong>{count(row.failed)}</strong> Failed</span>
+    </div></td>
+  </>
+}
+
+function RecentCapturePushes({ query, source = '' }: { query: CaptureQuery; source?: string }) {
+  const now = useClock()
+  const refreshLock = useRef(false)
+  const [manualRefreshing, setManualRefreshing] = useState(false)
+  const batches = (query.data?.batches ?? []).filter(batch => !source || captureSource(batch.platform) === source)
+  const fetchedAt = query.data?.fetched_at
+  const freshness = fetchedAt ? relativeCaptureTime(fetchedAt, now) : ''
+  const status = query.isError ? (fetchedAt ? `Last updated ${freshness}` : 'Live updates unavailable')
+    : freshness ? `Live · updated ${freshness}` : 'Loading capture pushes…'
+
+  async function refresh() {
+    if (refreshLock.current || query.isFetching) return
+    refreshLock.current = true
+    setManualRefreshing(true)
+    try {
+      await query.refetch({ cancelRefetch: false })
+    } finally {
+      refreshLock.current = false
+      setManualRefreshing(false)
+    }
+  }
+
+  return <Card title="Recent Capture Pushes" total={status} controls={
+    <button type="button" className="analytics-button" aria-disabled={manualRefreshing || undefined} onClick={() => { void refresh() }}>
+      {manualRefreshing ? 'Refreshing…' : query.isError ? 'Try again' : 'Refresh'}
+    </button>
+  }>
+    {manualRefreshing && <div className="analytics-push-progress" role="status" aria-label="Refreshing capture pushes" />}
+    {query.isError && <p className="analytics-push-error" role="alert">
+      {query.data ? 'Could not refresh capture pushes. Showing the last update.' : 'Could not load capture pushes.'}
+    </p>}
+    {batches.length ? <div className="analytics-table-scroll analytics-push-table" tabIndex={0} role="region"
+      aria-label="Capture push history">
+      <table>
+        <thead><tr>{['Time (IST)', 'Source', 'Sent', 'Links', 'Photos', 'Status', 'Outcomes'].map(label =>
+          <th key={label} scope="col">{label}</th>)}</tr></thead>
+        <tbody>{batches.map(batch => {
+          const platform = captureSource(batch.platform)
+          const sourceLabel = platform === 'channel' ? 'WhatsApp Channel' : labelFor(platform)
+          return <tr key={batch.id}>
+            <th scope="row"><time dateTime={batch.pushed_at} title={captureTime(batch.pushed_at)}>
+              {relativeCaptureTime(batch.pushed_at, now)}
+            </time>{batch.backfilled && <small title="Estimated from historical capture times">Approx.</small>}</th>
+            <td><span className="analytics-push-source"><i className="analytics-swatch" aria-hidden="true"
+              style={{ backgroundColor: seriesColor(platform) }} />{sourceLabel}</span>
+              <small className="analytics-push-chip">{[batch.source_handle, batch.sort].filter(Boolean).join(' · ')}</small>
+            </td>
+            <CaptureCells row={batch} />
+          </tr>
+        })}</tbody>
+        <tfoot><tr><th scope="row">Total</th><td>{count(batches.length)} pushes</td>
+          <CaptureCells row={totalCaptureCounts(batches)} /></tr></tfoot>
+      </table>
+    </div> : query.data && <p className="analytics-empty">{source ? 'No recent pushes for this source.' : 'No capture pushes yet.'}</p>}
+  </Card>
+}
+
+function DashboardContent({ snapshot, captureQuery }: { snapshot: Snapshot; captureQuery: CaptureQuery }) {
   const [params, setParams] = useSearchParams()
   const requestedRange = params.get('range') ?? ''
   const range: Range = ranges.find(value => value === requestedRange) ?? '30d'
   const city = snapshot.dimensions.cities.find(value => value === params.get('city')) ?? ''
-  const source = snapshot.dimensions.sources.find(value => value === params.get('source')) ?? ''
+  const sources = [...new Set([...snapshot.dimensions.sources,
+    ...(captureQuery.data?.batches ?? []).map(batch => captureSource(batch.platform))
+      .filter(platform => ['facebook', 'reddit', 'channel'].includes(platform)),
+  ])]
+  const source = sources.find(value => value === params.get('source')) ?? ''
   const scope = { city, source }
   const addedBuckets = bucketDays(snapshot.as_of_day, range)
   const buckets = bucketDays(snapshot.as_of_day, range, false)
@@ -293,7 +395,7 @@ function DashboardContent({ snapshot }: { snapshot: Snapshot }) {
       </select></label>
       <label>Source<select aria-label="Source" value={source} onChange={event => change('source', event.target.value)}>
         <option value="">All sources</option>
-        {snapshot.dimensions.sources.map(key => <option value={key} key={key}>{labelFor(key)}</option>)}
+        {sources.map(key => <option value={key} key={key}>{labelFor(key)}</option>)}
       </select></label>
       <button type="button" className="analytics-clear" onClick={() => setParams({}, { preventScrollReset: true })}>Clear</button>
       <p className="analytics-scope" aria-live="polite">{range === 'all' ? 'All time' : `Last ${formattedDays} days`} ·
@@ -306,6 +408,9 @@ function DashboardContent({ snapshot }: { snapshot: Snapshot }) {
       <Kpi label="Wasted" value={wasteCount} detail={`${wasteRate} waste · ${count(sumRows(review))} in review`} />
       <Kpi label="Users" value={snapshot.totals.signups} detail={`+${count(signups)} in period · sitewide`} />
     </dl>
+    <div className="analytics-push-card">
+      <RecentCapturePushes query={captureQuery} source={source} />
+    </div>
     {compactChart && <p className="analytics-chart-window">{range === 'all'
       ? 'Timeline charts show the latest 90 days. Period totals and breakdowns cover all time.'
       : 'Listings Added uses weekly buckets.'}</p>}
@@ -325,6 +430,7 @@ function DashboardContent({ snapshot }: { snapshot: Snapshot }) {
 
 export default function Dashboard() {
   const { user } = useAuth()
+  const captureQuery = useCaptureActivity(user?.id)
   const query = useQuery({
     queryKey: ['dev-analytics', user?.id],
     queryFn: async ({ signal }) => {
@@ -348,12 +454,13 @@ export default function Dashboard() {
         {query.data ? 'Could not refresh the analytics snapshot — showing cached data.' : 'Could not load the analytics snapshot.'}{' '}
         <button type="button" className="analytics-button" onClick={() => { void query.refetch() }}>Try again</button>
       </div>}
-      {query.data ? <DashboardContent snapshot={query.data} /> :
+      {query.data ? <DashboardContent snapshot={query.data} captureQuery={captureQuery} /> :
         <div className="analytics-heading">
           <div><p className="analytics-eyebrow">Dev · Analytics</p><h1>Analytics</h1></div>
         </div>}
       {query.isPending && <p className="analytics-note" role="status">Loading hourly snapshot…</p>}
       {query.isSuccess && !query.data && <p className="analytics-note">The first hourly snapshot is pending.</p>}
+      {!query.data && <div className="analytics-push-card"><RecentCapturePushes query={captureQuery} /></div>}
     </main>
   </div>
 }

@@ -24,6 +24,39 @@ export type Snapshot = {
   daily: Record<Metric, DailyRow[]>
 }
 
+const captureCountKeys = ['received', 'enqueued', 'duplicates', 'rejected', 'with_links', 'with_photos',
+  'pending', 'done', 'failed', 'published', 'queued', 'wasted'] as const
+export type CaptureCounts = Record<typeof captureCountKeys[number], number>
+export type CaptureBatch = CaptureCounts & {
+  id: string
+  pushed_at: string
+  platform: string
+  source_handle: string
+  sort: string | null
+  backfilled: boolean
+}
+export type CaptureActivity = { fetched_at: string; batches: CaptureBatch[] }
+
+const istDateTime = new Intl.DateTimeFormat('en-GB', {
+  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', second: '2-digit',
+  timeZone: 'Asia/Kolkata',
+})
+export const captureTime = (timestamp: string) => istDateTime.format(Date.parse(timestamp)) + ' IST'
+export const captureSource = (platform: string) => platform === 'wa_channel' ? 'channel' : platform
+
+export function relativeCaptureTime(timestamp: string, now: number) {
+  const elapsed = now - Date.parse(timestamp)
+  if (elapsed >= dayMs) return `${count(Math.floor(elapsed / dayMs))}d ago`
+  if (elapsed >= hourMs) return `${count(Math.floor(elapsed / hourMs))}h ago`
+  if (elapsed >= 60_000) return `${count(Math.floor(elapsed / 60_000))}m ago`
+  return 'just now'
+}
+
+export function totalCaptureCounts(batches: CaptureBatch[]) {
+  return Object.fromEntries(captureCountKeys.map(key =>
+    [key, batches.reduce((total, batch) => total + batch[key], 0)])) as CaptureCounts
+}
+
 const windows: Record<Range, number> = { '7d': 7, '30d': 30, '90d': 90, all: 90 }
 const dimensionIndex = { source: 1, city: 2, reason: 3 } as const
 const dateLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })

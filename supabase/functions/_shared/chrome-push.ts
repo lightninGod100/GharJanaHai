@@ -36,8 +36,11 @@ const accessLabels = {
 }
 type InboxItem = NonNullable<Awaited<ReturnType<typeof normalizePost>>> & { id: string; attempts: number; created_at?: string }
 
-async function normalizePost(value: unknown) {
-  if (!isRecord(value) || typeof value.text !== 'string' || !value.text.trim()) return null
+function captureSort(value: unknown) {
+  return typeof value === 'string' ? value.slice(0, 64).replaceAll('\0', '').replace(/\p{Surrogate}/gu, '') || null : null
+}
+
+function captureIdentity(value: Record<string, unknown>) {
   const url = parseUrl(value.url)
   const host = url?.hostname ?? ''
   const path = url?.pathname ?? ''
@@ -84,6 +87,12 @@ async function normalizePost(value: unknown) {
     externalId = match && match[2] ? match[1] + ':' + match[2] : suppliedId
   } else return null
 
+  return { platform, handle, canonical, externalId } as const
+}
+
+async function normalizePost(value: Record<string, unknown>, identity: NonNullable<ReturnType<typeof captureIdentity>>) {
+  if (typeof value.text !== 'string') return null
+  const { platform, handle, canonical, externalId } = identity
   const text = value.text.trim().slice(0, 12_000).replaceAll('\0', '').replace(/\p{Surrogate}/gu, '').trim()
   if (!text) return null
   const receivedAt = Date.now()
@@ -92,12 +101,12 @@ async function normalizePost(value: unknown) {
     ? new Date(Math.min(receivedAt, Math.max(receivedAt - 48 * 3_600_000, capturedAt))).toISOString() : null
   return {
     source_handle: handle,
-    platform: platform as keyof typeof accessLabels,
+    platform,
     canonical_url: canonical || null,
     external_id: externalId || 'capture:' + await sha256Hex(normText(text)),
     posted_at: postedDate(value.postedAt),
     seen_at: seenAt,
-    sort: typeof value.sort === 'string' ? value.sort.slice(0, 64) : null,
+    sort: captureSort(value.sort),
     date_source: value.dateSource === 'graphql' || value.dateSource === 'fiber' || value.dateSource === 'dom'
       ? value.dateSource : null,
     raw_text: text,
@@ -246,12 +255,26 @@ export function createChromePushHandler(config: IngestConfig) {
     if (body.posts.length > maxPosts) return reply({ error: 'At most 200 posts per request' }, 413)
 
     const received = body.posts.length
-    const items = (await Promise.all(body.posts.map(normalizePost))).filter(item => item !== null)
+    const captures = body.posts.filter(isRecord).map(post => ({ post, identity: captureIdentity(post) }))
+    const items = (await Promise.all(captures.map(({ post, identity }) => identity && normalizePost(post, identity))))
+      .filter(item => item !== null)
     const errors = received - items.length
-    if (!items.length) return reply({ accepted: true, received, enqueued: 0, duplicate: 0, errors }, 202)
+    const sources = items.length ? items.map(item => ({ platform: item.platform, handle: item.source_handle }))
+      : captures.flatMap(({ identity }) => identity ? [identity] : [])
+    const platforms = new Set(sources.map(source => source.platform))
+    const handles = new Set(sources.map(source => source.handle))
+    const sort = captures.map(({ post }) => captureSort(post.sort) ?? '').sort().at(-1) || null
 
     try {
-      const result = await rpc('enqueue_chrome_push_batch', { p_items: items })
+      const result = await rpc('enqueue_chrome_push_batch', {
+        p_items: items,
+        p_meta: {
+          received, rejected: errors,
+          platform: platforms.size > 1 ? 'mixed' : platforms.values().next().value ?? 'unknown',
+          source_handle: handles.size > 1 ? 'mixed' : handles.values().next().value ?? 'unknown',
+          sort,
+        },
+      })
       if (!isRecord(result) || typeof result.enqueued !== 'number' || typeof result.duplicate !== 'number' ||
         !Number.isInteger(result.enqueued) || !Number.isInteger(result.duplicate) ||
         result.enqueued < 0 || result.duplicate < 0 || result.enqueued + result.duplicate !== items.length) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bucketDays, filterRows, nextRefresh, percent, seriesPoints, stackSegments, trackedDays } from './model'
+import { bucketDays, filterRows, nextRefresh, percent, seriesPoints, stackSegments, trackedDays, captureSource, captureTime, relativeCaptureTime } from './model'
 
 describe('analytics calculations', () => {
   it('uses inclusive windows, Monday weeks, and the snapshot day at Kolkata midnight', () => {
@@ -41,5 +41,16 @@ describe('analytics calculations', () => {
   it('aligns cache freshness to minute 7 of the next applicable hour', () => {
     expect(new Date(nextRefresh(Date.parse('2026-12-22T08:03:00Z'))).toISOString()).toBe('2026-12-22T08:07:30.000Z')
     expect(new Date(nextRefresh(Date.parse('2026-12-22T08:08:00Z'))).toISOString()).toBe('2026-12-22T09:07:30.000Z')
+  })
+})
+
+describe('capture push activity', () => {
+  it('matches WhatsApp to the snapshot source and formats exact times in IST', () => {
+    expect(captureSource('wa_channel')).toBe('channel')
+    expect(captureSource('reddit')).toBe('reddit')
+    const timestamp = '2026-12-22T20:45:15Z'
+    expect(captureTime(timestamp)).toMatch(/23 Dec 2026.*02:15:15 IST/)
+    expect(relativeCaptureTime(timestamp, Date.parse(timestamp) - 1000)).toBe('just now')
+    expect(relativeCaptureTime(timestamp, Date.parse(timestamp) + 125_000)).toBe('2m ago')
   })
 })

@@ -223,7 +223,22 @@ describe('chrome push', () => {
       source_handle: 'PuneClassifieds', platform: 'reddit', external_id: 'ab12',
       canonical_url: 'https://www.reddit.com/r/puneclassifieds/comments/ab12', posted_at: null, photos: [],
     })
+    expect(JSON.parse(String(init?.body)).p_meta).toEqual({
+      received: 200, rejected: 1, platform: 'mixed', source_handle: 'mixed', sort: null,
+    })
     expect(providerFetch).not.toHaveBeenCalled()
+  })
+
+  it('records a rejected-only capture with a known source and sort', async () => {
+    const { post, backendFetch } = setup()
+    const response = await post([{ platform: 'facebook', text: '', sort: 'CHRONOLOGICAL' }])
+    expect(response.status).toBe(202)
+    expect(await response.json()).toEqual({ accepted: true, received: 1, enqueued: 0, duplicate: 0, errors: 1 })
+    expect(JSON.parse(String(backendFetch.mock.calls[0]?.[1]?.body))).toEqual({
+      p_items: [], p_meta: {
+        received: 1, rejected: 1, platform: 'facebook', source_handle: 'fb_chrome_pune', sort: 'CHRONOLOGICAL',
+      },
+    })
   })
 
   it('drains dated rentals without probing source URLs and separates sparse Reddit posts from posts missing a date', async () => {
