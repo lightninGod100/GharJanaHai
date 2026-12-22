@@ -149,7 +149,7 @@ export async function fetchCatalog(
   }
 }
 
-export async function fetchCitySummary(signal?: AbortSignal): Promise<CitySummary[]> {
+async function fetchCitySummary(signal?: AbortSignal): Promise<CitySummary[]> {
   const cities = await request('city_summary', {}, signal)
   if (!Array.isArray(cities) || !cities.every((city): city is CitySummary =>
     isRecord(city) && typeof city.slug === 'string' && typeof city.name === 'string' &&
@@ -157,6 +157,12 @@ export async function fetchCitySummary(signal?: AbortSignal): Promise<CitySummar
     Number.isSafeInteger(city.live_count) && city.live_count >= 0)) throw new Error('Unexpected city summary.')
   return cities
 }
+
+export const citySummaryOptions = queryOptions({
+  queryKey: ['city-summary'],
+  queryFn: ({ signal }) => fetchCitySummary(signal),
+  staleTime: 5 * 60_000,
+})
 
 export async function fetchDetail(ref: CatalogRef, signal: AbortSignal): Promise<Detail | null> {
   const response = await request('listing_detail', { p_ref: ref }, signal)

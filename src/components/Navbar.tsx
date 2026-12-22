@@ -332,6 +332,8 @@ export function Navbar({ surface = 'app', signInIntent }: NavbarProps) {
   const listings = useQuery({
     queryKey: ['hunt', user?.id, 'owned-listings'],
     queryFn: ({ signal }) => myListings(signal),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     enabled: isAuthenticated,
     retry: false,
   })

@@ -132,7 +132,8 @@ export function useListingReviews(devUserId: string | undefined, showTest = fals
   return useQuery({
     enabled: !!devUserId && !!supabase,
     queryKey: [...reviewKey, devUserId, showTest],
-    staleTime: 30_000,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     refetchInterval: 30_000,
     retry: false,
     queryFn: async ({ signal }) => {

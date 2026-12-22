@@ -1,26 +1,34 @@
+import { lazy, Suspense } from 'react'
 import { usePageView } from './analytics/track'
 import { Route, Routes, useLocation, type Location } from 'react-router-dom'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { DisclaimerModal } from './components/DisclaimerModal'
 import { SiteFooter } from './components/SiteFooter'
 import { Home } from './home/Home'
-import { Discovery } from './discover/Discovery'
-import { ListingDetail } from './discover/ListingDetail'
-import { AuthCallback, Choose } from './auth/Choose'
 import type { Intent } from './auth/intent'
-import { HuntAccess, HuntList, Lead } from './hunt/Hunt'
-import { AccountPage } from './account/Account'
-import { ImportPage } from './import/Import'
-import { TenantAccess } from './post/TenantAccess'
-import { PostSearchAccess } from './buddies/PostSearch'
-import { PostRoom } from './post/PostRoom'
-import { Requests } from './connect/Requests'
-import { CuratorOnly,CuratorQueue } from './curation/Queue'
-import { Waitlist } from './waitlist/Waitlist'
-import { Faq } from './pages/Faq'
-import { Privacy, Terms } from './pages/Legal'
-import { Support } from './pages/Support'
-import { NotFound } from './pages/NotFound'
+import { loadExplore } from './discover/loadExplore'
+
+const Discovery = lazy(loadExplore)
+const ListingDetail = lazy(() => import('./discover/ListingDetail').then(m => ({ default: m.ListingDetail })))
+const AuthCallback = lazy(() => import('./auth/Choose').then(m => ({ default: m.AuthCallback })))
+const Choose = lazy(() => import('./auth/Choose').then(m => ({ default: m.Choose })))
+const HuntAccess = lazy(() => import('./hunt/Hunt').then(m => ({ default: m.HuntAccess })))
+const HuntList = lazy(() => import('./hunt/Hunt').then(m => ({ default: m.HuntList })))
+const Lead = lazy(() => import('./hunt/Hunt').then(m => ({ default: m.Lead })))
+const AccountPage = lazy(() => import('./account/Account').then(m => ({ default: m.AccountPage })))
+const ImportPage = lazy(() => import('./import/Import').then(m => ({ default: m.ImportPage })))
+const TenantAccess = lazy(() => import('./post/TenantAccess').then(m => ({ default: m.TenantAccess })))
+const PostSearchAccess = lazy(() => import('./buddies/PostSearch').then(m => ({ default: m.PostSearchAccess })))
+const PostRoom = lazy(() => import('./post/PostRoom').then(m => ({ default: m.PostRoom })))
+const Requests = lazy(() => import('./connect/Requests').then(m => ({ default: m.Requests })))
+const CuratorOnly = lazy(() => import('./curation/Queue').then(m => ({ default: m.CuratorOnly })))
+const CuratorQueue = lazy(() => import('./curation/Queue').then(m => ({ default: m.CuratorQueue })))
+const Waitlist = lazy(() => import('./waitlist/Waitlist').then(m => ({ default: m.Waitlist })))
+const Faq = lazy(() => import('./pages/Faq').then(m => ({ default: m.Faq })))
+const Privacy = lazy(() => import('./pages/Legal').then(m => ({ default: m.Privacy })))
+const Terms = lazy(() => import('./pages/Legal').then(m => ({ default: m.Terms })))
+const Support = lazy(() => import('./pages/Support').then(m => ({ default: m.Support })))
+const NotFound = lazy(() => import('./pages/NotFound').then(m => ({ default: m.NotFound })))
 
 export default function App() {
   const { pathname, search } = useLocation()
@@ -37,33 +45,39 @@ function AppRoutes() {
   return (
     <>
       <DisclaimerModal />
-      <Routes location={page}>
-        <Route path="/" element={<Home />} />
-        <Route path="/explore" element={<Discovery />} />
-        <Route path="/waitlist" element={<Waitlist />} />
-        <Route path="/listing/:id" element={<ListingDetail kind="vacancy" />} />
-        <Route path="/place/:id" element={<ListingDetail kind="place" />} />
-        <Route path="/auth/callback" element={<AuthCallback />} />
-        <Route path="/account" element={<HuntAccess>{(owner) => <AccountPage owner={owner} />}</HuntAccess>} />
-        <Route path="/hunt" element={<HuntAccess>{(owner) => <HuntList owner={owner} />}</HuntAccess>} />
-        <Route path="/hunt/new" element={<HuntAccess>{(owner) => <HuntList owner={owner} initialAddOpen />}</HuntAccess>} />
-        <Route path="/hunt/:id" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
-        <Route path="/import/:id?" element={<HuntAccess>{(owner) => <ImportPage owner={owner} />}</HuntAccess>} />
-        <Route path="/post-search" element={<PostSearchAccess />} />
-        <Route path="/post" element={<TenantAccess path="/post">{owner=><PostRoom owner={owner}/>}</TenantAccess>}/>
-        <Route path="/requests" element={<TenantAccess path="/requests">{owner=><Requests owner={owner}/>}</TenantAccess>}/>
-        <Route path="/curator" element={<HuntAccess>{owner=><CuratorOnly owner={owner}><CuratorQueue owner={owner}/></CuratorOnly>}</HuntAccess>}/>
-        <Route path="/curator/intake/:id?" element={<HuntAccess>{owner=><CuratorOnly owner={owner}>
-          <ImportPage owner={owner} curation/>
-        </CuratorOnly>}</HuntAccess>}/>
-        <Route path="/faq" element={<Faq />} />
-        <Route path="/support" element={<Support />} />
-        <Route path="/terms" element={<Terms />} />
-        <Route path="/privacy" element={<Privacy />} />
-        <Route path="*" element={<NotFound />} />
-      </Routes>
+      <Suspense fallback={<div className="route-loading" role="status">Loading page</div>}>
+        <Routes location={page}>
+          <Route path="/" element={<Home />} />
+          <Route path="/explore" element={<Discovery />} />
+          <Route path="/waitlist" element={<Waitlist />} />
+          <Route path="/listing/:id" element={<ListingDetail kind="vacancy" />} />
+          <Route path="/place/:id" element={<ListingDetail kind="place" />} />
+          <Route path="/auth/callback" element={<AuthCallback />} />
+          <Route path="/account" element={<HuntAccess>{(owner) => <AccountPage owner={owner} />}</HuntAccess>} />
+          <Route path="/hunt" element={<HuntAccess>{(owner) => <HuntList owner={owner} />}</HuntAccess>} />
+          <Route path="/hunt/new" element={<HuntAccess>{(owner) => <HuntList owner={owner} initialAddOpen />}</HuntAccess>} />
+          <Route path="/hunt/:id" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
+          <Route path="/import/:id?" element={<HuntAccess>{(owner) => <ImportPage owner={owner} />}</HuntAccess>} />
+          <Route path="/post-search" element={<PostSearchAccess />} />
+          <Route path="/post" element={<TenantAccess path="/post">{owner=><PostRoom owner={owner}/>}</TenantAccess>}/>
+          <Route path="/requests" element={<TenantAccess path="/requests">{owner=><Requests owner={owner}/>}</TenantAccess>}/>
+          <Route path="/curator" element={<HuntAccess>{owner=><CuratorOnly owner={owner}><CuratorQueue owner={owner}/></CuratorOnly>}</HuntAccess>}/>
+          <Route path="/curator/intake/:id?" element={<HuntAccess>{owner=><CuratorOnly owner={owner}>
+            <ImportPage owner={owner} curation/>
+          </CuratorOnly>}</HuntAccess>}/>
+          <Route path="/faq" element={<Faq />} />
+          <Route path="/support" element={<Support />} />
+          <Route path="/terms" element={<Terms />} />
+          <Route path="/privacy" element={<Privacy />} />
+          <Route path="*" element={<NotFound />} />
+        </Routes>
+      </Suspense>
       <SiteFooter pagePath={typeof page === 'string' ? page : page.pathname} />
-      {choosing && <Choose hasBackground={Boolean(background)} intent={signIn?.intent} />}
+      {choosing && (
+        <Suspense fallback={null}>
+          <Choose hasBackground={Boolean(background)} intent={signIn?.intent} />
+        </Suspense>
+      )}
     </>
   )
 }

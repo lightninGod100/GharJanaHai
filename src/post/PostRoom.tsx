@@ -73,7 +73,7 @@ export function PostRoom({owner}:{owner:string}) {
   const [pick,setPick]=useState(false)
   const [notice,setNotice]=useState('')
   const localities=useQuery({queryKey:['hunt',owner,'post-localities'],queryFn:({signal})=>loadTenantLocalities(signal),retry:false})
-  const listings=useQuery({queryKey:['hunt',owner,'owned-listings'],queryFn:({signal})=>myListings(signal),retry:false})
+  const listings=useQuery({queryKey:['hunt',owner,'owned-listings'],queryFn:({signal})=>myListings(signal),staleTime:0,refetchOnWindowFocus:true,retry:false})
   const pendingRequests=listings.data?.reduce((n,room)=>n+room.requests.filter(r=>r.state==='pending').length,0) ?? 0
   const area=localities.data?.find(item=>item.id===locality)
   const navigate=useNavigate()

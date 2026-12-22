@@ -55,11 +55,16 @@ export function CuratorQueue({ owner }: { owner: string }) {
     queryFn: ({ pageParam, signal }) => getQueue(filters, pageParam, signal),
     getNextPageParam: page => page.next_cursor ?? undefined,
     placeholderData: keepPreviousData,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     retry: false,
   })
   const incomplete = useQuery({
     queryKey: ['hunt', owner, 'incomplete-ingest', showTest],
-    queryFn: ({ signal }) => getIncompleteIngest(showTest, signal), retry: false,
+    queryFn: ({ signal }) => getIncompleteIngest(showTest, signal),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    retry: false,
   })
   const reports = useQuery(reportOptions(owner, showTest))
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, isPlaceholderData } = queue

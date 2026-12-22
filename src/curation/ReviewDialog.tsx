@@ -69,7 +69,7 @@ function ReviewContents({ owner, item, close, busy, setBusy, locked }: Omit<Prop
   const cache = useQueryClient()
   const detailKey = [...curationKey(owner), 'detail', item.id]
   const detail = useQuery({
-    queryKey: detailKey, queryFn: ({ signal }) => getCurationDetail(item.id, signal), retry: false,
+    queryKey: detailKey, queryFn: ({ signal }) => getCurationDetail(item.id, signal), staleTime: 0, refetchOnWindowFocus: true, retry: false,
   })
   const original = httpsUrl(item.canonical_url) ?? httpsUrl(item.preview.source_url)
   const [kind, setKind] = useState<'source_url' | 'poster_permission'>(original ? 'source_url' : 'poster_permission')

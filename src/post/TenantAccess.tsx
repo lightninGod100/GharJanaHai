@@ -10,7 +10,7 @@ export function TenantAccess({path,children}:{path:'/post'|'/requests';children:
 }
 
 function WorkspaceHeader({owner}:{owner:string}) {
-  const listings=useQuery({queryKey:['hunt',owner,'owned-listings'],queryFn:({signal})=>myListings(signal),retry:false})
+  const listings=useQuery({queryKey:['hunt',owner,'owned-listings'],queryFn:({signal})=>myListings(signal),staleTime:0,refetchOnWindowFocus:true,retry:false})
   const pending=listings.data?.reduce((n,room)=>n+room.requests.filter(r=>r.state==='pending').length,0)
   return <div className="page-head"><div><p className="eyebrow">Tenant workspace · Pune</p>
     <h1>Intro requests</h1>

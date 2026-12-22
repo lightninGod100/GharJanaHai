@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from
 import { Navbar } from '../components/Navbar'
 import { useQuery } from '@tanstack/react-query'
 import type { Hub } from '../commute/data'
-import { fetchCitySummary, type Filters, type Category } from './catalog'
+import { citySummaryOptions, type Filters, type Category } from './catalog'
 import { Icon } from './ExploreIcon'
 import { puneLocalities } from '../puneLocalities'
 
@@ -57,7 +57,7 @@ type Change = (values:Record<string,string | null>)=>void
 type Props={children?:ReactNode;category:Category|null;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
   onHub:(hub:Hub)=>void;onLocation:(query:string|null)=>void;onPlace:()=>void;count:number;inert?:boolean}
 export function ExploreControls({category,filters,params,update,clear,hubs,office,onHub,onLocation,onPlace,count,inert,children}:Props) {
-  const cities=useQuery({queryKey:['city-summary'],queryFn:({signal})=>fetchCitySummary(signal)})
+  const cities=useQuery(citySummaryOptions)
   const [locationInput,setLocationInput]=useState('')
   const [pop,setPop]=useState('')
   const [pos,setPos]=useState({left:12,top:60})

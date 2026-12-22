@@ -17,7 +17,7 @@ function ContactAction({id,userId,ready}:{id:string;userId?:string;ready:boolean
   const [intro,setIntro]=useState('')
   const pending=useRef(false)
   const key=['hunt',userId,'contact',id]
-  const current=useQuery({queryKey:key,queryFn:({signal})=>getContactState(id,signal),enabled:!!userId,retry:false})
+  const current=useQuery({queryKey:key,queryFn:({signal})=>getContactState(id,signal),enabled:!!userId,staleTime:0,refetchOnWindowFocus:true,retry:false})
   const request=useMutation({
     mutationFn:(note:string)=>requestContact(id,note.trim() || undefined),
     onSuccess:()=>{

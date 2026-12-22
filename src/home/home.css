@@ -1,4 +1,3 @@
-@font-face{font-family:House;src:url("/fonts/House.woff2") format("woff2");font-weight:100 900}
 @scope (.home-page) to (.ghj-nav-root) {
 *{box-sizing:border-box}
 :scope{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 House,Arial,sans-serif;font-variant-numeric:tabular-nums;--line:#182f3626}
@@ -135,7 +134,10 @@ dialog{padding:18px}
 }
 
 :scope{--paper:#fffcf7;--ink:#211f1b;--muted:#68645d;--accent:#ffce51;--on:#211f1b;--round:9px;--card:13px;--tint:#f6e8c8}
-.mast{background:linear-gradient(180deg,#140f0bb8 0%,#140f0b7a 52%,#140f0bc2 100%),url("/images/hero-home.jpg") center 55%/cover;color:white}
+.mast{position:relative;background:#241608;color:white}
+.mast-picture,.mast-picture::after{position:absolute;inset:0;pointer-events:none}
+.mast-picture::after{content:"";background:linear-gradient(180deg,#140f0bb8 0%,#140f0b7a 52%,#140f0bc2 100%)}
+.mast-picture img{display:block;width:100%;height:100%;object-fit:cover;object-position:center 55%}
 .brand svg{color:var(--accent)}
 .post{border-color:#ffffff80}
 .hero{padding:78px 0 64px}
@@ -154,7 +156,7 @@ h1{font-size:clamp(60px,6.2vw,104px);font-weight:800;line-height:1.02;letter-spa
 .broker svg,.commute svg,.link,footer .brand svg{color:#995116}
 .name{min-height:42px}
 @media(max-width:1170px){.card{display:block}.photo{aspect-ratio:1.65;border-radius:var(--card) var(--card) 0 0}.name{min-height:auto}}
-@media(max-width:720px){.grid{grid-template-columns:1fr}.tabs{gap:10px}.hero{padding:80px 0 32px}h1{font-size:clamp(39px,11.5vw,62px)}.mast{background-position:61% center;background-color:#24160852;background-blend-mode:normal,normal,multiply}.intro p{max-width:270px}.copy{padding:16px}.tabs button{padding-inline:0}}
+@media(max-width:720px){.grid{grid-template-columns:1fr}.tabs{gap:10px}.hero{padding:80px 0 32px}h1{font-size:clamp(39px,11.5vw,62px)}.mast-picture img{object-position:61% center}.intro p{max-width:270px}.copy{padding:16px}.tabs button{padding-inline:0}}
 
 
 /* Popular Cities Photo Grid */

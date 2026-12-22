@@ -2,7 +2,8 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Navbar } from '../components/Navbar'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { fetchCitySummary } from '../discover/catalog'
+import { citySummaryOptions } from '../discover/catalog'
+import { prefetchExplore } from '../discover/loadExplore'
 import { useAuth } from '../auth/session'
 import { useSignIn } from '../auth/useSignIn'
 import { ProtectedLink } from '../auth/ProtectedLink'
@@ -28,9 +29,18 @@ export function Home() {
   const [nearOpen, setNearOpen] = useState(false)
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const matchedHubs = hubs.filter(h => !near.trim() || h.toLowerCase().includes(near.trim().toLowerCase()))
-  const summary = useQuery({ queryKey: ['home','cities'], queryFn: ({signal}) => fetchCitySummary(signal) })
+  const summary = useQuery(citySummaryOptions)
   const pune = summary.data?.find(city => city.slug === 'pune')
   const liveCount = pune ? pune.live_count + ' live listings' : summary.isError ? 'Count unavailable' : 'Loading…'
+
+  useEffect(() => {
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(prefetchExplore, { timeout: 2000 })
+      return () => window.cancelIdleCallback(id)
+    }
+    const id = window.setTimeout(prefetchExplore, 1000)
+    return () => window.clearTimeout(id)
+  }, [])
 
   useEffect(() => {
     if (!hash) return
@@ -64,12 +74,16 @@ export function Home() {
 
   return <div className="home-page">
 <div className="mast" id="top">
+<picture className="mast-picture">
+  <source media="(max-width: 720px)" srcSet="/images/hero-home-mobile.webp" />
+  <img src="/images/hero-home-desktop.webp" alt="" fetchPriority="high" decoding="async" />
+</picture>
 <Navbar surface="hero" />
 <main className="hero wrap">
 <div className="intro"><h1>Real homes.<br />Full cost upfront.</h1><p>Compare monthly rent, move-in cash, and daily commute before you visit.</p></div>
 
 <div className="controls">
-<form className="search" id="search" onSubmit={search}>
+<form className="search" id="search" onSubmit={search} onFocus={prefetchExplore} onMouseEnter={prefetchExplore}>
 <label>City<select id="city" name="city" onChange={e => { if (e.target.value !== "Pune") openCity(e.target.value) }}>{cityNames.map(c => <option key={c} value={c}>{c} · {c === "Pune" ? "Live" : "Coming soon"}</option>)}</select></label>
 <label>Looking for<select id="intent" name="category"><option value="">All</option><option value="room">Rooms &amp; Flatmates</option><option value="flat">Full Flats</option><option value="pg">PGs</option></select></label>
 <label className="near-field">Near<input type="search" autoComplete="off" id="near" name="hub" value={near} placeholder="Locality, society or IT hub"
@@ -89,12 +103,12 @@ export function Home() {
 </div>
 <section className="wrap popular-cities" id="popular-cities" aria-labelledby="popCitiesHeading">
 <div className="popular-cities-head"><h2 id="popCitiesHeading">View rooms in Popular Cities</h2><p>Pune is live today. Select any city to check live availability or join the launch waitlist.</p></div>
-<div className="pop-grid"><button type="button" className="pop-card" data-popcity="Pune" onClick={() => openCity("Pune")} aria-pressed="true" style={{background: "linear-gradient(145deg,#3b2f24,#1d1916)"}}><img src="/images/cities/pune.jpg" alt="Shaniwar Wada landmark in Pune" loading="lazy" decoding="async" /><span className="pop-badge pop-live">Live</span><span className="pop-overlay"><span className="pop-city">PUNE</span><span className="pop-count">{liveCount}</span></span></button>
-<button type="button" className="pop-card" data-popcity="Bengaluru" onClick={() => openCity("Bengaluru")} aria-pressed="false" style={{background: "linear-gradient(145deg,#2c3e50,#18222d)"}}><img src="/images/cities/bengaluru.jpg" alt="Vidhana Soudha landmark in Bengaluru" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">BENGALURU</span><span className="pop-count">Join waitlist</span></span></button>
-<button type="button" className="pop-card" data-popcity="Mumbai" onClick={() => openCity("Mumbai")} aria-pressed="false" style={{background: "linear-gradient(145deg,#4b382a,#241c17)"}}><img src="/images/cities/mumbai.jpg" alt="Gateway of India landmark in Mumbai" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">MUMBAI</span><span className="pop-count">Join waitlist</span></span></button>
-<button type="button" className="pop-card" data-popcity="Hyderabad" onClick={() => openCity("Hyderabad")} aria-pressed="false" style={{background: "linear-gradient(145deg,#3f372c,#1d1a16)"}}><img src="/images/cities/hyderabad.jpg" alt="Charminar landmark in Hyderabad" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">HYDERABAD</span><span className="pop-count">Join waitlist</span></span></button>
-<button type="button" className="pop-card" data-popcity="Delhi NCR" onClick={() => openCity("Delhi NCR")} aria-pressed="false" style={{background: "linear-gradient(145deg,#4f3b28,#221a13)"}}><img src="/images/cities/delhi-ncr.jpg" alt="India Gate landmark in Delhi NCR" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">DELHI NCR</span><span className="pop-count">Join waitlist</span></span></button>
-<button type="button" className="pop-card" data-popcity="Chennai" onClick={() => openCity("Chennai")} aria-pressed="false" style={{background: "linear-gradient(145deg,#3d362d,#1e1b18)"}}><img src="/images/cities/chennai.jpg" alt="Shore Temple heritage landmark near Chennai" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">CHENNAI</span><span className="pop-count">Join waitlist</span></span></button></div>
+<div className="pop-grid"><button type="button" className="pop-card" data-popcity="Pune" onClick={() => openCity("Pune")} aria-pressed="true" style={{background: "linear-gradient(145deg,#3b2f24,#1d1916)"}}><img src="/images/cities/pune.webp" alt="Shaniwar Wada landmark in Pune" loading="lazy" decoding="async" /><span className="pop-badge pop-live">Live</span><span className="pop-overlay"><span className="pop-city">PUNE</span><span className="pop-count">{liveCount}</span></span></button>
+<button type="button" className="pop-card" data-popcity="Bengaluru" onClick={() => openCity("Bengaluru")} aria-pressed="false" style={{background: "linear-gradient(145deg,#2c3e50,#18222d)"}}><img src="/images/cities/bengaluru.webp" alt="Vidhana Soudha landmark in Bengaluru" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">BENGALURU</span><span className="pop-count">Join waitlist</span></span></button>
+<button type="button" className="pop-card" data-popcity="Mumbai" onClick={() => openCity("Mumbai")} aria-pressed="false" style={{background: "linear-gradient(145deg,#4b382a,#241c17)"}}><img src="/images/cities/mumbai.webp" alt="Gateway of India landmark in Mumbai" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">MUMBAI</span><span className="pop-count">Join waitlist</span></span></button>
+<button type="button" className="pop-card" data-popcity="Hyderabad" onClick={() => openCity("Hyderabad")} aria-pressed="false" style={{background: "linear-gradient(145deg,#3f372c,#1d1a16)"}}><img src="/images/cities/hyderabad.webp" alt="Charminar landmark in Hyderabad" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">HYDERABAD</span><span className="pop-count">Join waitlist</span></span></button>
+<button type="button" className="pop-card" data-popcity="Delhi NCR" onClick={() => openCity("Delhi NCR")} aria-pressed="false" style={{background: "linear-gradient(145deg,#4f3b28,#221a13)"}}><img src="/images/cities/delhi-ncr.webp" alt="India Gate landmark in Delhi NCR" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">DELHI NCR</span><span className="pop-count">Join waitlist</span></span></button>
+<button type="button" className="pop-card" data-popcity="Chennai" onClick={() => openCity("Chennai")} aria-pressed="false" style={{background: "linear-gradient(145deg,#3d362d,#1e1b18)"}}><img src="/images/cities/chennai.webp" alt="Shore Temple heritage landmark near Chennai" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">CHENNAI</span><span className="pop-count">Join waitlist</span></span></button></div>
 </section>
 <section className="wrap" id="explore">
 <div className="between sectionTitle"><h2 id="heading">Featured homes in Pune</h2><div className="broker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2l9 4v6q-1 7-9 10-8-3-9-10V6ZM8 12l3 3 5-6"/></svg> Honest cost · Direct first</div></div>
@@ -135,7 +149,7 @@ export function Home() {
           <div className="post-card">
             <div className="post-head"><span className="post-av" aria-hidden="true">R</span><div><span className="post-who">Rohan · Andheri Flats &amp; Flatmates</span><small>Social media post · Mumbai · 9:41 pm</small></div><span className="post-dots" aria-hidden="true">•••</span></div>
             <p className="post-text">Need flatmate!! 1 room in 2bhk Andheri W, Lokhandwala. rent 22k (split) maint extra. 2 months deposit. owner direct no broker. avail 1st jan. ping me</p>
-            <div className="post-img"><img className="import-post-img" src="/images/import-example.jpg" alt="Photo attached to the pasted post" /></div>
+            <div className="post-img"><img className="import-post-img" src="/images/import-example.jpg" alt="Photo attached to the pasted post" loading="lazy" decoding="async" /></div>
             <div className="post-foot"><span>Pasted into GharJanaHai</span><span>Raw text</span></div>
           </div>
         </div>
@@ -173,7 +187,7 @@ export function Home() {
           <div><dt>Private</dt><dd>number hidden until you accept</dd></div>
         </dl>
       </article>
-      <figure className="ed-host-plate"><img id="hostPlateImg" src="/images/host-room.jpg" alt="Sunlit living room in a flat listed direct by its owner" /><figcaption><span>Plate 05</span><span>Listed direct · Pune</span></figcaption></figure>
+      <figure className="ed-host-plate"><img id="hostPlateImg" src="/images/host-room.jpg" alt="Sunlit living room in a flat listed direct by its owner" loading="lazy" decoding="async" /><figcaption><span>Plate 05</span><span>Listed direct · Pune</span></figcaption></figure>
     </div>
     <article className="ed-brokers" id="brokers">
       <div>

@@ -35,7 +35,7 @@ function useVacancies(category: 'room' | null, limit: number, excludeCommercialP
 
 function Media({card}: {card: Card}) {
   const [failed, setFailed] = useState(false)
-  if (card.thumbnail_key && !failed) return <img className="room-view" src={photoURL(card.thumbnail_key)} alt={card.title} onError={() => setFailed(true)}/>
+  if (card.thumbnail_key && !failed) return <img className="room-view" src={photoURL(card.thumbnail_key)} alt={card.title} loading="lazy" decoding="async" onError={() => setFailed(true)}/>
   return <NoPhotoBackdrop category={card.category} size="card" />
 }
 

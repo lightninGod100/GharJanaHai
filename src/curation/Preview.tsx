@@ -15,7 +15,7 @@ export function SharePanel({lead,owner}:{lead:HuntItem;owner:string}) {
   const [open,setOpen]=useState(false)
   const cache=useQueryClient()
   const key=['hunt',owner,'share',lead.id]
-  const status=useQuery({queryKey:key,queryFn:({signal})=>getShare(lead.id,signal),retry:false})
+  const status=useQuery({queryKey:key,queryFn:({signal})=>getShare(lead.id,signal),staleTime:0,refetchOnWindowFocus:true,retry:false})
   return <section className="curation-card" aria-label="Public share preview">
     {!open && <button type="button" className="hunt-secondary" onClick={()=>setOpen(true)}>
       Preview public share

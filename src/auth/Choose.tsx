@@ -4,7 +4,6 @@ import { Link, Navigate, useNavigate } from 'react-router-dom'
 import { supabase } from '../supabase'
 import { clearIntent, intentPath, readIntent, setIntent, type Intent } from './intent'
 import { useAuth } from './session'
-import './shared-controls.css'
 import './choose.css'
 
 function AuthReturn({ pending }: { pending?: Intent | null }) {

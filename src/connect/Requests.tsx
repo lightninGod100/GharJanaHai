@@ -12,7 +12,7 @@ const labels={pending:'Pending',accepted:'Approved',declined:'Declined'}
 export function Requests({owner}:{owner:string}) {
   const cache=useQueryClient()
   const key=['hunt',owner,'owned-listings']
-  const query=useQuery({queryKey:key,queryFn:({signal})=>myListings(signal),retry:false})
+  const query=useQuery({queryKey:key,queryFn:({signal})=>myListings(signal),staleTime:0,refetchOnWindowFocus:true,retry:false})
   async function refresh() {
     await Promise.all([cache.invalidateQueries({queryKey:key}),cache.invalidateQueries({queryKey:['listing-photos']}),
       cache.invalidateQueries({queryKey:['public-listing']}),cache.invalidateQueries({queryKey:['public-catalog']})])
@@ -38,7 +38,7 @@ export function Requests({owner}:{owner:string}) {
 function FlatSearches({owner}: {owner: string}) {
   const cache = useQueryClient()
   const key = ['hunt', owner, 'search-buddies']
-  const query = useQuery({queryKey: key, queryFn: ({signal}) => mySearchBuddies(signal), enabled: !!owner, retry: false})
+  const query = useQuery({queryKey: key, queryFn: ({signal}) => mySearchBuddies(signal), enabled: !!owner, staleTime: 0, refetchOnWindowFocus: true, retry: false})
 
   async function refresh() {
     await Promise.all([

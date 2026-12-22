@@ -2,9 +2,9 @@ import type { Category } from '../discover/catalog'
 import './NoPhotoBackdrop.css'
 
 const PLACEHOLDERS: Record<Category, string> = {
-  room: '/images/placeholder-room.jpg',
-  flat: '/images/placeholder-flat.jpg',
-  pg: '/images/placeholder-pg.jpg',
+  room: '/images/placeholder-room.webp',
+  flat: '/images/placeholder-flat.webp',
+  pg: '/images/placeholder-pg.webp',
 }
 
 export function NoPhotoBackdrop({
@@ -19,7 +19,7 @@ export function NoPhotoBackdrop({
   const src = PLACEHOLDERS[category] ?? PLACEHOLDERS.room
   return (
     <div className={`ghj-nophoto ghj-nophoto--${size}`} role="img" aria-label="Photos not available">
-      <img className="ghj-nophoto-img" src={src} alt="" aria-hidden="true" loading="lazy" />
+      <img className="ghj-nophoto-img" src={src} alt="" aria-hidden="true" loading="lazy" decoding="async" />
       <span className="ghj-nophoto-scrim" aria-hidden="true" />
       <div className="ghj-nophoto-badge">
         {size !== 'compact' && (

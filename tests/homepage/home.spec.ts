@@ -2,6 +2,23 @@ import { expect, test } from '@playwright/test'
 import { devEnv } from '../import/fixtures'
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
+  test(`Home requests one responsive hero at ${viewport.width}px`, async ({ page }) => {
+    await page.setViewportSize(viewport)
+    await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
+    const requests: string[] = []
+    page.on('request', request => {
+      const path = new URL(request.url()).pathname
+      if (path.startsWith('/images/hero-home')) requests.push(path)
+    })
+    await page.goto('/')
+    const hero = page.locator('.mast picture img')
+    await expect(hero).toHaveAttribute('fetchpriority', 'high')
+    await expect.poll(() => hero.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0)
+    const variant = viewport.width === 390 ? '/images/hero-home-mobile.webp' : '/images/hero-home-desktop.webp'
+    expect(requests).toEqual([variant])
+    await expect(hero).toHaveCSS('object-position', viewport.width === 390 ? '61% 50%' : '50% 55%')
+  })
+
   test(`OpenHouse at ${viewport.width}px`, async ({ page, request }) => {
     const { url, anonKey } = devEnv()
     const response = await request.post(url + '/rest/v1/rpc/city_summary', { headers: { apikey: anonKey }, data: {} })

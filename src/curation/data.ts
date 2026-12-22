@@ -48,6 +48,8 @@ export const reportOptions = (owner: string, includeTest?: boolean) => ({
   queryFn: ({ signal }: { signal: AbortSignal }) => includeTest === undefined
     ? getReports(signal)
     : call<ListingReport[]>('dev_listing_report_queue', { p_include_test: includeTest }, signal),
+  staleTime: 0,
+  refetchOnWindowFocus: true,
   retry: false as const,
 })
 export const getQueue = (filters: QueueFilters, cursor: QueueCursor | null, signal?: AbortSignal) =>

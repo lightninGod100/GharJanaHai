@@ -78,8 +78,18 @@ function PostSearch({ owner }: { owner: string }) {
   const root = useRef<HTMLDivElement>(null)
   const frame = useRef(0)
   useEffect(() => () => cancelAnimationFrame(frame.current), [])
-  const buddies = useQuery({ queryKey: ['home', 'buddies', owner], queryFn: ({ signal }) => listSearchBuddies('pune', signal) })
-  const owned = useQuery({ queryKey: ['hunt', owner, 'owned-buddies'], queryFn: ({ signal }) => mySearchBuddies(signal) })
+  const buddies = useQuery({
+    queryKey: ['home', 'buddies', owner],
+    queryFn: ({ signal }) => listSearchBuddies('pune', signal),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  })
+  const owned = useQuery({
+    queryKey: ['hunt', owner, 'owned-buddies'],
+    queryFn: ({ signal }) => mySearchBuddies(signal),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+  })
   const publish = useMutation({
     mutationFn: (search: typeof initial) => postSearchBuddy(search),
     onSuccess: (_, search) => {

@@ -45,7 +45,13 @@ export function BuddyAvatar({buddy, inferGender = true}: {buddy: Pick<BuddyCard,
 export function Buddies({onConnect}: {onConnect: (buddy: BuddyCard) => void}) {
   const {user,ready} = useAuth()
   const [showAll, setShowAll] = useState(false)
-  const query = useQuery({queryKey:['home','buddies',user?.id ?? 'public'], queryFn:({signal}) => listSearchBuddies('pune',signal), enabled:ready})
+  const query = useQuery({
+    queryKey: ['home', 'buddies', user?.id ?? 'public'],
+    queryFn: ({ signal }) => listSearchBuddies('pune', signal),
+    enabled: ready,
+    staleTime: user ? 0 : 60_000,
+    refetchOnWindowFocus: !!user,
+  })
   const buddies = query.data ?? []
   const visible = showAll ? buddies : buddies.slice(0, 4)
   return <div className="buddies-right"><div className="people-list" id="buddiesGrid">

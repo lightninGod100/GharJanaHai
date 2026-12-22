@@ -1,0 +1,35 @@
+@font-face {
+  font-family: 'House';
+  src: url('/fonts/House.woff2') format('woff2');
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+:root {
+  color: #192e33;
+  background: #f8f5ee;
+  font-family: Inter, "Segoe UI", sans-serif;
+  line-height: 1.45;
+  --ink: #192e33;
+  --soft-ink: #465c60;
+  --brand: #153f4d;
+  --accent: #9e4316;
+  --paper: #fffefa;
+  --line: #dcded4;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input, select { font: inherit; }
+a { color: inherit; }
+button { cursor: pointer; }
+button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+  outline: 3px solid #b04f24;
+  outline-offset: 3px;
+}
+
+.route-loading {
+  display: grid;
+  min-height: 100svh;
+  place-items: center;
+}
