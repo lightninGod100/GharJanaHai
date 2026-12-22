@@ -15,6 +15,7 @@ import { photoURL, usePhotos } from '../connect/data'
 import { categories, catalogPath, listingDetailOptions, formatCatalogDate, type Card, type CatalogRef, type Detail } from './catalog'
 import { DetailIcon as I } from './DetailIcon'
 import { HomeReceipt, receiptFor, Total, TotalCard } from './DetailReceipt'
+import { trackEvent } from '../analytics/track'
 import { useListingEngagement } from '../analytics/useListingEngagement'
 import { SimilarListings } from './SimilarListings'
 import { isMagicBricksDetailUrl } from '../../supabase/functions/_shared/ingest/magicbricks'
@@ -23,6 +24,9 @@ import './detail.css'
 const DetailLocation=lazyMap(()=>import('./DetailLocation'), <p>Loading location…</p>)
 const Brand=()=><Link className="brand" to="/"><I name="home"/>GharJanaHai</Link>
 const external={target:'_blank',rel:'noopener noreferrer'}
+function trackOutbound(listing: Detail) {
+  void trackEvent({ eventType: 'contact_click', path: catalogPath(listing), listingKind: listing.kind, listingId: listing.id })
+}
 function relative(date:string){
   const m=Math.max(0,Math.round((Date.now()-Date.parse(date))/60000))
   return m<60?m+' min ago':m<1440?Math.floor(m/60)+'h ago':Math.floor(m/1440)+'d ago'
@@ -102,7 +106,7 @@ function Gallery({l,modal,photo}:{l:Detail;modal:boolean;photo?:ListingPhoto}){
     aria-current={index===active ? 'true' : undefined} onClick={()=>setSelected(index)}>
     <img src={photoURL(item.thumbnail_key)} alt=""/>
   </button>)
-  const strip=l.source_url&&<a className="src-link-strip" href={l.source_url} {...external}><span>Original post may have extra photos, room videos, or live availability.</span><b>Original post ↗</b></a>
+  const strip=l.source_url&&<a className="src-link-strip" href={l.source_url} {...external} onClick={()=>trackOutbound(l)}><span>Original post may have extra photos, room videos, or live availability.</span><b>Original post ↗</b></a>
   return <>{modal?<div className="gal">{img?<><div className="stage"><button className="photo-trigger" ref={trigger} onClick={()=>setExpanded(true)}>{img}</button><button className="chip exp" onClick={()=>setExpanded(true)}>Expand ?</button><span className="chip cnt">{count} photos</span></div>
     <div className="thumbs">{thumbs}</div></>:empty}{strip}</div>:
     <><div className="mosaic one">{img?<><button className="ph" ref={trigger} onClick={()=>setExpanded(true)}>{img}</button><button className="chip exp" onClick={()=>setExpanded(true)}><I name="expand"/>{gallery.length>1?'View photos':'View photo'}</button></>:empty}</div>
@@ -127,14 +131,14 @@ function DetailBody({l,close,confirmed,photo}:{l:Detail;close?:()=>void;confirme
     catch{setToast('Copy this link: '+new URL(path,location.origin).href)}
   }}><I name="share"/><span className="lbl">Share</span></button>
   const save=<SaveListing source={{id:l.id,kind:l.kind}} variant="tbtn"/>
-  const source=href&&<a className="fullbtn" href={href} {...external}>{sourceLabel} ↗</a>
+  const source=href&&<a className="fullbtn" href={href} {...external} onClick={()=>trackOutbound(l)}>{sourceLabel} ↗</a>
   const full=<a className="tbtn" href={path} {...external} aria-label="Open full page"><I name="ext"/><span className="lbl">Open full page</span></a>
   const r=receiptFor(l)
   const totals=<TotalCard receipt={r}/>
   const report=l.kind==='vacancy'&&<PublicActions id={l.id} thirdParty={false} view="report"/>
   const contact=<div className="contact" id="contact"><h3>{place?'Verify this directory PG':l.source_url?'Contact the original poster':l.contact_kind==='poster_permission'?(l.is_broker?'Broker desk contact':'Poster contact'):'Request a private intro'}</h3>
     <p className="lt">{place?'Visit or call to confirm rent per bed, vacancy and house rules.':l.source_url?'Open the original listing for contact details and current availability.':l.contact_kind==='tenant_request'?'The tenant reviews your request before sharing contact details.':'Contact details are shared with the poster’s permission.'}</p>
-    {href?<a className="btn gold" href={href} {...external}><I name={place?'pin':'ext'}/>{sourceLabel} ↗</a>:l.contact_kind==='tenant_request'?<Contact id={l.id}/>:l.contact_kind==='poster_permission'&&!l.is_demo?<PublicActions id={l.id} thirdParty view="contact"/>:<p>Contact unavailable</p>}
+    {href?<a className="btn gold" href={href} {...external} onClick={()=>trackOutbound(l)}><I name={place?'pin':'ext'}/>{sourceLabel} ↗</a>:l.contact_kind==='tenant_request'?<Contact id={l.id}/>:l.contact_kind==='poster_permission'&&!l.is_demo?<PublicActions id={l.id} thirdParty view="contact"/>:<p>Contact unavailable</p>}
     <p className="guard"><I name="lock"/><span>GharJanaHai never collects tokens or deposits. Pay only after you've seen the home.</span></p></div>
   const sections=<><EngagementStrip l={l} confirmed={confirmed}/><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><ErrorBoundary variant="inline" message="Map couldn't load right now."><DetailLocation listing={l}/></ErrorBoundary></>
   return <>{modal&&<header className="bar"><Brand/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
@@ -149,8 +153,8 @@ function DetailBody({l,close,confirmed,photo}:{l:Detail;close?:()=>void;confirme
     <SiteFooter mode="full" onBackToTop={() => document.getElementById('scroller')?.scrollTo({ top: 0, behavior: 'smooth' })} /></>}</div>
     <footer className="dock"><div className={'dk-tot'+(place?' onq':'')}>{r.summary.map((row,i)=><Fragment key={row.label}>{i===1&&<span className="sepv"/>}<div><small>{row.partial&&<span className="kn">Known · </span>}<span className="ll">{row.label}</span><span className="ls">{i?'Move-in':'Monthly'}</span></small><b className={row.quoted?'':'onq'}><Total row={row}/></b></div></Fragment>)}</div>
     <span className="sp"/><SaveListing source={{kind:l.kind,id:l.id}} variant="savebtn"/>
-    {l.source_url?<a className="btn gold" href={l.source_url} {...external}><span className="lbl">Go to original post ↗</span><span className="lbs">View post ↗</span></a>:
-    href?<a className="btn gold" href={href} {...external}>{place?'Verify on site':'Get in touch'}</a>:
+    {l.source_url?<a className="btn gold" href={l.source_url} {...external} onClick={()=>trackOutbound(l)}><span className="lbl">Go to original post ↗</span><span className="lbs">View post ↗</span></a>:
+    href?<a className="btn gold" href={href} {...external} onClick={()=>trackOutbound(l)}>{place?'Verify on site':'Get in touch'}</a>:
     <a className="btn gold" href={path+'#contact'} {...external}>Get in touch</a>}</footer>
     <div id="toast" className={toast?'on':''} role="status">{toast}</div></>
 }

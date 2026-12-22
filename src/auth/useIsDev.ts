@@ -2,7 +2,7 @@
 import { supabase } from '../supabase'
 import { useAuth } from './session'
 
-export function useIsDev() {
+export function useDevStatus() {
   const { user } = useAuth()
   const role = useQuery({
     queryKey: ['is-dev', user?.id],
@@ -15,5 +15,9 @@ export function useIsDev() {
     },
     retry: false,
   })
-  return !!user && role.data === true
+  return { isDev: !!user && role.data === true, checking: !!user && role.isLoading }
+}
+
+export function useIsDev() {
+  return useDevStatus().isDev
 }

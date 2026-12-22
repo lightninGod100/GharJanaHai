@@ -11,6 +11,7 @@ import {
 import { Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../auth/session'
+import { useIsDev } from '../auth/useIsDev'
 import { ProtectedLink } from '../auth/ProtectedLink'
 import { clearIntent, type Intent } from '../auth/intent'
 import { myListings } from '../connect/data'
@@ -26,7 +27,7 @@ import './navbar.css'
  * ------------------------------------------------------------------ */
 
 type IconName =
-  | 'spark' | 'door' | 'people' | 'inbox' | 'shield' | 'logout'
+  | 'spark' | 'door' | 'people' | 'inbox' | 'shield' | 'chart' | 'logout'
   | 'arrow' | 'chevron' | 'bookmark' | 'compass' | 'pin' | 'close' | 'heart' | 'bars' | 'help' | 'support'
 
 const ICON_PATHS: Record<IconName, string> = {
@@ -34,6 +35,7 @@ const ICON_PATHS: Record<IconName, string> = {
   door: 'M4 21h16M6 21V4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21M14.5 12.5h.01',
   people: 'M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0M16 4.5a3.5 3.5 0 0 1 0 6.5M18 14.2a6.5 6.5 0 0 1 3.5 5.8',
   inbox: 'M3 13h5l1.5 3h5l1.5-3h5M5.2 5h13.6L21 13v6H3v-6z',
+  chart: 'M3 20h18M6 17v-5m6 5V5m6 12V9',
   shield: 'M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6zM8.5 12l2.5 2.5 4.5-5',
   logout: 'M15 4h3.5A1.5 1.5 0 0 1 20 5.5v13a1.5 1.5 0 0 1-1.5 1.5H15M10 8l-4 4 4 4M6 12h10',
   arrow: 'M5 12h14M13 6l6 6-6 6',
@@ -347,6 +349,7 @@ export function Navbar({ surface = 'app', signInIntent }: NavbarProps) {
   const pendingRequests = listings.data?.flatMap((listing) => listing.requests)
     .filter((request) => request.state === 'pending').length ?? 0
   const isCurator = curator.data
+  const isDev = useIsDev()
   const [signingOut, setSigningOut] = useState(false)
   const [signOutFailed, setSignOutFailed] = useState(false)
 
@@ -432,6 +435,12 @@ export function Navbar({ surface = 'app', signInIntent }: NavbarProps) {
           <Link to="/curator" className="o1-row" data-nav-item="" aria-current={current(pathname.startsWith('/curator'))} onClick={close}>
             <Icon name="shield" className="o1-row-icon" />
             <span className="o1-row-copy"><b>Curation</b></span>
+          </Link>
+        )}
+        {isDev && (
+          <Link to="/analytics" className="o1-row" data-nav-item="" aria-current={current(pathname === '/analytics')} onClick={close}>
+            <Icon name="chart" className="o1-row-icon" />
+            <span className="o1-row-copy"><b>Analytics</b></span>
           </Link>
         )}
         {helpRows(close)}

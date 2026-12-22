@@ -2,6 +2,9 @@ import { lazy, Suspense } from 'react'
 import { usePageView } from './analytics/track'
 import { Route, Routes, useLocation, type Location } from 'react-router-dom'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { useAuth } from './auth/session'
+import { useDevStatus } from './auth/useIsDev'
+import { Navbar } from './components/Navbar'
 import { DisclaimerModal } from './components/DisclaimerModal'
 import { SiteFooter } from './components/SiteFooter'
 import { Home } from './home/Home'
@@ -21,6 +24,7 @@ const TenantAccess = lazy(() => import('./post/TenantAccess').then(m => ({ defau
 const PostSearchAccess = lazy(() => import('./buddies/PostSearch').then(m => ({ default: m.PostSearchAccess })))
 const PostRoom = lazy(() => import('./post/PostRoom').then(m => ({ default: m.PostRoom })))
 const Requests = lazy(() => import('./connect/Requests').then(m => ({ default: m.Requests })))
+const AnalyticsDashboard = lazy(() => import('./analytics/Dashboard'))
 const CuratorOnly = lazy(() => import('./curation/Queue').then(m => ({ default: m.CuratorOnly })))
 const CuratorQueue = lazy(() => import('./curation/Queue').then(m => ({ default: m.CuratorQueue })))
 const Waitlist = lazy(() => import('./waitlist/Waitlist').then(m => ({ default: m.Waitlist })))
@@ -33,6 +37,14 @@ const NotFound = lazy(() => import('./pages/NotFound').then(m => ({ default: m.N
 export default function App() {
   const { pathname, search } = useLocation()
   return <ErrorBoundary variant="page" resetKey={pathname + search}><AppRoutes /></ErrorBoundary>
+}
+
+function AnalyticsAccess() {
+  const { ready } = useAuth()
+  const { isDev, checking } = useDevStatus()
+  if (!ready || checking) return <div className="route-loading" role="status">Checking access</div>
+  if (isDev) return <AnalyticsDashboard />
+  return <><Navbar surface="app" /><main className="route-loading"><h1>Dev access required</h1></main></>
 }
 
 function AppRoutes() {
@@ -61,6 +73,7 @@ function AppRoutes() {
           <Route path="/post-search" element={<PostSearchAccess />} />
           <Route path="/post" element={<TenantAccess path="/post">{owner=><PostRoom owner={owner}/>}</TenantAccess>}/>
           <Route path="/requests" element={<TenantAccess path="/requests">{owner=><Requests owner={owner}/>}</TenantAccess>}/>
+          <Route path="/analytics" element={<AnalyticsAccess />} />
           <Route path="/curator" element={<HuntAccess>{owner=><CuratorOnly owner={owner}><CuratorQueue owner={owner}/></CuratorOnly>}</HuntAccess>}/>
           <Route path="/curator/intake/:id?" element={<HuntAccess>{owner=><CuratorOnly owner={owner}>
             <ImportPage owner={owner} curation/>

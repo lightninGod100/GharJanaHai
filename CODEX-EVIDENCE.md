@@ -2,6 +2,12 @@
 
 Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Check the participant kit for the required submission format. [Official event page](https://www.geeksforgeeks.org/build-with-codex)
 
+## 2026-12-22 Dev analytics dashboard
+
+- Added an hourly Kolkata-day rollup and a dev-gated snapshot RPC. The lazy dashboard filters one response by date, city, and source, and listing detail records outbound clicks. The All range shows lifetime totals with a 90-day chart window. Signups and engagement are sitewide.
+- Typecheck, changed-file ESLint, and the production build passed. Vitest passed 120 tests across 10 files. All four Chromium tests passed against the production build with zero dashboard console errors, horizontal overflow, or dashboard asset requests from Home, Explore, and Detail. The dashboard assets measured 21,612 B JS and 7,850 B CSS, or 7,305 B and 2,183 B gzipped.
+- The migration and rollback-only SQL suite passed on scratch PostgreSQL 17 using the relevant migration schema with local Auth and geometry substitutes. The curator snapshot lookup took 1.718 ms. The scratch server had no pg_cron extension, so hourly execution was outside this run. All verification stayed local.
+
 ## 2026-12-22 RentMeUp detail-ID backfill
 
 - Added a dry-run-first detail walker. It submits only new Pune listings within the existing 29-day window to the regular ingest runner. Bangalore listings use a Postgres-owned private archive with source photo URLs and no public database interface.

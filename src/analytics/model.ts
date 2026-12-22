@@ -1,0 +1,130 @@
+const dayMs = 86_400_000
+const hourMs = 3_600_000
+const refreshOffset = 450_000
+
+export const ranges = ['7d', '30d', '90d', 'all'] as const
+export type Range = typeof ranges[number]
+export type Metric = 'added' | 'removed' | 'wasted' | 'archived' | 'signups' | 'traffic' | 'ingest_published'
+export type SnapshotMetric = Metric | 'live' | 'review' | 'date_unknown_removals'
+export type DailyRow = [day: string, source: string, city: string, reason: string, value: number]
+export type TotalRow = [metric: SnapshotMetric, source: string, city: string, reason: string, value: number, firstDay?: string | null]
+type Scope = { source: string; city: string }
+type Dimension = keyof Scope | 'reason'
+type Bucket = { key: string; first: string; last: string }
+export type Point = { key: string; label: string; values: Record<string, number> }
+export type Snapshot = {
+  generated_at: string
+  as_of_day: string
+  totals: Record<Exclude<Metric, 'traffic' | 'ingest_published'> | 'date_unknown_removals', number>
+  live_now: number
+  in_review: { total: number; source_link_missing: number }
+  period_sessions: Record<Range, number>
+  dimensions: { cities: string[]; sources: string[] }
+  breakdown: TotalRow[]
+  daily: Record<Metric, DailyRow[]>
+}
+
+const windows: Record<Range, number> = { '7d': 7, '30d': 30, '90d': 90, all: 90 }
+const dimensionIndex = { source: 1, city: 2, reason: 3 } as const
+const dateLabel = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' })
+const number = new Intl.NumberFormat('en-IN')
+
+export const count = (value: number) => number.format(value)
+export const percent = (part: number, total: number) => total ? 100 * part / total : 0
+export const pct = (part: number, total: number) => `${Math.round(percent(part, total))}%`
+
+export function labelFor(key: string) {
+  const labels: Record<string, string> = {
+    channel: 'WhatsApp', nobroker: 'NoBroker', magicbricks: 'Magicbricks', rentmeup: 'RentMeUp',
+    nextflat: 'NextFlat', flatmate: 'Flatmate.in', direct: 'Direct', incomplete: 'Incomplete extraction',
+    skipped_prefilter: 'Prefiltered', rejected_intent: 'Intent rejected', expired_before_publish: 'Expired before publish',
+    page_view: 'Page Views', listing_view: 'Listing Views', contact_click: 'Outbound Clicks',
+    published: 'Published', signups: 'Signups', source_link_missing: 'Missing source link',
+  }
+  return labels[key] ?? key.replace(/(^|[_-])(\w)/g, (_, separator: string, letter: string) =>
+    (separator ? ' ' : '') + letter.toUpperCase())
+}
+
+export function nextRefresh(time: number) {
+  const currentHour = Math.floor(time / hourMs) * hourMs + refreshOffset
+  return currentHour > time ? currentHour : currentHour + hourMs
+}
+
+export function trackedDays(asOf: string, rows: TotalRow[]) {
+  const start = rows.reduce((earliest, row) => row[5] && row[5] < earliest ? row[5] : earliest, asOf)
+  return Math.max(1, (Date.parse(asOf) - Date.parse(start)) / dayMs + 1)
+}
+
+export function bucketLabel(day: string) {
+  return dateLabel.format(Date.parse(day))
+}
+
+function dayString(time: number) {
+  return new Date(time).toISOString().slice(0, 10)
+}
+
+export function bucketDays(asOf: string, range: Range, weekly = windows[range] === 90): Bucket[] {
+  const end = Date.parse(asOf)
+  const start = end - (windows[range] - 1) * dayMs
+  const buckets = new Map<string, Bucket>()
+  for (let time = start; time <= end; time += dayMs) {
+    const day = dayString(time)
+    const weekday = (new Date(time).getUTCDay() + 6) % 7
+    const key = weekly ? dayString(time - weekday * dayMs) : day
+    const bucket = buckets.get(key)
+    if (bucket) bucket.last = day
+    else buckets.set(key, { key, first: day, last: day })
+  }
+  return [...buckets.values()]
+}
+
+export function filterRows<T extends DailyRow | TotalRow>(rows: T[], { source, city }: Scope): T[] {
+  return rows.filter(row => (!source || row[1] === source) && (!city || row[2] === city))
+}
+
+export function inBuckets(rows: DailyRow[], buckets: Bucket[]) {
+  const first = buckets[0]?.first ?? ''
+  const last = buckets.at(-1)?.last ?? ''
+  return rows.filter(([day]) => day >= first && day <= last)
+}
+
+export function sumRows(rows: (DailyRow | TotalRow)[]) {
+  return rows.reduce((sum, row) => sum + row[4], 0)
+}
+
+export function groupRows(rows: (DailyRow | TotalRow)[], dimension: Dimension) {
+  const result: Record<string, number> = Object.create(null)
+  for (const row of rows) {
+    const key = row[dimensionIndex[dimension]]
+    result[key] = (result[key] ?? 0) + row[4]
+  }
+  return result
+}
+
+export function seriesPoints(rows: DailyRow[], buckets: Bucket[], dimension: Dimension): Point[] {
+  return buckets.map(({ key, first, last }) => ({
+    key,
+    label: first === last ? bucketLabel(first) : `${bucketLabel(first)} – ${bucketLabel(last)}`,
+    values: groupRows(rows.filter(([day]) => day >= first && day <= last), dimension),
+  }))
+}
+
+export function stackSegments(values: Record<string, number>, keys: string[]) {
+  let start = 0
+  return keys.flatMap(key => {
+    const end = start + (values[key] ?? 0)
+    const segment = end > start ? [{ key, start, end }] : []
+    start = end
+    return segment
+  })
+}
+
+export function chartTicks(min: number, max: number, divisions = 4) {
+  const rough = Math.max(1, (max - min) / divisions)
+  const magnitude = 10 ** Math.floor(Math.log10(rough))
+  const scale = [1, 2, 5, 10].find(step => step >= rough / magnitude) ?? 10
+  const step = scale * magnitude
+  const bottom = Math.floor(min / step) * step
+  const top = Math.max(step, Math.ceil(max / step) * step)
+  return Array.from({ length: 1 + (top - bottom) / step }, (_, index) => bottom + index * step)
+}

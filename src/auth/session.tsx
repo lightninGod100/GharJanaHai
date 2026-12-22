@@ -16,6 +16,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const nextOwner = session?.user.id ?? null
       if (currentOwner.current && currentOwner.current !== nextOwner) {
         queryClient.removeQueries({ queryKey: ['hunt', currentOwner.current] })
+        queryClient.removeQueries({ queryKey: ['dev-analytics', currentOwner.current] })
+        queryClient.removeQueries({ queryKey: ['is-dev', currentOwner.current] })
       }
       currentOwner.current = nextOwner
       setSession({ user: session?.user ?? null, ready: true })
