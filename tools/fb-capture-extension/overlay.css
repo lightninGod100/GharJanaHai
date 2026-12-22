@@ -37,6 +37,10 @@
 #gjh-capture .gjh-primary:hover { background: #1b1814; }
 #gjh-capture .gjh-accent { background: #995116; color: #fff; }
 #gjh-capture .gjh-accent:hover { background: #7e4210; }
+#gjh-capture .gjh-city-picker { display: inline-flex; align-items: center; gap: 6px; }
+#gjh-capture .gjh-city-picker[hidden], #gjh-capture button[hidden] { display: none; }
+#gjh-capture .gjh-city { background: #2a2119; color: #fffcf7; }
+#gjh-capture .gjh-city:hover { background: #995116; }
 #gjh-capture .gjh-icon { width: 30px; height: 30px; display: inline-flex; align-items: center; justify-content: center; color: #655e52; font-size: 16px; }
 #gjh-capture .gjh-icon:hover { background: #f4ede0; color: #1b1814; }
 @media (prefers-reduced-motion: reduce) { #gjh-capture button { transition: none; } }

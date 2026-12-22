@@ -335,7 +335,7 @@ export function createIngestProcessor(config: IngestConfig) {
           const { gender, furnishing, diet, vibe, no_smoking } = extraction.household
           const housing = extraction.bhk !== null ? layoutLabel(extraction.bhk, text) : extraction.category === 'pg' ? 'PG' : 'room/flat'
           await rpc('upsert_ingested_buddy', { p_input: {
-            display_name: gender === 'female' ? 'Female seeker' : gender === 'male' ? 'Male seeker' : 'Pune renter',
+            display_name: gender === 'female' ? 'Female seeker' : gender === 'male' ? 'Male seeker' : (source.city === 'bengaluru' ? 'Bengaluru renter' : 'Pune renter'),
             role_blurb: `Looking for ${housing} in ${locality.name}`,
             preferred_areas: [locality.name],
             budget_max_inr: getRent(extraction.charges),

@@ -1,4 +1,5 @@
 import { isRecord } from './import-gateway.ts'
+import { type IngestCity } from './ingest/geocode.ts'
 import { createIngestProcessor, dailyLlmBudgetExhausted, matchesSecret, type IngestConfig } from './ingest/runner.ts'
 import { createIngestedPhotoStorage, downloadPhoto } from './ingested-photo.ts'
 import { moderateImage, scoreRoomPhoto } from './photo-guard.ts'
@@ -42,7 +43,19 @@ function captureSort(value: unknown) {
   return typeof value === 'string' ? value.slice(0, 64).replaceAll('\0', '').replace(/\p{Surrogate}/gu, '') || null : null
 }
 
-function captureIdentity(value: Record<string, unknown>) {
+function normalizeCity(value: unknown): IngestCity | null {
+  if (typeof value !== 'string') return null
+  const slug = value.trim().toLowerCase()
+  if (slug === 'pune') return 'pune'
+  if (slug === 'bengaluru' || slug === 'bangalore') return 'bengaluru'
+  return null
+}
+
+function captureCity(handle: string): IngestCity {
+  return handle.endsWith('_bengaluru') ? 'bengaluru' : 'pune'
+}
+
+function captureIdentity(value: Record<string, unknown>, defaultCity: IngestCity = 'pune') {
   const url = parseUrl(value.url)
   const host = url?.hostname ?? ''
   const path = url?.pathname ?? ''
@@ -50,6 +63,7 @@ function captureIdentity(value: Record<string, unknown>) {
   const facebook = /^(?:(?:www|m)\.)?facebook\.com$/.test(host)
   const channel = /^(?:(?:www|web)\.)?whatsapp\.com$/.test(host) && /^\/channel\//i.test(path)
   const platform = value.platform ?? (reddit ? 'reddit' : facebook ? 'facebook' : channel ? 'wa_channel' : null)
+  const city = normalizeCity(value.city) ?? defaultCity
   let handle: string
   let canonical = ''
   let externalId = ''
@@ -67,7 +81,7 @@ function captureIdentity(value: Record<string, unknown>) {
       if (match) canonical = 'https://www.reddit.com/r/' + lower + '/comments/' + id
     }
   } else if (platform === 'facebook') {
-    handle = 'fb_chrome_pune'
+    handle = city === 'bengaluru' ? 'fb_chrome_bengaluru' : 'fb_chrome_pune'
     const match = facebook && path.match(/^\/(groups\/[a-z0-9._-]+\/|[a-z0-9._-]+\/)?(?:posts|permalink)\/([0-9]+|pfbid[a-z0-9]+)\/?$/i)
     const group = facebook && path.match(/^\/groups\/([a-z0-9._-]+)\/?$/i)
     const multiId = group ? url?.searchParams.get('multi_permalinks') : null
@@ -81,7 +95,7 @@ function captureIdentity(value: Record<string, unknown>) {
       externalId = suppliedId
     }
   } else if (platform === 'wa_channel') {
-    handle = 'wa_channel_pune'
+    handle = city === 'bengaluru' ? 'wa_channel_bengaluru' : 'wa_channel_pune'
     const match = channel && path.match(/^\/channel\/([a-z0-9_-]+)(?:\/([0-9]+))?\/?$/i)
     if (match) {
       canonical = 'https://whatsapp.com/channel/' + match[1] + (match[2] ? '/' + match[2] : '')
@@ -148,7 +162,15 @@ export function createChromePushHandler(config: IngestConfig) {
     const signal = AbortSignal.timeout(90_000)
     const llmPause = new AbortController()
     const pauseReason = new Error(dailyLlmBudgetExhausted)
-    const localities = await loadLocalities()
+    const localitiesByCity = new Map<IngestCity, ReturnType<typeof loadLocalities>>()
+    function localitiesFor(city: IngestCity) {
+      let pending = localitiesByCity.get(city)
+      if (!pending) {
+        pending = loadLocalities(city)
+        localitiesByCity.set(city, pending)
+      }
+      return pending
+    }
     const items = await rpc('claim_chrome_push_batch', { p_limit: limit }, signal) as InboxItem[]
     const summary = {
       drained: items.length, published: 0, photos_attached: 0, queued: 0, held: 0, duplicate: 0, skipped: 0, deferred: 0, errors: 0,
@@ -209,8 +231,10 @@ export function createChromePushHandler(config: IngestConfig) {
         }
         const sourceId = await sources.get(item.source_handle)
         if (typeof sourceId !== 'string') throw new Error('Capture source unavailable')
+        const city = captureCity(item.source_handle)
+        const localities = await localitiesFor(city)
         const canonical = item.canonical_url ?? ''
-        const outcome = await processCandidate({ source_id: sourceId, run_id: null }, {
+        const outcome = await processCandidate({ source_id: sourceId, run_id: null, city }, {
           canonical_url: canonical,
           verification_url: item.platform === 'wa_channel' && !/\/\d+$/.test(canonical) ? '' : undefined,
           external_id: item.external_id,
@@ -290,8 +314,9 @@ export function createChromePushHandler(config: IngestConfig) {
     if (!isRecord(body) || !Array.isArray(body.posts)) return reply({ error: 'Expected a posts array' }, 400)
     if (body.posts.length > maxPosts) return reply({ error: 'At most 200 posts per request' }, 413)
 
+    const defaultCity = normalizeCity(body.city) ?? 'pune'
     const received = body.posts.length
-    const captures = body.posts.filter(isRecord).map(post => ({ post, identity: captureIdentity(post) }))
+    const captures = body.posts.filter(isRecord).map(post => ({ post, identity: captureIdentity(post, defaultCity) }))
     const items = (await Promise.all(captures.map(({ post, identity }) => identity && normalizePost(post, identity))))
       .filter(item => item !== null)
     const errors = received - items.length

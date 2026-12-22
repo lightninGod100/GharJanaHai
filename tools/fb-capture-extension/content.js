@@ -35,6 +35,8 @@
   let sent = new Set()        // keys already sent to GJH
   let capturing = false
   let sending = false
+  let activeCity = null       // 'pune' | 'bengaluru'
+  let choosingCity = false
   let root = null
   let observer = null
   let throttleTimer = 0
@@ -541,7 +543,7 @@
       }
       return existingKey
     }
-    posts.set(key, { ...post, key, platform, captured_at: new Date().toISOString() })
+    posts.set(key, { ...post, key, platform, city: activeCity || 'pune', captured_at: new Date().toISOString() })
     if (th) textIndex.set(th, key)
     save()
     return key
@@ -602,7 +604,15 @@
   }
 
   // ---------- capture control ----------
-  function start() {
+  function askCity() {
+    if (sending) return
+    choosingCity = true
+    render()
+  }
+
+  function start(city) {
+    activeCity = city === 'bengaluru' ? 'bengaluru' : 'pune'
+    choosingCity = false
     statusMessage = ''
     statusError = false
     capturing = true
@@ -616,6 +626,7 @@
 
   function pause() {
     capturing = false
+    choosingCity = false
     if (observer) observer.disconnect()
     window.removeEventListener('scroll', schedule, true)
     clearTimeout(throttleTimer)
@@ -630,8 +641,8 @@
   }
 
   function payload(post) {
-    const { url, postId, postedAt, text, photos, group, author, captured_at, sort, dateSource } = post
-    return { platform, url, postId, postedAt: postedAt || null, text, photos, group, author, captured_at, sort, dateSource }
+    const { url, postId, postedAt, text, photos, group, author, captured_at, sort, dateSource, city } = post
+    return { platform, city: city || activeCity || 'pune', url, postId, postedAt: postedAt || null, text, photos, group, author, captured_at, sort, dateSource }
   }
 
   function download() {
@@ -791,10 +802,15 @@
     const count = platform === 'facebook'
       ? linked + ' of ' + n + ' have links' + (linked < n ? ' | Some posts are missing source links' : '')
       : n + ' captured'
-    s.textContent = statusMessage ? statusMessage + ' | ' + count
-      : (platform === 'wa_channel' ? 'Channel' : 'Capture') + ' | ' + count
+    const cityLabel = activeCity === 'bengaluru' ? 'Bengaluru' : activeCity === 'pune' ? 'Pune' : ''
+    const prefix = statusMessage || [cityLabel, platform === 'wa_channel' ? 'Channel' : 'Capture'].filter(Boolean).join(' · ')
+    s.textContent = choosingCity ? 'Select city to start:' : prefix + ' | ' + count
     root.classList.toggle('gjh-live', capturing)
+    root.classList.toggle('gjh-picking', choosingCity)
+    const picker = root.querySelector('.gjh-city-picker')
+    picker.hidden = !choosingCity
     const toggle = root.querySelector('[data-act="toggle"]')
+    toggle.hidden = choosingCity
     toggle.textContent = capturing ? 'Pause' : 'Start'
     toggle.disabled = sending
     const send = root.querySelector('[data-act="send"]')
@@ -811,6 +827,11 @@
     root.setAttribute('aria-label', 'GharJanaHai capture')
     root.innerHTML = `
       <span class="gjh-status" role="status" aria-live="polite"></span>
+      <span class="gjh-city-picker" hidden>
+        <button type="button" class="gjh-btn gjh-city" data-act="city" data-city="pune">Pune</button>
+        <button type="button" class="gjh-btn gjh-city" data-act="city" data-city="bengaluru">Bengaluru</button>
+        <button type="button" class="gjh-btn" data-act="cancel-city">Cancel</button>
+      </span>
       <button type="button" class="gjh-btn gjh-primary" data-act="toggle"></button>
       <button type="button" class="gjh-btn gjh-accent" data-act="send"></button>
       <button type="button" class="gjh-btn" data-act="download">Download JSON</button>
@@ -818,8 +839,11 @@
       <button type="button" class="gjh-icon" data-act="options" title="Settings" aria-label="Settings">⚙</button>
       <button type="button" class="gjh-icon" data-act="close" title="Close" aria-label="Close">×</button>`
     root.addEventListener('click', (e) => {
-      const act = e.target.closest('[data-act]')?.dataset.act
-      if (act === 'toggle') { if (capturing) pause(); else start() }
+      const btn = e.target.closest('[data-act]')
+      const act = btn?.dataset.act
+      if (act === 'toggle') { if (capturing) pause(); else askCity() }
+      else if (act === 'city') start(btn.dataset.city)
+      else if (act === 'cancel-city') { choosingCity = false; render() }
       else if (act === 'send') sendCaptured()
       else if (act === 'download') download()
       else if (act === 'clear') clearAll()
