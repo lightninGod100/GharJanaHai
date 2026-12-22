@@ -55,20 +55,33 @@ const discriminatory = new RegExp(String.raw`\b(?:`+ exclusion + String.raw`\s+(
 
 const price = String.raw`(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d+)?)(\s*k\b)?`
 const labelledRent = new RegExp(String.raw`\brent\s*(?:is\s+)?[:=-]?\s*` + price, 'gi')
-const bhkRent = new RegExp(String.raw`\b([1-9])\s*bhk\b\s*(?:[-:–—]\s*)?(?:rent\s*[:=-]?\s*)?` + price, 'gi')
+const bhkLayout = String.raw`(?<!\d\.)\b(10|[1-9])(\.\d+)?\s*bhk\b`
+const bhkRent = new RegExp(bhkLayout + String.raw`\s*(?:[-:–—]\s*)?(?:rent\s*[:=-]?\s*)?` + price, 'gi')
 
 export function bhkFromText(text: string) {
-  const match = text.match(/\b(10|[0-9])\s*bhk\b/i)
+  const match = text.match(new RegExp(bhkLayout, 'i'))
   if (match) return Number(match[1])
-  if (/\b(?:1\s*rk|studio)\b/i.test(text)) return 0
+  if (/\b(?:1\s*-?\s*rk|studio|0\s*bhk)\b/i.test(text)) return 0
   return null
+}
+
+export function layoutLabel(bhk: number, text: string) {
+  if (bhk === 0) return '1 RK'
+  const match = Array.from(text.matchAll(new RegExp(bhkLayout, 'gi')))
+    .find(([, base, fraction]) => Number(base) === bhk && fraction)
+  return (match ? match[0].replace(/\s*bhk$/i, '') : bhk) + ' BHK'
+}
+
+export function normalizeLayoutTitle(title: string, bhk: number | null) {
+  const normalized = title.replace(/(?<!\d\.)\b0\s*bhk\b/gi, '1 RK')
+  return bhk === 0 && bhkFromText(normalized) === null ? '1 RK ' + normalized : normalized
 }
 
 function multipleRents(text: string) {
   const rents = new Set(Array.from(text.matchAll(labelledRent), ([, amount, thousands]) =>
     Number(amount?.replaceAll(',', '')) * (thousands ? 1000 : 1)))
-  const layouts = new Set(Array.from(text.matchAll(bhkRent), ([, bhk, amount, thousands]) =>
-    bhk + ':' + (Number(amount?.replaceAll(',', '')) * (thousands ? 1000 : 1))))
+  const layouts = new Set(Array.from(text.matchAll(bhkRent), ([, bhk, fraction, amount, thousands]) =>
+    Number(bhk + (fraction ?? '')) + ':' + (Number(amount?.replaceAll(',', '')) * (thousands ? 1000 : 1))))
   return rents.size > 1 || layouts.size > 1
 }
 

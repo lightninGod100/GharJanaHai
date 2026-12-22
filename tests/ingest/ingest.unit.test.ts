@@ -5,7 +5,7 @@ import { createIngestPollHandler } from '../../supabase/functions/_shared/ingest
 import { runLiveListingChecks } from '../../supabase/functions/_shared/ingest/listing-quality.ts'
 import { resolvePin } from '../../supabase/functions/_shared/ingest/geocode.ts'
 import {
-  extractIndianPhones, hmacHex, isRentalRelevant, matchLocality, redactPhones, safetyFlags,
+  bhkFromText, extractIndianPhones, hmacHex, isRentalRelevant, matchLocality, redactPhones, safetyFlags,
 } from '../../supabase/functions/_shared/ingest/normalize.ts'
 
 const locality = { id: 'pune-kharadi', name: 'Kharadi', aliases: [], lng: 73.94, lat: 18.55 }
@@ -340,6 +340,20 @@ describe('expanded portal polls', () => {
 })
 
 describe('ingest normalization', () => {
+  it.each([
+    ['2.5 BHK', 2], ['3.5 BHK', 3], ['1.5 BHK', 1],
+    ['1 RK', 0], ['1RK', 0], ['1-RK', 0], ['Studio flat', 0],
+    ['Studio or 2.5 BHK', 2],
+  ])('parses %s as layout %i', (text, expected) => {
+    expect(bhkFromText(text)).toBe(expected)
+  })
+
+  it('distinguishes half-BHK rent offers from both their base and fractional digits', () => {
+    expect(safetyFlags('2.5 BHK - 30k / 5 BHK - 30k')).toContain('multi_listing')
+    expect(safetyFlags('2.5 BHK - 30k / 2 BHK - 30k')).toContain('multi_listing')
+    expect(safetyFlags('2.5 BHK - 30k / 2.5BHK - 30000')).not.toContain('multi_listing')
+  })
+
   it('normalizes Indian phones, removes them from text and produces a keyed SHA-256 digest', async () => {
     const text = 'Call +91 98765-43210, 09876543210 or ८१२३४ ५६७८९. Ignore 5123456789.'
     expect(extractIndianPhones(text)).toEqual(['+919876543210', '+918123456789'])

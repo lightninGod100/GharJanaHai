@@ -11,7 +11,7 @@ import { fetchRentMeUpBackfillDetail, inPublishWindow } from './rentmeup-backfil
 import { collectRentMeUpBangalore, type RentMeUpArchiveStore } from './rentmeup-bangalore.ts'
 import { scoreRentRichness } from './richness.ts'
 import {
-  bhkFromText, extractIndianPhones, hmacHex, isRentalRelevant, matchLocality, normText, redactPhones,
+  bhkFromText, extractIndianPhones, hmacHex, isRentalRelevant, layoutLabel, matchLocality, normText, redactPhones,
   safetyFlags, sha256Hex, type Locality,
 } from './normalize.ts'
 
@@ -156,8 +156,8 @@ function getRent(charges: readonly unknown[]) {
   return null
 }
 
-function titleFor(category: NonNullable<StructuredExtraction['category']>, locality: string, bhk: number | null) {
-  if (category === 'flat' && bhk !== null) return bhk + ' BHK flat for rent in ' + locality
+function titleFor(category: NonNullable<StructuredExtraction['category']>, locality: string, bhk: number | null, text: string) {
+  if (category === 'flat' && bhk !== null) return layoutLabel(bhk, text) + ' flat for rent in ' + locality
   const labels = { room: 'Room for rent', pg: 'PG vacancy', flat: 'Flat for rent' }
   return labels[category] + ' in ' + locality
 }
@@ -322,7 +322,7 @@ export function createIngestProcessor(config: IngestConfig) {
         const locality = matchLocality(extraction.locality ?? '', localities) ?? matchLocality(text, localities)
         if (locality) {
           const { gender, furnishing, diet, vibe, no_smoking } = extraction.household
-          const housing = extraction.bhk ? extraction.bhk + ' BHK' : extraction.category === 'pg' ? 'PG' : 'room/flat'
+          const housing = extraction.bhk !== null ? layoutLabel(extraction.bhk, text) : extraction.category === 'pg' ? 'PG' : 'room/flat'
           await rpc('upsert_ingested_buddy', { p_input: {
             display_name: gender === 'female' ? 'Female seeker' : gender === 'male' ? 'Male seeker' : 'Pune renter',
             role_blurb: `Looking for ${housing} in ${locality.name}`,
@@ -371,7 +371,7 @@ export function createIngestProcessor(config: IngestConfig) {
       return save('extracted', { ...resolved, would_auto_publish: false })
     }
 
-    const title = titleFor(category, locality.name, extraction.bhk).slice(0, 180)
+    const title = titleFor(category, locality.name, extraction.bhk, text).slice(0, 180)
     const hasOnlyPublishableFlags = () => flags.every(flag => publishableFlags.includes(flag))
     const shadowEligible = flags.length === 0 && rent !== null && rent > 0 && pin.precision === 'exact_society' &&
       candidate.access.startsWith('Public') && Boolean(candidate.canonical_url)

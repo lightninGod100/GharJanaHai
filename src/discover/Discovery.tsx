@@ -1,3 +1,4 @@
+import { formatListingTitle } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { lazyMap } from '../components/lazyMap'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -243,7 +244,7 @@ export function Discovery() {
       {selectedCard?<MiniCard onOpen={openDetail} card={selectedCard} close={()=>setSelected(null)}/>:active&&
         <div className="mini"><div className="mph"/><div className="mb">
           <button className="x" aria-label="Close preview" onClick={()=>setSelected(null)}>&#215;</button>
-          <strong className="mt">{active.title}</strong>
+          <strong className="mt">{formatListingTitle(active.title)}</strong>
           <span role="status">{pinDetail.isError?'Could not load preview.':pinDetail.isPending?'Loading preview…':'Listing unavailable.'}</span>
           {pinDetail.isError&&<button className="act" onClick={()=>void pinDetail.refetch()}>Try again</button>}
         </div></div>}

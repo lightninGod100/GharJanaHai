@@ -1,3 +1,4 @@
+import { formatBhk } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { lazyMap } from '../components/lazyMap'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -190,7 +191,7 @@ export function PostRoom({owner}:{owner:string}) {
       num: 'I',
       title: 'Room & flat',
       summary: title.trim()
-        ? `${area?.name ?? 'Pune'}${bhk ? ` · ${bhk} BHK` : ''} · ${title.trim().slice(0, 34)}`
+        ? `${area?.name ?? 'Pune'}${bhk ? ` · ${formatBhk(Number(bhk))}` : ''} · ${title.trim().slice(0, 34)}`
         : 'Title, Pune locality & bedrooms',
       done: roomReady,
       optional: false,

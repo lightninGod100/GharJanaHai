@@ -1,3 +1,4 @@
+import { formatBhk } from '../listingLayout'
 import { calculateCosts, chargeAmount, type ChargeType } from '../domain/costs'
 import { formatMoney, formatCatalogDate, type Detail } from './catalog'
 import { DetailIcon as I } from './DetailIcon'
@@ -44,7 +45,7 @@ export function TotalCard({receipt:r}:{receipt:Receipt}){
 }
 function specs(l:Detail){
   const policy=(v:boolean|null,yes:string,no:string)=>v==null?null:v?yes:no
-  return [['Layout',l.bhk!=null?(l.bhk?l.bhk+' BHK':'Studio'):l.pg_sharing?l.pg_sharing+'-sharing PG':null],
+  return [['Layout',l.bhk!=null?formatBhk(l.bhk):l.pg_sharing?l.pg_sharing+'-sharing PG':null],
     ['Furnishing',l.furnishing?.replaceAll('_',' ')],['Who can apply',l.gender&&{male:'Men only',female:'Women only',any:'Anyone'}[l.gender]],
     ['Available from',l.available_on&&formatCatalogDate(l.available_on)],['Food / diet',l.diet?.replaceAll('_',' ')],
     ['Smoking',policy(l.no_smoking,'Not allowed','Allowed')],['Alcohol',policy(l.no_alcohol,'Not allowed','Allowed')],

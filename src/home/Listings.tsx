@@ -1,3 +1,4 @@
+import { formatBhk, formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -35,7 +36,7 @@ function useVacancies(category: 'room' | null, limit: number, excludeCommercialP
 
 function Media({card}: {card: Card}) {
   const [failed, setFailed] = useState(false)
-  if (card.thumbnail_key && !failed) return <img className="room-view" src={photoURL(card.thumbnail_key)} alt={card.title} loading="lazy" decoding="async" onError={() => setFailed(true)}/>
+  if (card.thumbnail_key && !failed) return <img className="room-view" src={photoURL(card.thumbnail_key)} alt={formatListingTitle(card.title)} loading="lazy" decoding="async" onError={() => setFailed(true)}/>
   return <NoPhotoBackdrop category={card.category} size="card" />
 }
 
@@ -46,17 +47,17 @@ function ListingCard({card, edge, visible}: {card: Card; edge?: string; visible:
   const precision = precisionLabel(card)
   return <article className={'card' + (expanded ? ' expanded' : '')} data-edge={edge} inert={!visible}>
     <div className="card-face"><div className="photo shot">
-      <Link className="shot-link" to={path} aria-label={card.title}><Media card={card}/></Link>
+      <Link className="shot-link" to={path} aria-label={formatListingTitle(card.title)}><Media card={card}/></Link>
       <ProtectedLink to="/hunt" className="heart" aria-label="My Hunt">♡</ProtectedLink>
       <span className="pin">{precision}</span>
     </div><div className="mini-body">
       <h3 className="mini-loc"><Link to={path}>{card.locality}</Link></h3>
       <p className="mini-price">From <strong>{price}</strong>/month</p>
-      <div className="mini-commute">{categories[card.category]} · {card.title}</div>
+      <div className="mini-commute">{categories[card.category]} · {formatListingTitle(card.title)}</div>
       <button className="mob-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Hide preview' : 'Quick preview'}</button>
     </div></div>
-    <Link className="hover-pop" to={path} aria-label={'View ' + card.title}><div className="hp-media"><Media card={card}/><span className="hp-badge">{categories[card.category]}</span></div>
-      <div className="hp-body"><div className="hp-head"><h4 className="hp-title">{card.title}</h4><span className="hp-pin">{precision}</span></div>
+    <Link className="hover-pop" to={path} aria-label={'View ' + formatListingTitle(card.title)}><div className="hp-media"><Media card={card}/><span className="hp-badge">{categories[card.category]}</span></div>
+      <div className="hp-body"><div className="hp-head"><h4 className="hp-title">{formatListingTitle(card.title)}</h4><span className="hp-pin">{precision}</span></div>
         <p className="hp-sub">{card.locality}</p><div className="hp-chips">{card.charges.filter(c => c.type !== 'rent' && c.amount_inr !== null).map(c => <span className="hp-chip" key={c.type}>{c.type} {formatMoney(c.amount_inr!)}</span>)}</div>
         <div className="hp-foot"><span className="hp-price"><strong>{price}</strong>/mo</span><span className="hp-cta">View home →</span></div>
       </div>
@@ -122,8 +123,8 @@ export function Flatmates() {
     </div><div className="fm-right"><div className="room-list" id="fmGrid">
       {filtered(gender).slice(0, 4).map(card => <article className="room-sheet" key={card.id}>
         <figure className="room-frame"><Media card={card}/></figure>
-        <div className="sheet-copy"><span className="room-place">{card.locality}</span><h3 className="sheet-name">{card.title}</h3>
-          <p className="room-title">{categories[card.category]}{card.bhk ? ' in ' + card.bhk + 'BHK' : ''}</p>
+        <div className="sheet-copy"><span className="room-place">{card.locality}</span><h3 className="sheet-name">{formatListingTitle(card.title)}</h3>
+          <p className="room-title">{categories[card.category]}{card.bhk != null ? ' in ' + formatBhk(card.bhk) : ''}</p>
           <ul className="traits" aria-label="Preferences">{[card.gender && card.gender !== 'any' && card.gender,card.furnishing?.replace('_',' '),card.attached_washroom && 'Attached bath',card.no_smoking && 'No smoking'].filter(Boolean).map(tag => <li key={String(tag)}>{tag}</li>)}</ul>
         </div><div className="sheet-terms"><p className="price-line">{formatMoney(card.rent_inr!)}<small> / mo</small></p>
           <p className="ready">{card.available_on ? 'Move-in ' + formatCatalogDate(card.available_on) : 'Move-in date unconfirmed'}</p>

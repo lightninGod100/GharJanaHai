@@ -1,3 +1,4 @@
+import { formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, NavLink, useSearchParams } from 'react-router-dom'
@@ -192,9 +193,9 @@ function QueueRow({ item, open }: { item: QueueItem; open: () => void }) {
   const expired = flags.includes('expired')
   const otherFlags = flags.filter(flag => flag !== 'expired')
   return <article className="curation-row">
-    <button type="button" className="curation-row-open" onClick={open} aria-label={`Review ${item.preview.title}`}>
+    <button type="button" className="curation-row-open" onClick={open} aria-label={`Review ${formatListingTitle(item.preview.title)}`}>
       <span className="curation-row-heading">
-        <strong>{item.preview.title}</strong>
+        <strong>{formatListingTitle(item.preview.title)}</strong>
         {item.locality_name && <span className="curation-muted">{item.locality_name}</span>}
         <span className="curation-chip">{categoryLabel[item.preview.category]}</span>
       </span>
@@ -211,7 +212,7 @@ function QueueRow({ item, open }: { item: QueueItem; open: () => void }) {
       {item.reason && <span className="curation-muted curation-row-comment">{item.reason}</span>}
     </button>
     {url && <a className="curation-original" href={url} target="_blank" rel="noopener noreferrer"
-      onClick={event => event.stopPropagation()} aria-label={`Open original post for ${item.preview.title}`}>&#8599;</a>}
+      onClick={event => event.stopPropagation()} aria-label={`Open original post for ${formatListingTitle(item.preview.title)}`}>&#8599;</a>}
   </article>
 }
 
@@ -273,7 +274,7 @@ export function ListingReports({ owner, showState = false, includeTest }: {
   return <section className="hunt-panel curation-card" aria-label="Listing reports">
     {!showState && <h2>Listing reports</h2>}
     <ul>{reports.data.map(report => <li key={report.id}>
-      <strong>{report.title} · {report.kind}</strong>
+      <strong>{formatListingTitle(report.title)} · {report.kind}</strong>
       {report.is_test && <span className="curation-chip">Test</span>}
       {report.reason && <p>{report.reason}</p>}
       {report.kind === 'claim' && <p>A claim does not change the current owner.</p>}

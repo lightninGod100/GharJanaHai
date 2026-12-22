@@ -49,7 +49,7 @@ export function DiscoveryFilters({ category, filters, onCategory, onChange, onCl
           onChange={(event) => set('max_rent', event.target.value ? Number(event.target.value) : undefined)} /></label>
         {category !== 'pg' && <label>BHK<select value={filters.bhk ?? ''}
           onChange={(event) => set('bhk', event.target.value ? Number(event.target.value) : undefined)}>
-          <option value="">Any</option><option value="0">Studio</option><option value="1">1 BHK</option>
+          <option value="">Any</option><option value="0">1 RK</option><option value="1">1 BHK</option>
           <option value="2">2 BHK</option><option value="3">3 BHK</option><option value="4">4 BHK</option>
         </select></label>}
         {(category === 'pg' || category === null) && <label>PG sharing<select value={filters.pg_sharing ?? ''}

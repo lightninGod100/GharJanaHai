@@ -1,3 +1,4 @@
+import { formatListingTitle } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { lazyMap } from '../components/lazyMap'
 import { Fragment, useEffect, useRef, useState } from 'react'
@@ -32,12 +33,13 @@ function relative(date:string){
   return m<60?m+' min ago':m<1440?Math.floor(m/60)+'h ago':Math.floor(m/1440)+'d ago'
 }
 function Head({l}:{l:Detail}){
-  const parts=l.title.split(' · ')
-  const at=l.title.lastIndexOf(' at ')
+  const title = formatListingTitle(l.title)
+  const parts=title.split(' · ')
+  const at=title.lastIndexOf(' at ')
   const suffix=', '+l.locality
   const [first,second]=parts.length>1?[parts[0],parts.slice(1).join(' · ')]:
-    at>0?[l.title.slice(0,at+3),l.title.slice(at+4)]:
-    l.title.endsWith(suffix)?[l.title.slice(0,-suffix.length),l.locality]:l.locality&&l.title.toLowerCase().endsWith(' '+l.locality.toLowerCase())?[l.title.slice(0,-l.locality.length).trimEnd(),l.locality]:[l.title,l.locality]
+    at>0?[title.slice(0,at+3),title.slice(at+4)]:
+    title.endsWith(suffix)?[title.slice(0,-suffix.length),l.locality]:l.locality&&title.toLowerCase().endsWith(' '+l.locality.toLowerCase())?[title.slice(0,-l.locality.length).trimEnd(),l.locality]:[title,l.locality]
   const place=l.kind==='place',approx=l.precision==='approx_area'
   const magicBricks=isMagicBricksDetailUrl(l.source_url)
   return <div className="head"><div className="pills"><span className="pill cat">{categories[l.category]}</span>
@@ -100,7 +102,7 @@ function Gallery({l,modal,photo}:{l:Detail;modal:boolean;photo?:ListingPhoto}){
     return ()=>window.removeEventListener('keydown',key,true)
   },[expanded,gallery.length])
   const empty=<div className="empty empty-backdrop"><NoPhotoBackdrop category={l.category} size="hero"/></div>
-  const img=gallery[active] && <img src={photoURL(gallery[active].detail_key)} alt={'Room photo ? '+l.title}/>
+  const img=gallery[active] && <img src={photoURL(gallery[active].detail_key)} alt={'Room photo ? '+formatListingTitle(l.title)}/>
   const count=`${active+1} / ${gallery.length}`
   const thumbs=gallery.map((item,index)=><button key={item.detail_key} type="button" aria-label={`Show room photo ${index+1}`}
     aria-current={index===active ? 'true' : undefined} onClick={()=>setSelected(index)}>
@@ -111,7 +113,7 @@ function Gallery({l,modal,photo}:{l:Detail;modal:boolean;photo?:ListingPhoto}){
     <div className="thumbs">{thumbs}</div></>:empty}{strip}</div>:
     <><div className="mosaic one">{img?<><button className="ph" ref={trigger} onClick={()=>setExpanded(true)}>{img}</button><button className="chip exp" onClick={()=>setExpanded(true)}><I name="expand"/>{gallery.length>1?'View photos':'View photo'}</button></>:empty}</div>
     {gallery.length>1&&<div className="thumbs">{thumbs}</div>}{strip}</>}
-    {expanded&&img&&<div ref={viewer} id="lb" className="on" role="dialog" aria-modal="true" aria-label="Photo viewer"><div className="lb-top"><span>{l.title} ? {count}</span><button ref={closeBtn} className="lb-x" aria-label="Close photos" onClick={close}>?</button></div><div className="lb-stage">{img}</div><div className="lb-strip">{thumbs}</div></div>}</>
+    {expanded&&img&&<div ref={viewer} id="lb" className="on" role="dialog" aria-modal="true" aria-label="Photo viewer"><div className="lb-top"><span>{formatListingTitle(l.title)} ? {count}</span><button ref={closeBtn} className="lb-x" aria-label="Close photos" onClick={close}>?</button></div><div className="lb-stage">{img}</div><div className="lb-strip">{thumbs}</div></div>}</>
 }
 function DetailBody({l,close,confirmed,photo}:{l:Detail;close?:()=>void;confirmed:boolean;photo?:ListingPhoto}){
   const modal=!!close
@@ -146,7 +148,7 @@ function DetailBody({l,close,confirmed,photo}:{l:Detail;close?:()=>void;confirme
     {report&&<div style={{marginTop:24}}>{report}</div>}
     <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for Pune</p></div>:
     <><Navbar surface="app" /><div className="crumbbar"><Link className="backbtn" to="/explore"><I name="back"/>Back to Explore</Link>
-    <span className="crumbs">Explore Pune / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':l.title}</b></span><span className="sp"/>{source}{share}{save}</div>
+    <span className="crumbs">Explore Pune / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':formatListingTitle(l.title)}</b></span><span className="sp"/>{source}{share}{save}</div>
     <main className="fp"><Head l={l}/>{devActions}<div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} photo={photo} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
     <aside className="rail" aria-label="Receipt and contact">{totals}{contact}</aside></div>
     <SimilarListings listing={l}/></main>

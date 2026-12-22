@@ -1,3 +1,4 @@
+import { formatListingTitle } from '../listingLayout'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { photoURL } from '../connect/data'
@@ -46,7 +47,7 @@ function SimilarCard({ card }: { card: Card }) {
       <div className="sim-body">
         <div className="sim-meta"><span>{card.locality}</span><span className="sim-category">{category}</span></div>
         <p className="sim-price">{price}</p>
-        <h3 className="sim-title">{card.title}</h3>
+        <h3 className="sim-title">{formatListingTitle(card.title)}</h3>
       </div>
     </Link>
   )

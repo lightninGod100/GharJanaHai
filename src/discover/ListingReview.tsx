@@ -1,3 +1,4 @@
+import { formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ErrorBoundary } from '../components/ErrorBoundary'
@@ -192,7 +193,7 @@ function ReviewRow({ entry, lock, disabled, onBusy }: {
 
   return <article className="curation-row dev-review-row">
     <div className="dev-review-evidence">
-      <div className="curation-row-heading"><strong>{entry.title}</strong></div>
+      <div className="curation-row-heading"><strong>{formatListingTitle(entry.title)}</strong></div>
       <div className="curation-chips">
         <PlatformBadge platform={entry.platform}/>
         <span className="curation-chip issue">{entry.label}</span>
@@ -203,7 +204,7 @@ function ReviewRow({ entry, lock, disabled, onBusy }: {
       {entry.note && <p className="dev-review-note">{entry.note}</p>}
       <div className="dev-review-links">
         {entry.source && <a href={entry.source} target="_blank" rel="noopener noreferrer"
-          aria-label={`Open original post for ${entry.title}`}>Open original post ↗</a>}
+          aria-label={`Open original post for ${formatListingTitle(entry.title)}`}>Open original post ↗</a>}
         {entry.available && <a href={'/listing/' + entry.listingId} target="_blank" rel="noopener noreferrer">
           Open live listing ↗</a>}
       </div>

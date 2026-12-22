@@ -1,5 +1,5 @@
 import { isRecord } from '../import-gateway.ts'
-import { bhkFromText, sha256Hex } from './normalize.ts'
+import { bhkFromText, normalizeLayoutTitle, sha256Hex } from './normalize.ts'
 import { isMagicBricksPropertyPhoto, magicBricksPropertyId } from './magicbricks.ts'
 
 export type Category = 'room' | 'pg' | 'flat'
@@ -264,7 +264,7 @@ function parseFlatMate(html: string, access: string, today: string, defaultCateg
       ...(photoUrls.length && { photo_urls: photoUrls }),
       external_id: externalId, canonical_url: 'https://www.flatmate.in/' + (category === 'pg' ? 'pg/' : 'flat/') + externalId,
       posted_at: today, access,
-      raw_text: [title, address, society, rent === null ? '' : 'Rent: ₹' + rent, textValue(row.description)]
+      raw_text: [normalizeLayoutTitle(title, bhkFromText(title)), address, society, rent === null ? '' : 'Rent: ₹' + rent, textValue(row.description)]
         .filter(Boolean).join('\n'),
       structured: {
         post_intent: 'rent_offer', category, rent_basis: category === 'pg' ? 'bed' : category, locality: address || null, society: society || null,
@@ -306,7 +306,7 @@ function parseNoBroker(html: string, access: string, today: string, defaultCateg
     const externalId = path.split('/').at(-2) ?? path
     items.push({
       external_id: externalId, canonical_url: 'https://www.nobroker.in' + path, posted_at: today, access,
-      raw_text: [title || slug, rent === null ? '' : 'Rent: ₹' + rent, textValue(item.description)]
+      raw_text: [normalizeLayoutTitle(title || slug, bhkFromText(title)), rent === null ? '' : 'Rent: ₹' + rent, textValue(item.description)]
         .filter(Boolean).join('\n'),
       structured: {
         post_intent: 'rent_offer', category: defaultCategory, rent_basis: rentBasis,
@@ -336,7 +336,7 @@ function parseNoBroker(html: string, access: string, today: string, defaultCateg
     const rent = rentAmount(path.match(/-for-rs-(\d+)(?=\/|[-_]|$)/i)?.[1])
     items.push({
       external_id: externalId, canonical_url: 'https://www.nobroker.in' + path, posted_at: today, access,
-      raw_text: [title, rent === null ? '' : 'Rent: \u20b9' + rent].filter(Boolean).join('\n'),
+      raw_text: [normalizeLayoutTitle(title, bhkFromText(title)), rent === null ? '' : 'Rent: \u20b9' + rent].filter(Boolean).join('\n'),
       structured: {
         post_intent: 'rent_offer', category: defaultCategory, rent_basis: rentBasis,
         locality, society: null, charges: [rentCharge(rent), brokerage],
@@ -392,7 +392,7 @@ async function parseMagicBricks(html: string, access: string, today: string): Pr
     items.push({
       ...(photoUrls.length && { photo_urls: photoUrls }),
       external_id: externalId, canonical_url: 'https://www.magicbricks.com' + canonicalPath, posted_at: today, access,
-      raw_text: [title || 'Flat for rent', locality, rent === null ? '' : 'Rent: \u20b9' + rent, textValue(item.description)]
+      raw_text: [normalizeLayoutTitle(title || 'Flat for rent', bhkFromText(title)), locality, rent === null ? '' : 'Rent: \u20b9' + rent, textValue(item.description)]
         .filter(Boolean).join('\n'),
       structured: {
         post_intent: 'rent_offer', category: 'flat', rent_basis: 'flat', locality, society: null,
@@ -511,7 +511,7 @@ function parseNextFlat(html: string, access: string, today: string, datedRows?: 
       canonical_url: 'https://nextflat.in/listing/' + uid,
       posted_at: sourceDated ? posted : today, source_dated: sourceDated,
       access,
-      raw_text: [label, sublocality, rent === null ? '' : 'Rent: ₹' + rent, textValue(row.description)].filter(Boolean).join('\n'),
+      raw_text: [normalizeLayoutTitle(label, bhkFromText(config)), sublocality, rent === null ? '' : 'Rent: ₹' + rent, textValue(row.description)].filter(Boolean).join('\n'),
       structured: {
         post_intent: 'rent_offer', category, rent_basis: rentBasis, locality, society: sublocality,
         charges, household: hh, bhk: bhkFromText(config) ?? bhkFromText(label),
@@ -591,6 +591,7 @@ export function parseRentMeUpDetail(html: string, link: RentMeUpLink, access: st
     stats.set(htmlText(label ?? '').toLowerCase(), htmlText(value ?? ''))
   }
   const type = stats.get('property type') || stats.get('type') || stats.get('bhk type') || title
+  const bhk = bhkFromText(type) ?? bhkFromText(title)
   const categoryText = type.replaceAll('-', ' ')
   const category: Category = /\b(?:pg|paying guest|hostel)\b/i.test(categoryText) ? 'pg'
     : /\broom\b/i.test(categoryText) && !/\bflat\b/i.test(categoryText) ? 'room' : 'flat'
@@ -602,7 +603,7 @@ export function parseRentMeUpDetail(html: string, link: RentMeUpLink, access: st
   return {
     external_id: link.id, canonical_url: link.url, access,
     posted_at: postedAt, source_dated: true,
-    raw_text: [title, locality, street, rent === null ? '' : 'Rent: \u20b9' + rent, description].filter(Boolean).join('\n'),
+    raw_text: [normalizeLayoutTitle(title, bhk), locality, street, rent === null ? '' : 'Rent: \u20b9' + rent, description].filter(Boolean).join('\n'),
     ...(candidatePhotos.length && { photo_urls: candidatePhotos }),
     ...(typeof longitude === 'number' && typeof latitude === 'number' && Number.isFinite(longitude) && Number.isFinite(latitude)
       && { source_point: [longitude, latitude] }),
@@ -614,7 +615,7 @@ export function parseRentMeUpDetail(html: string, link: RentMeUpLink, access: st
         furnishing: furnishing === 'unfurnished' ? 'unfurnished' : furnishing === 'semifurnished' ? 'semi_furnished'
           : furnishing === 'fullyfurnished' || furnishing === 'furnished' ? 'furnished' : null,
       },
-      bhk: bhkFromText(type) ?? bhkFromText(title), pg_sharing: null, available_on: null,
+      bhk, pg_sharing: null, available_on: null,
     },
   }
 }

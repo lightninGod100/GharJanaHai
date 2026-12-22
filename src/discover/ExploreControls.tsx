@@ -16,7 +16,7 @@ export function normalizeLocation(value: string) {
 }
 
 const groups = {
-  bhk:['BHK','0|Studio','1|1 BHK','2|2 BHK','3|3 BHK','4|4 BHK'],
+  bhk:['BHK','0|1 RK','1|1 BHK','2|2 BHK','3|3 BHK','4|4 BHK'],
   pg_sharing:['PG sharing','1|Private','2|2 sharing','3|3 sharing','4|4 sharing'],
   gender:['Who can apply','female|Women','male|Men','any|Everyone'],
   furnishing:['Furnishing','unfurnished|Unfurnished','semi_furnished|Semi-furnished','furnished|Furnished'],
@@ -29,6 +29,7 @@ const sourceOptions = [
 ] as const
 
 function chipLabel(key: string, value: string) {
+  if (key === 'bhk') return groups.bhk.slice(1).find(option => option.startsWith(value + '|'))?.split('|')[1]
   if (key === 'source_type') return sourceOptions.find(option => option.value === value)?.chip
   if (key === 'has_contact') return value === 'true' ? 'Has contact no.' : undefined
   if (key === 'has_photos') return value === 'true' ? 'Has photos' : undefined
@@ -126,7 +127,7 @@ export function ExploreControls({category,filters,params,update,clear,hubs,offic
     <button className={'ctl'+(social?' on':'')} aria-pressed={social} onClick={()=>update({source_type:social?null:'social'})}>Social &amp; direct</button>
     <button className="ctl" id="allBtn" aria-expanded={pop==='filters'} onClick={e=>open(e,'filters')}><Icon name="filters"/>All filters<b id="allBadge" className="badge" hidden={!strict}>{strict}</b></button>
     </div>
-    <div className="chips" hidden={!chips.length&&!hasLocation}>{chips.map(({key,label})=><span className="chip" key={key}>{label}<button aria-label={'Remove '+(['source_type','has_contact','has_photos','show_brokers'].includes(key)?label:key)} onClick={()=>update({[key]:null})}>×</button></span>)}
+    <div className="chips" hidden={!chips.length&&!hasLocation}>{chips.map(({key,label})=><span className="chip" key={key}>{label}<button aria-label={'Remove '+(['bhk','source_type','has_contact','has_photos','show_brokers'].includes(key)?label:key)} onClick={()=>update({[key]:null})}>×</button></span>)}
     {hasLocation&&<span className="chip"><span className="location-label">{locationLabel||'Map pin'}</span><button aria-label="Clear location" onClick={()=>onLocation(null)}>&#215;</button></span>}<button className="clear" onClick={clear}>Clear all</button></div>{children}</div></div>
     {pop==='filters'?<><div className="scrim open" onClick={close}/><div ref={panel} className="drawer open" inert={inert} role="dialog" aria-modal="true" aria-label="All filters">
       <div className="dr-head"><h2>All filters</h2><button className="xbtn" onClick={close} aria-label="Close filters">×</button></div><div className="dr-body">

@@ -1,3 +1,4 @@
+import { formatBhk, formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ErrorBoundary } from '../components/ErrorBoundary'
@@ -44,7 +45,7 @@ export function ReviewDialog({ owner, item, close, fallbackFocus }: Props) {
     <div className="curation-dialog-layout">
       <header className="curation-dialog-header">
         <div>
-          <h2 id="curation-dialog-title">{item.preview.title}</h2>
+          <h2 id="curation-dialog-title">{formatListingTitle(item.preview.title)}</h2>
           <div className="curation-chips">
             <span className="curation-chip platform">{platforms[item.platform]}</span>
             <span className="curation-chip">{statusLabel[item.state]}</span>
@@ -143,7 +144,7 @@ function ReviewContents({ owner, item, close, busy, setBusy, locked }: Omit<Prop
           <dt>Category</dt><dd>{categoryLabel[preview.category]}</dd>
           <dt>Locality</dt><dd>{item.locality_name ?? 'Unknown'}</dd>
           <dt>Rent</dt><dd>{rentLabel(preview) ?? <span className="curation-chip issue">Rent missing</span>}</dd>
-          <dt>BHK</dt><dd>{preview.bhk ?? 'Unknown'}</dd>
+          <dt>Layout</dt><dd>{preview.bhk == null ? 'Unknown' : formatBhk(preview.bhk)}</dd>
           <dt>PG sharing</dt><dd>{preview.pg_sharing ?? 'Unknown'}</dd>
           <dt>Gender</dt><dd>{preview.gender ? flagLabel(preview.gender) : 'Unknown'}</dd>
           <dt>Furnishing</dt><dd>{preview.furnishing ? flagLabel(preview.furnishing) : 'Unknown'}</dd>
@@ -195,7 +196,7 @@ function ReviewContents({ owner, item, close, busy, setBusy, locked }: Omit<Prop
         {item.duplicates.length > 0 && <>
           <h3>Possible duplicates</h3>
           <ul>{item.duplicates.map(duplicate => <li key={duplicate.id}>
-            <a href={`/listing/${duplicate.id}`} target="_blank" rel="noopener noreferrer">{duplicate.title}</a>
+            <a href={`/listing/${duplicate.id}`} target="_blank" rel="noopener noreferrer">{formatListingTitle(duplicate.title)}</a>
           </li>)}</ul>
         </>}
         {contact && <p><strong>Reviewer-only contact</strong><br/>{contact}</p>}

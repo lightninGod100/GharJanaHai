@@ -1,3 +1,4 @@
+import { formatListingTitle } from '../listingLayout'
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Map, Marker, NavigationControl, LngLatBounds, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl'
@@ -32,7 +33,7 @@ const PinMarker = memo(function PinMarker({map,pin,isHovered,isSelected,placing,
   return <MapMarker map={map} point={pin.point} cls={'pin-wrap'+(isHovered?' is-hl':isSelected?' is-sel':'')}>
     <button className={['pin',pin.kind==='place'?'dir':pin.precision==='approx_area'?'ap':'',
       isSelected?'sel':isHovered?'on':''].join(' ')}
-      aria-label={pin.title} onMouseEnter={()=>onHover(pin.id)} onMouseLeave={()=>onHover(null)}
+      aria-label={formatListingTitle(pin.title)} onMouseEnter={()=>onHover(pin.id)} onMouseLeave={()=>onHover(null)}
       onClick={e=>{if(!placing){e.stopPropagation();onSelect(pin)}}}>
       {pin.rent_inr!==null?formatMoney(pin.rent_inr):pin.kind==='place'?'PG':'Inquire'}
     </button>

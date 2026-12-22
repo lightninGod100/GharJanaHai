@@ -1,3 +1,4 @@
+import { formatListingTitle } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { lazyMap } from '../components/lazyMap'
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
@@ -186,15 +187,15 @@ export function HuntList({ owner, initialAddOpen = false }: { owner: string; ini
           <div className="lbody"><div className="ltop"><div><div className="lmeta"><span className="loc">{[item.city,item.snapshot?.locality].filter(Boolean).join(' · ')}</span>
             <span className="origin">{item.source_ref ? 'Saved from Explore' : sourceImport ? 'Imported listing' : 'Private listing'}</span>
             {expired && <span className="expired-badge">Expired</span>}</div>
-            <h2 className="ltitle"><button type="button" onClick={() => openLead(item)}>{item.title}</button></h2></div>
+            <h2 className="ltitle"><button type="button" onClick={() => openLead(item)}>{formatListingTitle(item.title)}</button></h2></div>
             <label className={'cmp-check' + (checked ? ' checked' : '') + (disableCompare ? ' disabled' : '')}
               title={compareTitle}>
-              <input type="checkbox" checked={checked} disabled={disableCompare} title={compareTitle} aria-label={'Select '+item.title}
+              <input type="checkbox" checked={checked} disabled={disableCompare} title={compareTitle} aria-label={'Select '+formatListingTitle(item.title)}
                 onChange={() => toggleCompare(item.id)}/> {disableCompare ? `Max ${MAX_COMPARE}` : 'Compare'}
             </label></div>
             <LeadLedger fields={item}/>
             <div className="notes-row"><p>{item.notes || 'No private notes yet.'}</p>{item.visit_date && <time className="visit-chip" dateTime={item.visit_date}>Visit · {item.visit_date}</time>}</div>
-            <div className="lfoot"><div className="status-wrap"><select className="status-sel" data-st={item.status} aria-label={'Status for '+item.title}
+            <div className="lfoot"><div className="status-wrap"><select className="status-sel" data-st={item.status} aria-label={'Status for '+formatListingTitle(item.title)}
               disabled={statusChange.isPending || deletion.isPending} value={item.status} onChange={e=>statusChange.mutate({id:item.id,status:e.target.value as Status})}>
               {Object.entries(statuses).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select>
               {sourceImport && <Link className="src-link" to={'/import/'+sourceImport.id}>Import source ↗</Link>}
@@ -296,9 +297,9 @@ function LeadForm({ owner, item }: { owner: string; item?: HuntItem }) {
   }
 
   return <section className="editor">
-    <div className="m-head"><div><p className="eyebrow">Private tracker</p><h1 className="editor-title">{item ? item.title : 'Add manual listing'}</h1></div><Link className="xbtn" aria-label="Back to My Hunt" to="/hunt">×</Link></div>
+    <div className="m-head"><div><p className="eyebrow">Private tracker</p><h1 className="editor-title">{item ? formatListingTitle(item.title) : 'Add manual listing'}</h1></div><Link className="xbtn" aria-label="Back to My Hunt" to="/hunt">×</Link></div>
     {expired && <span className="expired-badge">Expired</span>}
-    {item?.source_ref && item.snapshot && <p>Saved from {expired ? item.snapshot.title : <Link to={catalogPath(item.source_ref)}>{item.snapshot.title}</Link>}
+    {item?.source_ref && item.snapshot && <p>Saved from {expired ? formatListingTitle(item.snapshot.title) : <Link to={catalogPath(item.source_ref)}>{formatListingTitle(item.snapshot.title)}</Link>}
       {' · '}{item.snapshot.locality}{item.snapshot.is_demo ? ' · Demo listing' : ''}</p>}
     <form className="m-body" onSubmit={(event) => void save(event)}>
       <LeadLedger fields={{charges,rent_basis:basis}} live/>
