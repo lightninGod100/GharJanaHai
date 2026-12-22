@@ -174,6 +174,7 @@ function isStage(value: unknown): value is ItemStage {
 }
 
 const publishableFlags = ['broker', 'date_estimated', 'rent_on_request']
+export const dailyLlmBudgetExhausted = 'Ingest LLM daily budget exhausted'
 
 export function createIngestProcessor(config: IngestConfig) {
   const send = config.backendFetch ?? fetch
@@ -193,7 +194,7 @@ export function createIngestProcessor(config: IngestConfig) {
     return response.json() as Promise<unknown>
   }
 
-  const rpc: Rpc = callRpc
+  const rpc = callRpc
 
   async function processCandidate(
     source: { source_id: string; run_id: string | null },
@@ -202,8 +203,8 @@ export function createIngestProcessor(config: IngestConfig) {
     },
     localities: Locality[],
     stats: Pick<Stats, 'llm_calls' | 'llm_tokens' | 'geocode_calls'>, providerFetch: typeof fetch,
-    { skipSourceFetch = false, chromeLinkHeal = false, budgetSignal }: {
-      skipSourceFetch?: boolean; chromeLinkHeal?: boolean; budgetSignal?: AbortSignal
+    { skipSourceFetch = false, chromeLinkHeal = false, budgetSignal, llmPauseSignal }: {
+      skipSourceFetch?: boolean; chromeLinkHeal?: boolean; budgetSignal?: AbortSignal; llmPauseSignal?: AbortSignal
     } = {},
   ): Promise<ItemResult | { defer: string; failed?: boolean }> {
     const rpc: Rpc = (name, params) => callRpc(name, params, budgetSignal)
@@ -241,6 +242,7 @@ export function createIngestProcessor(config: IngestConfig) {
         else if (match.needs_rent_check === true && !flags?.includes('rent_on_request') &&
           (typeof match.rent !== 'number' || !rentInSource(match.text, match.rent))) moderationFlag = 'rent_unconfirmed'
         else {
+          llmPauseSignal?.throwIfAborted()
           const screened = await checkListingText(match.text, config.openAIKey ?? '', providerFetch)
           moderationFlag = screened.reason ?? (screened.retry ? 'moderation_unavailable' : null)
         }
@@ -288,10 +290,12 @@ export function createIngestProcessor(config: IngestConfig) {
     let extraction = candidate.structured
     let usage: object | null = null
     if (!extraction) {
+      llmPauseSignal?.throwIfAborted()
       if (!config.openAIKey) return { defer: 'Ingest LLM credentials are unset', failed: true }
       if (await rpc('ingest_reserve_budget', { p_scope: 'ingest_llm', p_count: 1 }) !== true) {
-        return { defer: 'Ingest LLM daily budget exhausted' }
+        return { defer: dailyLlmBudgetExhausted }
       }
+      llmPauseSignal?.throwIfAborted()
       stats.llm_calls++
       const output = await extractProvider({
         url: config.url, serviceKey: config.serviceKey, publishableKey: '',
@@ -399,6 +403,7 @@ export function createIngestProcessor(config: IngestConfig) {
       }
       else if (!inPublishWindow(posted, now)) flags.push('date_outside_publish_window')
       if (hasOnlyPublishableFlags()) {
+        llmPauseSignal?.throwIfAborted()
         const result = await checkListingText(text, config.openAIKey ?? '', providerFetch)
         if (result.reason || result.retry) flags.push(result.reason ?? 'moderation_unavailable')
       }

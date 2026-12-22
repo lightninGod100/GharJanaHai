@@ -1,5 +1,5 @@
 import { isRecord } from './import-gateway.ts'
-import { createIngestProcessor, matchesSecret, type IngestConfig } from './ingest/runner.ts'
+import { createIngestProcessor, dailyLlmBudgetExhausted, matchesSecret, type IngestConfig } from './ingest/runner.ts'
 import { createIngestedPhotoStorage, downloadPhoto } from './ingested-photo.ts'
 import { moderateImage, scoreRoomPhoto } from './photo-guard.ts'
 import { normText, sha256Hex } from './ingest/normalize.ts'
@@ -34,7 +34,9 @@ const accessLabels = {
   facebook: 'Facebook group post',
   wa_channel: 'Channel post',
 }
-type InboxItem = NonNullable<Awaited<ReturnType<typeof normalizePost>>> & { id: string; attempts: number; created_at?: string }
+type InboxItem = NonNullable<Awaited<ReturnType<typeof normalizePost>>> & {
+  id: string; attempts: number; claimed_at: string; created_at?: string
+}
 
 function captureSort(value: unknown) {
   return typeof value === 'string' ? value.slice(0, 64).replaceAll('\0', '').replace(/\p{Surrogate}/gu, '') || null : null
@@ -139,29 +141,46 @@ async function readPayload(request: Request): Promise<unknown> {
 
 export function createChromePushHandler(config: IngestConfig) {
   const { rpc, loadLocalities, processCandidate, externalFetch } = createIngestProcessor(config)
-  const { attachPhoto } = createIngestedPhotoStorage(config, rpc, config.backendFetch ?? fetch)
   const reply = (data: object, status: number) => Response.json(data, { status, headers: cors })
 
   async function drain(limit: number) {
+    // Leave room for Storage cleanup and reporting the final inbox outcomes.
+    const signal = AbortSignal.timeout(90_000)
+    const llmPause = new AbortController()
+    const pauseReason = new Error(dailyLlmBudgetExhausted)
     const localities = await loadLocalities()
-    const items = await rpc('claim_chrome_push_batch', { p_limit: limit }) as InboxItem[]
-    const summary = { drained: items.length, published: 0, photos_attached: 0, queued: 0, duplicate: 0, skipped: 0, errors: 0 }
+    const items = await rpc('claim_chrome_push_batch', { p_limit: limit }, signal) as InboxItem[]
+    const summary = {
+      drained: items.length, published: 0, photos_attached: 0, queued: 0, duplicate: 0, skipped: 0, deferred: 0, errors: 0,
+    }
     const sources = new Map<string, Promise<unknown>>()
     const stats = { llm_calls: 0, llm_tokens: 0, geocode_calls: 0 }
-    const signal = AbortSignal.timeout(105_000)
-    const providerFetch: typeof fetch = (input, init) => externalFetch(input, {
-      ...init, signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal,
-    })
+    const withinDrain = (requestSignal?: AbortSignal | null) =>
+      requestSignal ? AbortSignal.any([requestSignal, signal]) : signal
+    const providerFetch: typeof fetch = (input, init) => externalFetch(input, { ...init, signal: withinDrain(init?.signal) })
+    const photoFetch: typeof fetch = async (input, init) => {
+      llmPause.signal.throwIfAborted()
+      const response = await providerFetch(input, init)
+      if (response.status !== 429) return response
+      await response.body?.cancel().catch(() => {})
+      await new Promise(resolve => setTimeout(resolve, 1_000 + Math.random() * 1_000))
+      llmPause.signal.throwIfAborted()
+      withinDrain(init?.signal).throwIfAborted()
+      return providerFetch(input, init)
+    }
+    const backendFetch = config.backendFetch ?? fetch
+    const { attachPhoto } = createIngestedPhotoStorage(config, (name, args) => rpc(name, args, signal),
+      (input, init) => backendFetch(input, init?.method === 'DELETE' ? init : { ...init, signal: withinDrain(init?.signal) }))
 
     async function attachCapturedPhoto(item: InboxItem, listingId: string, openAIKey: string) {
       for (const url of item.photos.slice(0, 4)) {
-        if (signal.aborted) break
+        if (signal.aborted || llmPause.signal.aborted) break
         try {
           const photo = await downloadPhoto(url, providerFetch, capturePhotoHosts)
           if (!photo) continue
-          const moderation = await moderateImage(photo.bytes, photo.mime, openAIKey, providerFetch)
+          const moderation = await moderateImage(photo.bytes, photo.mime, openAIKey, photoFetch)
           if (!moderation.safe) continue
-          const score = await scoreRoomPhoto(photo.bytes, photo.mime, openAIKey, providerFetch)
+          const score = await scoreRoomPhoto(photo.bytes, photo.mime, openAIKey, photoFetch)
           if (!score.is_real_room || score.is_flyer_or_screenshot || score.quality_score < 3) continue
           await attachPhoto(listingId, item.platform, url, photo, score.quality_score)
           summary.photos_attached++
@@ -172,6 +191,13 @@ export function createChromePushHandler(config: IngestConfig) {
       }
     }
 
+    async function finish(item: InboxItem, state: string, error: string | null, count: Exclude<keyof typeof summary, 'drained' | 'photos_attached'>) {
+      const finished = await rpc('finish_chrome_push_item', {
+        p_id: item.id, p_state: state, p_error: error, p_attempt: item.attempts, p_claimed_at: item.claimed_at,
+      }).catch(() => false)
+      summary[finished === true ? count : 'errors']++
+    }
+
     async function processItem(item: InboxItem) {
       let state = 'pending'
       let error: string | null = 'Ingest item processing failed'
@@ -179,7 +205,7 @@ export function createChromePushHandler(config: IngestConfig) {
       try {
         signal.throwIfAborted()
         if (!sources.has(item.source_handle)) {
-          sources.set(item.source_handle, rpc('ingest_chrome_source', { p_handle: item.source_handle }))
+          sources.set(item.source_handle, rpc('ingest_chrome_source', { p_handle: item.source_handle }, signal))
         }
         const sourceId = await sources.get(item.source_handle)
         if (typeof sourceId !== 'string') throw new Error('Capture source unavailable')
@@ -196,8 +222,14 @@ export function createChromePushHandler(config: IngestConfig) {
           raw_text: item.raw_text,
           access: accessLabels[item.platform],
           photo_urls: item.photos,
-        }, localities, stats, providerFetch, { skipSourceFetch: true, chromeLinkHeal: item.platform === 'facebook' })
+        }, localities, stats, providerFetch, {
+          skipSourceFetch: true, chromeLinkHeal: item.platform === 'facebook', budgetSignal: signal, llmPauseSignal: llmPause.signal,
+        })
         if ('defer' in outcome) {
+          if (outcome.defer === dailyLlmBudgetExhausted) {
+            llmPause.abort(pauseReason)
+            return finish(item, 'deferred', null, 'deferred')
+          }
           error = outcome.defer
         } else if (outcome.stage === 'failed') {
           state = 'failed'
@@ -211,18 +243,22 @@ export function createChromePushHandler(config: IngestConfig) {
             await attachCapturedPhoto(item, outcome.listingId, config.openAIKey)
           }
         }
-      } catch {
+      } catch (cause) {
+        if (cause === pauseReason) return finish(item, 'deferred', null, 'deferred')
         if (signal.aborted) error = 'Drain time budget exceeded'
       }
-      const finished = await rpc('finish_chrome_push_item', {
-        p_id: item.id, p_state: state, p_error: error, p_attempt: item.attempts,
-      }).catch(() => false)
-      summary[finished === true ? count : 'errors']++
+      await finish(item, state, error, count)
     }
 
-    for (let index = 0; index < items.length; index += 3) {
-      await Promise.all(items.slice(index, index + 3).map(processItem))
+    let next = 0
+    async function worker() {
+      while (next < items.length && !llmPause.signal.aborted && !signal.aborted) {
+        await processItem(items[next++]!)
+      }
     }
+    await Promise.all(Array.from({ length: Math.min(6, items.length) }, worker))
+    await Promise.all(items.slice(next).map(item =>
+      finish(item, llmPause.signal.aborted ? 'deferred' : 'released', null, 'deferred')))
     return summary
   }
 

@@ -15,11 +15,21 @@ const jpeg = new Uint8Array(6000)
 jpeg.set([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 1, 44, 1, 144, 1, 1, 0x11, 0])
 jpeg.set([0xff, 0xd9], jpeg.length - 2)
 
-function setup({ duplicates = 0, defer = false, photoFailure, extractedRent, duplicateCheck, healed }: {
-  duplicates?: number; defer?: boolean; photoFailure?: 'download' | 'quality' | 'attach'; extractedRent?: number
+function latch() {
+  let resolve!: () => void
+  const promise = new Promise<void>(done => { resolve = done })
+  return { promise, resolve }
+}
+
+function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, healed,
+  checkItem, reserve, rateLimitPhoto }: {
+  duplicates?: number; photoFailure?: 'download' | 'quality' | 'attach'; extractedRent?: number
   duplicateCheck?: object; healed?: object
+  checkItem?: (externalId: string) => Promise<Response>; reserve?: () => Promise<Response>
+  rateLimitPhoto?: 'moderation' | 'scoring'
 } = {}) {
   let inbox: Record<string, unknown>[] = []
+  let photoRateLimited = false
   const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
     if (String(input).includes('/storage/v1/object/tenant-listing-photos')) return Response.json({})
     const name = String(input).split('/').at(-1)
@@ -27,7 +37,7 @@ function setup({ duplicates = 0, defer = false, photoFailure, extractedRent, dup
     switch (name) {
       case 'enqueue_chrome_push_batch':
         inbox = params.p_items.slice(duplicates).map((item: object, index: number) => ({
-          ...item, id: 'inbox-' + index, attempts: 1,
+          ...item, id: 'inbox-' + index, attempts: 1, claimed_at: '2026-12-22T12:00:00Z',
         }))
         return Response.json({ enqueued: inbox.length, duplicate: duplicates })
       case 'claim_chrome_push_batch': return Response.json(inbox.slice(0, params.p_limit))
@@ -38,10 +48,10 @@ function setup({ duplicates = 0, defer = false, photoFailure, extractedRent, dup
         { id: 'aundh', name: 'Aundh', lng: 73.81, lat: 18.56, aliases: [] },
         { id: 'viman-nagar', name: 'Viman Nagar', lng: 73.91, lat: 18.57, aliases: [] },
       ])
-      case 'ingest_check_item': return Response.json(duplicateCheck ??
+      case 'ingest_check_item': return checkItem?.(params.p_external_id) ?? Response.json(duplicateCheck ??
         { duplicate: false, reason: 'external_id', phone_clusters_30d: 0 })
       case 'ingest_heal_chrome_link': return Response.json(healed)
-      case 'ingest_reserve_budget': return Response.json(!defer)
+      case 'ingest_reserve_budget': return reserve?.() ?? Response.json(true)
       case 'ingest_save_item': return Response.json({ id: 'item', stage: params.p_item.stage })
       case 'ingest_auto_publish': return Response.json({ state: 'approved', listing_id: listingId })
       case 'attach_ingested_photo': return Response.json({ attached: photoFailure !== 'attach' })
@@ -52,6 +62,12 @@ function setup({ duplicates = 0, defer = false, photoFailure, extractedRent, dup
     const url = String(input)
     if (url === photoUrl && photoFailure !== 'download') {
       return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } })
+    }
+    const imageModeration = url.endsWith('/moderations') && Array.isArray(JSON.parse(String(init?.body)).input)
+    if (!photoRateLimited && ((rateLimitPhoto === 'moderation' && imageModeration) ||
+      (rateLimitPhoto === 'scoring' && url.endsWith('/chat/completions')))) {
+      photoRateLimited = true
+      return new Response(null, { status: 429 })
     }
     if (url.endsWith('/chat/completions')) return Response.json({ choices: [{ message: {
       content: JSON.stringify({
@@ -251,7 +267,7 @@ describe('chrome push', () => {
     ])
     const response = await drain()
     expect(response.status).toBe(200)
-    expect(await response.json()).toEqual({ drained: 5, published: 3, photos_attached: 0, queued: 1, duplicate: 0, skipped: 1, errors: 0 })
+    expect(await response.json()).toEqual({ drained: 5, published: 3, photos_attached: 0, queued: 1, duplicate: 0, skipped: 1, errors: 0, deferred: 0 })
     expect(providerFetch.mock.calls.every(([url]) => new URL(String(url)).hostname === 'api.openai.com')).toBe(true)
     const bodies = backendFetch.mock.calls.map(([, init]) => JSON.parse(String(init?.body)))
     expect(bodies).toContainEqual({ p_limit: 15 })
@@ -267,7 +283,7 @@ describe('chrome push', () => {
     expect(saved.ab14).toMatchObject({ posted_at: null, flags: ['date_unconfirmed'], preview: { posted_on: null } })
     expect(bodies.filter(body => body.p_id)).toEqual(expect.arrayContaining(
       Array.from({ length: 5 }, (_, index) => ({
-        p_id: 'inbox-' + index, p_state: 'done', p_error: null, p_attempt: 1,
+        p_id: 'inbox-' + index, p_state: 'done', p_error: null, p_attempt: 1, p_claimed_at: '2026-12-22T12:00:00Z',
       })),
     ))
   })
@@ -396,7 +412,7 @@ describe('chrome push', () => {
     await post([{ ...offers[1], postedAt: now(), photos: [photoUrl] }])
     expect(await (await drain()).json()).toMatchObject({ published: 1, photos_attached: 0, errors: 0 })
     expect(JSON.parse(String(backendFetch.mock.calls.at(-1)?.[1]?.body))).toEqual({
-      p_id: 'inbox-0', p_state: 'done', p_error: null, p_attempt: 1,
+      p_id: 'inbox-0', p_state: 'done', p_error: null, p_attempt: 1, p_claimed_at: '2026-12-22T12:00:00Z',
     })
     const storage = backendFetch.mock.calls.filter(([url]) => String(url).includes('/storage/'))
     if (photoFailure !== 'attach') {
@@ -421,14 +437,108 @@ describe('chrome push', () => {
     expect(providerFetch.mock.calls.every(([url]) => String(url).includes('api.openai.com'))).toBe(true)
   })
 
-  it('returns a deferred item to the inbox for retry', async () => {
-    const { post, drain, backendFetch, providerFetch } = setup({ defer: true })
-    await post([offers[0]])
-    expect(await (await drain(1)).json()).toMatchObject({ drained: 1, errors: 1 })
-    expect(JSON.parse(String(backendFetch.mock.calls.at(-1)?.[1]?.body))).toEqual({
-      p_id: 'inbox-0', p_state: 'pending', p_error: 'Ingest LLM daily budget exhausted', p_attempt: 1,
+  it('keeps six item slots busy as fast duplicates finish around a slow item', async () => {
+    const slow = latch()
+    const firstSix = latch()
+    let active = 0
+    let peak = 0
+    let started = 0
+    const { post, drain } = setup({ checkItem: async id => {
+      active++
+      peak = Math.max(peak, active)
+      if (++started === 6) firstSix.resolve()
+      await firstSix.promise
+      if (id === '500') await slow.promise
+      active--
+      return Response.json({ duplicate: true, reason: 'external_id', phone_clusters_30d: 0 })
+    } })
+    await post(Array.from({ length: 8 }, (_, i) => ({
+      ...offers[1], url: 'https://www.facebook.com/groups/pune/posts/' + (500 + i),
+    })))
+    const response = drain()
+    try {
+      await vi.waitFor(() => expect(started).toBe(8))
+      expect(active).toBe(1)
+      expect(peak).toBe(6)
+    } finally {
+      firstSix.resolve()
+      slow.resolve()
+      await response
+    }
+    expect(await (await response).json()).toMatchObject({ drained: 8, duplicate: 8, errors: 0 })
+  })
+
+  it('returns the denied item and the rest of the batch for a budget deferral', async () => {
+    const pendingCheck = latch()
+    const finishStarted = latch()
+    const { post, drain, backendFetch, providerFetch } = setup({ reserve: async () => Response.json(false),
+      checkItem: async id => {
+        if (id !== '500') await pendingCheck.promise
+        return Response.json({ duplicate: false, phone_clusters_30d: 0 })
+      },
     })
+    const backend = backendFetch.getMockImplementation()!
+    backendFetch.mockImplementation((input, init) => {
+      if (String(input).endsWith('/finish_chrome_push_item')) finishStarted.resolve()
+      return backend(input, init)
+    })
+    await post(Array.from({ length: 8 }, (_, i) => ({
+      ...offers[1], url: 'https://www.facebook.com/groups/pune/posts/' + (500 + i),
+    })))
+    const response = drain()
+    await finishStarted.promise
+    pendingCheck.resolve()
+    expect(await (await response).json()).toMatchObject({ drained: 8, deferred: 8, errors: 0 })
+    const finishes = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/finish_chrome_push_item'))
+      .map(([, init]) => JSON.parse(String(init?.body)))
+    expect(finishes).toHaveLength(8)
+    expect(finishes).toEqual(expect.arrayContaining(Array.from({ length: 8 }, (_, i) => ({
+      p_id: 'inbox-' + i, p_state: 'deferred', p_error: null, p_attempt: 1, p_claimed_at: '2026-12-22T12:00:00Z',
+    }))))
+    expect(backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_reserve_budget'))).toHaveLength(1)
     expect(providerFetch).not.toHaveBeenCalled()
+  })
+
+  it('starts no text moderation after a sibling exhausts the budget during extraction', async () => {
+    const extractionStarted = latch()
+    const finishExtraction = latch()
+    const budgetDeferred = latch()
+    let reservations = 0
+    const { post, drain, backendFetch, providerFetch } = setup({ reserve: async () => {
+      if (++reservations === 1) return Response.json(true)
+      await extractionStarted.promise
+      return Response.json(false)
+    } })
+    const provider = providerFetch.getMockImplementation()!
+    providerFetch.mockImplementation(async (input, init) => {
+      if (String(input).endsWith('/responses')) {
+        extractionStarted.resolve()
+        await finishExtraction.promise
+      }
+      return provider(input, init)
+    })
+    const backend = backendFetch.getMockImplementation()!
+    backendFetch.mockImplementation((input, init) => {
+      if (String(input).endsWith('/finish_chrome_push_item') &&
+        JSON.parse(String(init?.body)).p_state === 'deferred') budgetDeferred.resolve()
+      return backend(input, init)
+    })
+    await post(offers.slice(0, 2).map(offer => ({ ...offer, postedAt: now() })))
+    const response = drain()
+    await budgetDeferred.promise
+    finishExtraction.resolve()
+    expect(await (await response).json()).toMatchObject({ deferred: 2, errors: 0 })
+    expect(providerFetch.mock.calls.map(([url]) => new URL(String(url)).pathname)).toEqual(['/v1/responses'])
+  })
+
+  it.each(['moderation', 'scoring'] as const)('retries photo %s after HTTP 429', async rateLimitPhoto => {
+    const { post, drain, providerFetch } = setup({ rateLimitPhoto })
+    await post([{ ...offers[1], postedAt: now(), photos: [photoUrl] }])
+    expect(await (await drain()).json()).toMatchObject({ published: 1, photos_attached: 1, errors: 0 })
+    const photoCalls = providerFetch.mock.calls.filter(([url, init]) => rateLimitPhoto === 'scoring'
+      ? String(url).endsWith('/chat/completions')
+      : String(url).endsWith('/moderations') && Array.isArray(JSON.parse(String(init?.body)).input))
+    expect(photoCalls).toHaveLength(2)
   })
 
   it('rejects oversized batches and bodies before database access', async () => {
