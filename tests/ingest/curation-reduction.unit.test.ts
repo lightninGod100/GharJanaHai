@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
-import { fetchPortalSearch } from '../../supabase/functions/_shared/ingest/connectors.ts'
+import { fetchPortalSearch, type StructuredExtraction } from '../../supabase/functions/_shared/ingest/connectors.ts'
 import { createIngestProcessor } from '../../supabase/functions/_shared/ingest/runner.ts'
 import { probeListing, recheckPendingIngest } from '../../supabase/functions/_shared/ingest/listing-quality.ts'
 import { isCommercialPortalListing, isRentalRelevant, rentInSource, safetyFlags } from '../../supabase/functions/_shared/ingest/normalize.ts'
@@ -117,4 +117,60 @@ it('rejects a structured commercial result before geocoding or creating a curato
   await expect(processCandidate({ source_id: 'portal', run_id: 'run' }, candidate, [],
     { llm_calls: 0, llm_tokens: 0, geocode_calls: 0 }, response(''))).resolves.toEqual({ stage: 'skipped_prefilter' })
   expect(JSON.parse(String(backendFetch.mock.calls[1]?.[1]?.body)).p_item).not.toHaveProperty('preview')
+})
+
+describe('sale-only ingest', () => {
+  const portalRental: StructuredExtraction = {
+    post_intent: 'rent_offer', category: 'flat', rent_basis: 'flat', locality: 'Kharadi', society: null,
+    charges: [{ type: 'rent', state: 'amount', amount_inr: 20000 }], bhk: 2, pg_sharing: null, available_on: null,
+    household: {
+      gender: null, furnishing: null, diet: null, no_smoking: null, no_alcohol: null,
+      attached_washroom: null, vibe: null,
+    },
+  }
+
+  async function capture(text: string, autoPublish: boolean, structured?: StructuredExtraction) {
+    const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input).endsWith('/ingest_check_item')) return Response.json({ duplicate: false, phone_clusters_30d: 0 })
+      if (String(input).endsWith('/ingest_save_item')) return Response.json({ stage: JSON.parse(String(init?.body)).p_item.stage })
+      throw new Error('Unexpected ingest RPC ' + String(input))
+    })
+    const { processCandidate } = createIngestProcessor({
+      url: 'https://backend.example', serviceKey: 'test', invocationSecret: '', phonePepper: '', backendFetch, autoPublish,
+    })
+    await processCandidate({ source_id: 'social', run_id: null }, {
+      external_id: 'sale-fixture', canonical_url: '', raw_text: text, posted_at: null, access: 'Public', structured,
+    }, [{ id: 'kharadi', name: 'Kharadi', aliases: [], lng: 73.95, lat: 18.55 }],
+    { llm_calls: 0, llm_tokens: 0, geocode_calls: 0 }, response(''))
+    expect(backendFetch).toHaveBeenCalledTimes(2)
+    return JSON.parse(String(backendFetch.mock.calls[1]?.[1]?.body)).p_item
+  }
+
+  it.each([true, false])('rejects sale-only posts before extraction with autoPublish=%s', async autoPublish => {
+    for (const text of ['2 BHK flat for sale, maintenance paid monthly', 'Selling this apartment, available immediately']) {
+      const item = await capture(text, autoPublish)
+      expect(item).toMatchObject({ stage: 'rejected_intent', flags: ['sale_candidate'] })
+      expect(item).not.toHaveProperty('preview')
+    }
+  })
+
+  it('rejects a sale-only post even if the portal structured it as a rental', async () => {
+    const item = await capture('2 BHK flat for sale in Kharadi', true, portalRental)
+    expect(item).toMatchObject({ stage: 'rejected_intent', flags: ['sale_candidate'] })
+    expect(item).not.toHaveProperty('preview')
+  })
+
+  it('flags a structured sale-or-rent post for manual review', async () => {
+    const item = await capture('2 BHK flat in Kharadi for sale or rent Rs 20k', true, portalRental)
+    expect(item).toMatchObject({ stage: 'queued', would_auto_publish: false, rent_inr: 20000 })
+    expect(item.flags).toContain('sale_candidate')
+  })
+
+  it.each(['rent Rs 20k', 'lease available', 'PG', 'flat-mate', 'roommate', 'paying guest', 'भाड्याने'])(
+    'keeps sale posts mentioning %s for review', async signal => {
+      const item = await capture('2 BHK flat for sale or ' + signal, true)
+      expect(item).toMatchObject({ stage: 'extracted', flags: ['sale_candidate'] })
+      expect(item).not.toHaveProperty('preview')
+    },
+  )
 })

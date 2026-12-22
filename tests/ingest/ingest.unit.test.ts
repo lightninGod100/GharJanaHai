@@ -387,6 +387,17 @@ describe('ingest normalization', () => {
     expect(matchLocality('Available near ' + source, localities)?.name).toBe(expected)
   })
 
+  it.each([
+    ['Dattavadi', 'Dattawadi', 'Parvati'],
+    ['Gokhalenagar', 'Gokhale Nagar', 'Shivajinagar'],
+  ])('uses the database alias %s ahead of older fallback localities', (alias, name, fallback) => {
+    const localities = [
+      { ...locality, name: fallback, id: fallback, aliases: [] },
+      { ...locality, name, id: name, aliases: [alias] },
+    ]
+    expect(matchLocality('Available near ' + alias, localities)?.name).toBe(name)
+  })
+
   it('matches the new Pune localities and prefers their canonical names over broader aliases', () => {
     const localities = ['Shivajinagar', 'Pimpri-Chinchwad', 'Wadgaon Sheri', 'Dhayari', 'Bhosari',
       'Pimpri', 'Chinchwad', 'Akurdi', 'Model Colony', 'Camp', 'NIBM']

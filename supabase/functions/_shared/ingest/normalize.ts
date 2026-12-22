@@ -58,6 +58,13 @@ export function isRentalRelevant(text: string) {
   return !forSale.test(value) && !commercial.test(value) && (rental.test(value) || marathiRent.test(value) || (housing.test(value) && available.test(value)))
 }
 
+// Keep this conservative rental-signal check aligned with the Wave 3 sale cleanup.
+const rentalIntentMention = /\b(?:rent(?:s|al|als|ed|ing)?|leas(?:e|es|ed|ing)|pgs?|p g|paying guests?|flat\s*mates?|room\s*mates?|sublet(?:ting)?|to let)\b/i
+
+export function mentionsRentalIntent(text: string) {
+  return rentalIntentMention.test(normText(text)) || marathiRent.test(text.normalize('NFKC'))
+}
+
 const scam = /\b(?:army|crpf|transferred|courier|token\s+amount|before\s+(?:the\s+)?visit|verification\s+fee|advance\s+fee)\b/i
 const broker = /\b(?:brokers?|brokerage|real\s+estate\s+agents?|property\s+(?:agents?|dealers?|consultants?)|(?:call|contact)\s+(?:the\s+)?agent)\b/i
 const noBroker = /\b(?:(?:no|without|zero|0)\s+(?:brokerage|brokers?)|(?:brokerage|brokers?)\s*(?:[:=-]\s*)?(?:not allowed|excuse|zero|nil|none|0\b))\b/gi
@@ -164,8 +171,8 @@ export function matchLocality(text: string, localities: readonly Locality[]) {
     for (const alias of [locality.name, ...locality.aliases, ...preferred]) {
       const name = normText(alias)
       if (!name || !normalized.includes(' ' + name + ' ')) continue
-      // Prefer longer matches, then canonical names, then curated aliases.
-      const score = 3 * name.length + (name === canonical ? 2 : Number(preferred.includes(alias)))
+      // Prefer longer matches, then canonical names, then database aliases over built-in fallbacks.
+      const score = 3 * name.length + (name === canonical ? 2 : Number(locality.aliases.includes(alias)))
       if (!best || score > best.score) best = { locality, score }
     }
   }

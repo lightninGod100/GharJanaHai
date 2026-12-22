@@ -11,7 +11,8 @@ import { fetchRentMeUpBackfillDetail, inPublishWindow } from './rentmeup-backfil
 import { collectRentMeUpBangalore, type RentMeUpArchiveStore } from './rentmeup-bangalore.ts'
 import { scoreRentRichness } from './richness.ts'
 import {
-  bhkFromText, extractIndianPhones, hmacHex, isCommercialPortalListing, isRentalRelevant, layoutLabel, matchLocality, normText, redactPhones, rentInSource,
+  bhkFromText, extractIndianPhones, hmacHex, isCommercialPortalListing, isRentalRelevant, layoutLabel,
+  matchLocality, mentionsRentalIntent, normText, redactPhones, rentInSource,
   safetyFlags, sha256Hex, type Locality,
 } from './normalize.ts'
 
@@ -284,8 +285,10 @@ export function createIngestProcessor(config: IngestConfig) {
       return check.reason === 'external_id' ? { stage: 'duplicate' } : save('duplicate')
     }
     if (candidate.structured && isCommercialPortalListing(text, candidate.canonical_url)) return save('skipped_prefilter')
+    const hasSaleEvidence = saleEvidence(text)
+    if (hasSaleEvidence && !mentionsRentalIntent(text)) return save('rejected_intent', { flags: ['sale_candidate'] })
     if (!candidate.structured && !isRentalRelevant(text)) {
-      return config.autoPublish && saleEvidence(text) ? save('extracted', { flags: ['sale_candidate'] }) : save('skipped_prefilter')
+      return hasSaleEvidence ? save('extracted', { flags: ['sale_candidate'] }) : save('skipped_prefilter')
     }
 
     let extraction = candidate.structured
@@ -314,6 +317,7 @@ export function createIngestProcessor(config: IngestConfig) {
     }
 
     const flags = safetyFlags(text, check.phone_clusters_30d)
+    if (hasSaleEvidence) flags.push('sale_candidate')
     const society = safeString(extraction.society)
     extraction = {
       ...extraction, locality: safeString(extraction.locality),
@@ -383,7 +387,6 @@ export function createIngestProcessor(config: IngestConfig) {
     if (config.autoPublish) {
       if (rent === null) flags.push(richness?.qualifies ? 'rent_on_request' : 'rent_unconfirmed')
       else if (!rentInSource(text, rent)) flags.push('rent_unconfirmed')
-      if (saleEvidence(text)) flags.push('sale_candidate')
       const verificationUrl = candidate.verification_url ?? candidate.canonical_url
       if (!verificationUrl && !chromeLinkHeal) flags.push(skipSourceFetch ? 'source_link_missing' : 'source_unverified')
       if (hasOnlyPublishableFlags() && !skipSourceFetch) {
