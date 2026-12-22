@@ -1,4 +1,4 @@
-import { formatBhk, formatListingTitle } from '../listingLayout'
+import { formatListingTitle } from '../listingLayout'
 import type { MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { calculateCosts } from '../domain/costs'
@@ -48,10 +48,17 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
   const sourceUrl = typeof card.source_url === 'string' && card.source_url.startsWith('https://') ? card.source_url : null
   const magicBricks = isMagicBricksDetailUrl(sourceUrl)
   const date = magicBricks ? card.posted_at ?? card.last_confirmed_at : card.last_confirmed_at ?? card.bumped_at ?? card.posted_at
-  const tags = [card.bhk !== null && formatBhk(card.bhk),card.pg_sharing && card.pg_sharing+' sharing',
-    card.furnishing?.replace('_',' '),card.gender && ({male:'Men',female:'Women',any:'Everyone'}[card.gender]),
-    card.available_on && 'From '+formatCatalogDate(card.available_on), card.attached_washroom && 'Attached bath',
-    card.kind === 'place' && 'Unverified']
+  const tags: Array<{ label: string; className: string }> = [
+    ...(card.is_broker ? [{ label: 'Brokerage applicable', className: 'spec warn' }] : []),
+    ...(card.pg_sharing ? [{ label: card.pg_sharing + ' sharing', className: 'spec' }] : []),
+    ...(card.furnishing ? [{ label: card.furnishing.replace('_', ' '), className: 'spec' }] : []),
+    ...(card.gender ? [{ label: { male: 'Men', female: 'Women', any: 'Everyone' }[card.gender], className: 'spec' }] : []),
+    ...(card.attached_washroom ? [{ label: 'Attached bath', className: 'spec' }] : []),
+    ...(card.available_on ? [{ label: 'From ' + formatCatalogDate(card.available_on), className: 'spec' }] : []),
+    ...(card.kind === 'place' ? [{ label: 'Unverified', className: 'spec' }] : []),
+    ...(isDev && card.platform ? [{ label: platforms[card.platform], className: 'spec dev-platform' }] : []),
+    ...(isDev && (card.is_demo || card.is_test) ? [{ label: 'Test', className: 'spec dev-platform' }] : []),
+  ].slice(0, 3)
   return <article id={'card-'+card.id} className={['card',card.kind==='place'?'dir':'',selected?'sel':'',hovered?'hl':''].join(' ')}
     onMouseEnter={() => onHover(card.id)} onMouseLeave={() => onHover(null)} onClick={e => {
       if (!(e.target as Element).closest('a,button,.save-control,.dev-unpublish')) onOpen(card)
@@ -61,15 +68,13 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
     <div className="body"><div className="meta"><span className="loc">{card.locality}</span><span className="fresh">
       {card.kind==='place'?'OpenStreetMap':date && <time dateTime={date}>{magicBricks||(!card.posted_at&&card.last_confirmed_at)?'Seen ':''}{formatCatalogDate(date)}</time>}</span></div>
       <h3><Link to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}>{formatListingTitle(card.title)}</Link></h3>
+      <div className="specs" aria-hidden={tags.length === 0 || undefined}>{tags.map(t=><span className={t.className} key={t.label}>{t.label}</span>)}</div>
       <div className="ledger"><div><small>{cost.monthlyLabel}</small><b>{cost.monthly===null?'Ask for rent':formatMoney(cost.monthly)}{cost.monthly!==null && <span>/mo</span>}</b>
       <em>{magicBricks?'Availability unverified':cost.monthlyLabel==='Monthly total'?'Rent + monthly charges':cost.monthly===null?'No rent quoted':'Confirmed amounts only'}</em></div>
       <div><small>{cost.signingLabel}</small><b>{cost.signing===null?'Unquoted':formatMoney(cost.signing)}</b><em>{cost.signing===null?'Confirm before signing':'Due at signing'}</em></div></div>
       {office && <div className="commute"><Icon name="clock"/>{commute?.baseline?.car_seconds != null ? Math.round(commute.baseline.car_seconds/60)+' min drive' :
         commute?.straight_line_m != null ? (commute.straight_line_m/1000).toFixed(1)+' km straight-line' : 'Estimate unavailable'} · {office}</div>}
-      <div className="foot"><div className="specs">{tags.filter(Boolean).map(t=><span className="spec" key={String(t)}>{t}</span>)}
-        {card.is_broker&&<span className="spec warn">Brokerage applicable</span>}
-        {isDev&&card.platform&&<span className="spec dev-platform">{platforms[card.platform]}</span>}
-        {isDev&&(card.is_demo||card.is_test)&&<span className="spec dev-platform">Test</span>}</div>
+      <div className="foot">
         <div className="acts"><button className="act" onClick={onMap} aria-label={'Show '+formatListingTitle(card.title)+' on map'}><Icon name="pin"/>Map</button>
         {sourceUrl&&<a className="act original-post" href={sourceUrl} title="Open original post" aria-label="Open original post"
           target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()}>&#8599;</a>}
