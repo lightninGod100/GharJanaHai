@@ -128,7 +128,7 @@ function ReviewContents({ owner, item, close, busy, setBusy, locked }: Omit<Prop
     const evidence = kind === 'source_url'
       ? { kind, url: text('url'), access: text('access'), verified: data.get('verified') === 'on' }
       : { kind, channel: text('channel'), handle: text('handle'), permission: text('permission') }
-    void run(() => decideShare(item.id, 'approve', { ...evidence, confirmed_on: text('confirmed') || null }))
+    void run(() => decideShare(item.id, 'approve', { ...evidence, confirmed_on: null }))
   }
 
   return <>
@@ -173,7 +173,7 @@ function ReviewContents({ owner, item, close, busy, setBusy, locked }: Omit<Prop
             {kind === 'source_url' ? <>
               <label>Verified post URL<input name="url" type="url" required maxLength={512} defaultValue={original}/></label>
               <label>Source access label<input name="access" placeholder="Open post, group access required…" maxLength={120}/></label>
-              <label className="curation-check"><input type="checkbox" name="verified" required/> I opened this specific post and verified a usable contact route</label>
+              <label className="curation-check"><input type="checkbox" name="verified" defaultChecked required/> I opened this specific post and verified a usable contact route</label>
             </> : <>
               <label>Contact channel<select name="channel" defaultValue="telegram">
                 <option value="telegram">Telegram</option><option value="whatsapp">Channel</option>
@@ -182,7 +182,6 @@ function ReviewContents({ owner, item, close, busy, setBusy, locked }: Omit<Prop
               <label>Poster-approved handle<input name="handle" maxLength={180} required/></label>
               <label>Permission evidence<input name="permission" maxLength={500} required/></label>
             </>}
-            <label>Availability confirmed on<input type="date" name="confirmed"/></label>
           </fieldset>
         </form>}
       </section>
