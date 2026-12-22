@@ -228,11 +228,15 @@ function CityDiscovery({city}: {city:CityConfig}) {
   },[hideMap,mapExpanded,mapVisible,placing])
   const [mobile,setMobile]=useState(()=>matchMedia('(max-width:760px)').matches)
   useEffect(()=>{const mq=matchMedia('(max-width:760px)');const change=()=>setMobile(mq.matches);mq.addEventListener('change',change);return()=>mq.removeEventListener('change',change)},[])
-  const places=shown.filter(p=>p.kind==='place').length
+  const firstPage=result.data?.pages[0]
+  const useServerTotals=!terms.length&&!area&&typeof firstPage?.total_vacancies==='number'&&typeof firstPage?.total_places==='number'
+  const totalVacancies=useServerTotals?firstPage.total_vacancies!:matching.filter(p=>p.kind!=='place').length
+  const totalPlaces=useServerTotals?firstPage.total_places!:matching.filter(p=>p.kind==='place').length
+  const totalCount=totalVacancies+totalPlaces
   const mobileOverlay=mobile&&mapVisible&&!reviewing
   return <><div inert={!!open} className={'explore-page'+(mobileOverlay?' mmap':'')+(!mapVisible||reviewing?' nomap':'')}>
     {mapExpanded&&<div className="map-pop-scrim" aria-hidden="true" onClick={()=>setMapExpanded(false)}/>}
-    <ExploreControls inert={mapExpanded} {...{city,category,filters,params,update,clear,hubs,office}} count={matching.length} onHub={setHub} onLocation={setLocation} onPlace={()=>{showMap();setPlacing(true)}}>
+    <ExploreControls inert={mapExpanded} {...{city,category,filters,params,update,clear,hubs,office}} count={totalCount} onHub={setHub} onLocation={setLocation} onPlace={()=>{showMap();setPlacing(true)}}>
       {isDev&&<div className="dev-rail"><div className="dev-toolbar" role="group" aria-label="Dev filters">
         <span className="dev-badge">DEV</span>
         <button type="button" className="dev-button" aria-pressed={reviewing} disabled={reviewBusy} onClick={()=>{
@@ -292,8 +296,8 @@ function CityDiscovery({city}: {city:CityConfig}) {
         </button>
       </div>
     </aside>}<section className="feed" id="feed" aria-label="Listings" inert={mapExpanded||mobileOverlay}>
-      <div className="rbar"><div><p className="eyebrow">{city.name} · all-in cost ledger</p><h1>Homes in {city.name}</h1>
-      {shown.length>0&&<p className="sum">Showing <b>{shown.length-places}</b> vacancies · <b>{places}</b> directory PGs</p>}</div>
+      <div className="rbar"><div><p className="eyebrow">{city.name} · all-in cost ledger</p><h1>{result.isPending?'Homes in '+city.name:totalCount+' homes in '+city.name}</h1>
+      <p className="sum"><b>{totalVacancies}</b> vacancies · <b>{totalPlaces}</b> directory PGs</p></div>
       <div className="rbar-ctl"><label className="sort">Sort<select aria-label="Sort listings" value={activeSort} onChange={e=>{setSort(e.target.value as ExploreSort);setLimit(24)}}>
         <option value="recommended">Recommended</option>
         <option value="fresh">Freshest first</option>

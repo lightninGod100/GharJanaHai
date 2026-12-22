@@ -62,7 +62,14 @@ export type Card = Pin & {
 export type Detail = Card & { source_url: string | null; source_access: string | null; poster_note?: string; poster_name?: string }
 export type CitySummary = { slug: string; name: string; public_enabled: boolean; live_count: number }
 type Cursor = { sort_at: string; key: string; scope: object }
-export type CatalogPage = { cards: Card[]; pins: Pin[]; pins_truncated: boolean; next_cursor: Cursor | null }
+export type CatalogPage = {
+  cards: Card[]
+  pins: Pin[]
+  pins_truncated: boolean
+  next_cursor: Cursor | null
+  total_vacancies?: number | null
+  total_places?: number | null
+}
 
 export type CatalogSort = 'recommended' | 'fresh' | 'monthly_asc' | 'monthly_desc' | 'signing_asc' | 'signing_desc'
 type CatalogOptions = { sort?: CatalogSort; include_pins?: boolean; page_size?: number }
@@ -151,6 +158,8 @@ export async function fetchCatalog(
   return {
     cards: response.cards, pins: response.pins,
     pins_truncated: response.pins_truncated, next_cursor: response.next_cursor,
+    ...(typeof response.total_vacancies === 'number' && { total_vacancies: response.total_vacancies }),
+    ...(typeof response.total_places === 'number' && { total_places: response.total_places }),
   }
 }
 
