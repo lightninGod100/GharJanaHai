@@ -1,9 +1,35 @@
 import { expect, test } from '@playwright/test'
 import { devEnv } from '../import/fixtures'
+import type { CatalogPage } from '../../src/discover/catalog'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
 })
+
+for (const width of [1440, 390]) {
+  test('Explore shows public source tags at ' + width, async ({ page }) => {
+    const { url } = devEnv()
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    for (const [filter, hosts, label] of [
+      ['social', /(^|\.)(facebook\.com|reddit\.com|t\.me|whatsapp\.com)$/, 'Social media'],
+      ['portal', /(^|\.)(nobroker\.in|magicbricks\.com|nextflat\.in|rentmeup\.in|flatmate\.in)$/, 'Rental site'],
+    ] as const) {
+      const response = page.waitForResponse(response => response.url() === url + '/rest/v1/rpc/discover' &&
+        response.request().postDataJSON().p_query.filters.source_type === filter)
+      await page.goto('/explore?source_type=' + filter)
+      const result = await response
+      expect(result.ok()).toBe(true)
+      const { cards } = await result.json() as CatalogPage
+      const sample = cards.find(card => card.source_url && hosts.test(new URL(card.source_url).hostname))
+      expect(sample).toBeDefined()
+      expect(sample?.platform).toBeUndefined()
+      const tags = page.locator('#card-' + sample!.id + ' .specs')
+      await expect(tags.getByText(label, { exact: true })).toBeVisible()
+      expect(await tags.locator('.spec').count()).toBeLessThanOrEqual(3)
+      expect(await tags.evaluate(element => getComputedStyle(element).flexWrap)).toBe('nowrap')
+    }
+  })
+}
 
 for (const width of [1440, 390]) {
   test('Explore live Pune catalog at ' + width, async ({ page, request }) => {

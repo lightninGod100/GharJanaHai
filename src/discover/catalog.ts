@@ -59,6 +59,29 @@ export type Card = Pin & {
   last_confirmed_at: string | null
 }
 
+const socialPlatforms = new Set<Platform>(['facebook', 'reddit', 'telegram', 'channel'])
+const rentalPlatforms = new Set<Platform>(['nobroker', 'magicbricks', 'nextflat', 'rentmeup', 'flatmate'])
+const socialHosts = /(^|\.)(facebook\.com|reddit\.com|t\.me|whatsapp\.com)$/
+const rentalHosts = /(^|\.)(nobroker\.in|magicbricks\.com|nextflat\.in|rentmeup\.in|flatmate\.in)$/
+
+export function sourceGroupLabel(
+  { kind, platform, source_url }: Pick<Card, 'platform' | 'source_url' | 'kind'>,
+): 'Social media' | 'Rental site' | null {
+  if (kind === 'place' || platform === 'direct') return null
+  if (platform && socialPlatforms.has(platform)) return 'Social media'
+  if (platform && rentalPlatforms.has(platform)) return 'Rental site'
+  if (!source_url) return null
+
+  try {
+    const { hostname } = new URL(source_url)
+    if (socialHosts.test(hostname)) return 'Social media'
+    if (rentalHosts.test(hostname)) return 'Rental site'
+  } catch {
+    return null
+  }
+  return null
+}
+
 export type Detail = Card & { source_url: string | null; source_access: string | null; poster_note?: string; poster_name?: string }
 export type CitySummary = { slug: string; name: string; public_enabled: boolean; live_count: number }
 type Cursor = { sort_at: string; key: string; scope: object }

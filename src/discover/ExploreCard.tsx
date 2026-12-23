@@ -7,7 +7,7 @@ import { SaveListing } from '../hunt/SaveListing'
 import { photoURL } from '../connect/data'
 import type { Commute } from '../commute/data'
 import { DevUnpublish } from './DevUnpublish'
-import { catalogPath, categories, platforms, formatMoney, formatCatalogDate, precisionLabel, type Card } from './catalog'
+import { catalogPath, categories, sourceGroupLabel, formatMoney, formatCatalogDate, precisionLabel, type Card } from './catalog'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { Icon } from './ExploreIcon'
 import { isMagicBricksDetailUrl } from '../../supabase/functions/_shared/ingest/magicbricks'
@@ -67,12 +67,13 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
   onOpen:(card:Card)=>void; onPrefetch:(card:Card)=>void; card:Card; selected:boolean; hovered:boolean; onHover:(id:string|null)=>void; onMap:()=>void; office:string; commute?:Commute; isDev:boolean
 }) {
   const cost = ledger(card)
+  const sourceGroup = sourceGroupLabel(card)
   const sourceUrl = typeof card.source_url === 'string' && card.source_url.startsWith('https://') ? card.source_url : null
   const magicBricks = isMagicBricksDetailUrl(sourceUrl)
   const date = magicBricks ? card.posted_at ?? card.last_confirmed_at : card.last_confirmed_at ?? card.bumped_at ?? card.posted_at
   const tags: Array<{ label: string; className: string }> = [
     ...(isDev && (card.is_demo || card.is_test) ? [{ label: 'Test', className: 'spec dev-platform' }] : []),
-    ...(isDev && card.platform ? [{ label: platforms[card.platform], className: 'spec dev-platform' }] : []),
+    ...(sourceGroup ? [{ label: sourceGroup, className: 'spec dev-platform' }] : []),
     ...(card.is_broker ? [{ label: 'Brokerage applicable', className: 'spec warn' }] : []),
     ...(card.pg_sharing ? [{ label: card.pg_sharing + ' sharing', className: 'spec' }] : []),
     ...(card.furnishing ? [{ label: card.furnishing.replace('_', ' '), className: 'spec' }] : []),
