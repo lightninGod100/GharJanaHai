@@ -99,7 +99,7 @@ async function enrichFixture({
 }: {
   flagged?: boolean; flyer?: boolean; unavailable?: boolean; invalidCover?: boolean
   photo?: string | null; gallery?: string[]; retry?: boolean
-  nextFlatHtml?: string; magicBricksCity?: 'Pune' | 'Bangalore'; failedDownload?: string
+  nextFlatHtml?: string; magicBricksCity?: 'Pune' | 'Bangalore' | 'Hyderabad'; failedDownload?: string
   contentType?: string | null; photoBody?: BodyInit
 } = {}) {
   const source = magicBricksCity
@@ -172,7 +172,7 @@ async function enrichFixture({
   }
 }
 
-it.each(['Pune', 'Bangalore'] as const)('finds the MagicBricks photo in the %s search', async city => {
+it.each(['Pune', 'Bangalore', 'Hyderabad'] as const)('finds the MagicBricks photo in the %s search', async city => {
   const photo = 'https://img.staticmb.com/mbphoto/property/example/86446337_1_room.jpg'
   const { summary, requestedUrls, attach } = await enrichFixture({ photo, magicBricksCity: city })
   expect(requestedUrls.filter(url => url.startsWith('https://www.magicbricks.com/'))).toEqual([

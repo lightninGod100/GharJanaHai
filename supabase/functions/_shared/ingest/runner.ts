@@ -66,15 +66,21 @@ const cityMentions: Record<IngestCity, RegExp> = {
   hyderabad: /\b(?:hyderabad|cyberabad|secunderabad|hyd)\b/,
 }
 const captureCityNames = new RegExp(Object.values(cityMentions).map(pattern => pattern.source).join('|'), 'g')
+const captureCityOrigin = new RegExp('\\bmoving from (?:' + captureCityNames.source + ')', 'g')
 
 function isWrongCaptureCity(text: string, city: IngestCity, localities: Locality[], otherLocalities: Locality[]) {
-  // PCMC is also a locality alias. Count city names as city evidence once, so they
-  // cannot override a more specific locality when a post mentions both cities.
-  const localityText = text.replace(captureCityNames, ' ')
+  // An explicit move origin gives no evidence of the listing's locality or city.
+  const listingText = text.replace(captureCityOrigin, ' ')
+  const localityText = listingText.replace(captureCityNames, name =>
+    city === 'hyderabad' && name === 'secunderabad' ? name : ' ')
   if (matchLocality(localityText, localities)) return false
-  return matchLocality(localityText, otherLocalities) !== null ||
-    (!cityMentions[city].test(text) &&
-      Object.entries(cityMentions).some(([slug, pattern]) => slug !== city && pattern.test(text)))
+
+  const ownCityMention = cityMentions[city].test(listingText)
+  const otherCityMention = Object.entries(cityMentions).some(([slug, pattern]) => slug !== city && pattern.test(text))
+  if (ownCityMention && !otherCityMention) return false
+
+  return (otherCityMention && !ownCityMention) ||
+    matchLocality(text.replace(captureCityNames, ' '), otherLocalities) !== null
 }
 
 const encoder = new TextEncoder()
@@ -83,9 +89,8 @@ const maxItems = 15
 const expandedPortalMaxItems = 40
 const portalCollectionTimeoutMs = 50_000
 const pollWorkTimeoutMs = 100_000
-const bengaluruPortalNames = new Map([
-  ['nobroker_bengaluru', 'NoBroker'], ['nobroker_pg_bengaluru', 'NoBroker'],
-  ['magicbricks_bengaluru', 'MagicBricks'], ['nextflat_bengaluru', 'NextFlat'],
+const portalNames = new Map([
+  ['nobroker', 'NoBroker'], ['nobroker_pg', 'NoBroker'], ['magicbricks', 'MagicBricks'], ['nextflat', 'NextFlat'],
 ])
 
 const buddyTagLabels: Record<string, string> = {
@@ -514,7 +519,10 @@ export function createIngestPollHandler(config: IngestConfig) {
     let cursor: Cursor | null = null
     let olderPage = false
     const stages: Partial<Record<ItemStage, number>> = {}
-    const wrongCityPortal = source.city !== 'bengaluru' ? bengaluruPortalNames.get(source.handle) : undefined
+    const [, portalName, expectedCity] = source.handle.match(/^(.+)_(bengaluru|hyderabad)$/) ?? []
+    const portalLabel = portalName && portalNames.get(portalName)
+    const wrongCityPortal = portalLabel && isIngestCity(expectedCity) && source.city !== expectedCity
+      ? portalLabel + ' ' + cities[expectedCity].name : undefined
     async function alreadyIngested(ids: string[]) {
       const checks = await Promise.all(ids.map(async id => {
         const result = await rpc('ingest_check_item', {
@@ -526,7 +534,7 @@ export function createIngestPollHandler(config: IngestConfig) {
       return new Set(checks.filter((id): id is string => id !== null))
     }
     try {
-      if (wrongCityPortal) throw new Error(wrongCityPortal + ' Bengaluru source has an invalid city')
+      if (wrongCityPortal) throw new Error(wrongCityPortal + ' source has an invalid city')
       if (!['tg_channel', 'portal_search', 'reddit_api'].includes(source.kind)) {
         throw new Error('Unsupported pull source kind')
       }

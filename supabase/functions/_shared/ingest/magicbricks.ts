@@ -14,9 +14,10 @@ export function isMagicBricksDetailUrl(value: string | null | undefined) {
   return Boolean(value && magicBricksDetailUrl(value))
 }
 
-export function isMagicBricksBengaluruListing(value: string) {
+export function magicBricksListingCity(value: string) {
   const path = magicBricksDetailUrl(value)?.pathname
-  return Boolean(path && /-in-(?:bangalore|bengaluru)(?=&|%26|\/?$)/i.test(path))
+  const city = path?.match(/-in-(pune|bangalore|bengaluru|hyderabad)(?=&|%26|\/?$)/i)?.[1]?.toLowerCase()
+  return city === 'bangalore' ? 'bengaluru' : city
 }
 
 export function magicBricksPropertyId(value: string) {

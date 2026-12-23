@@ -1,5 +1,5 @@
 import { isRecord } from './import-gateway.ts'
-import { type IngestCity } from './ingest/geocode.ts'
+import { cities, isIngestCity, type IngestCity } from './geo-cities.ts'
 import { createIngestProcessor, dailyLlmBudgetExhausted, matchesSecret, type IngestConfig } from './ingest/runner.ts'
 import { createIngestedPhotoStorage, downloadPhoto } from './ingested-photo.ts'
 import { moderateImage, scoreRoomPhoto } from './photo-guard.ts'
@@ -47,13 +47,14 @@ function captureSort(value: unknown) {
 function normalizeCity(value: unknown): IngestCity | null {
   if (typeof value !== 'string') return null
   const slug = value.trim().toLowerCase()
-  if (slug === 'pune') return 'pune'
-  if (slug === 'bengaluru' || slug === 'bangalore') return 'bengaluru'
-  return null
+  if (slug === 'bangalore') return 'bengaluru'
+  if (slug === 'hyd') return 'hyderabad'
+  return isIngestCity(slug) ? slug : null
 }
 
 function captureCity(handle: string): IngestCity {
-  return handle.endsWith('_bengaluru') ? 'bengaluru' : 'pune'
+  const suffix = handle.split('_').at(-1)
+  return isIngestCity(suffix) ? suffix : 'pune'
 }
 
 function facebookGroup(value: string) {
@@ -92,7 +93,7 @@ function captureIdentity(value: Record<string, unknown>, defaultCity: IngestCity
     const subreddit = group.toLowerCase()
     urlChannelKey = urlGroup ? subreddit : null
     suppliedChannelKey = suppliedGroup.toLowerCase() || null
-    if (city === 'bengaluru') handle = 'reddit_chrome_bengaluru'
+    if (city !== 'pune') handle = 'reddit_chrome_' + city
     else if (subreddit === 'puneclassifieds') handle = 'PuneClassifieds'
     else if (subreddit === 'puneflat_flatmates') handle = 'PuneFlat_Flatmates'
     else handle = 'reddit_chrome_pune'
@@ -103,7 +104,7 @@ function captureIdentity(value: Record<string, unknown>, defaultCity: IngestCity
       if (match) canonical = 'https://www.reddit.com/r/' + subreddit + '/comments/' + id
     }
   } else if (platform === 'facebook') {
-    handle = city === 'bengaluru' ? 'fb_chrome_bengaluru' : 'fb_chrome_pune'
+    handle = 'fb_chrome_' + city
     urlChannelKey = facebook ? facebookGroup(path.match(/^\/groups\/([a-z0-9._-]+)(?:\/|$)/i)?.[1] ?? '') : null
     suppliedChannelKey = facebookGroup(groupValue)
     const match = facebook && path.match(/^\/(groups\/[a-z0-9._-]+\/|[a-z0-9._-]+\/)?(?:posts|permalink)\/([0-9]+|pfbid[a-z0-9]+)\/?$/i)
@@ -119,7 +120,7 @@ function captureIdentity(value: Record<string, unknown>, defaultCity: IngestCity
       externalId = suppliedId
     }
   } else if (platform === 'wa_channel') {
-    handle = city === 'bengaluru' ? 'wa_channel_bengaluru' : 'wa_channel_pune'
+    handle = 'wa_channel_' + city
     const match = channel ? path.match(/^\/channel\/([a-z0-9_-]+)(?:\/([0-9]+))?\/?$/i) : null
     urlChannelKey = channel ? path.match(/^\/channel\/([a-z0-9_-]+)(?:\/|$)/i)?.[1] ?? null : null
     suppliedChannelKey = /^[a-z0-9_-]{1,120}$/i.test(groupValue) ? groupValue : null
@@ -192,6 +193,7 @@ export function createChromePushHandler(config: IngestConfig) {
     const signal = AbortSignal.timeout(90_000)
     const llmPause = new AbortController()
     const pauseReason = new Error(dailyLlmBudgetExhausted)
+    const captureCities = Object.keys(cities).filter(isIngestCity)
     const localitiesByCity = new Map<IngestCity, ReturnType<typeof loadLocalities>>()
     function localitiesFor(city: IngestCity) {
       let pending = localitiesByCity.get(city)
@@ -264,8 +266,10 @@ export function createChromePushHandler(config: IngestConfig) {
         const sourceId = await sources.get(item.source_handle)
         if (typeof sourceId !== 'string') throw new Error('Capture source unavailable')
         const city = captureCity(item.source_handle)
-        const otherCity = city === 'pune' ? 'bengaluru' : 'pune'
-        const [localities, otherCityLocalities] = await Promise.all([localitiesFor(city), localitiesFor(otherCity)])
+        const [localities, otherLocalities] = await Promise.all([
+          localitiesFor(city),
+          Promise.all(captureCities.filter(other => other !== city).map(localitiesFor)),
+        ])
         const canonical = item.canonical_url ?? ''
         const outcome = await processCandidate({ source_id: sourceId, run_id: null, city }, {
           canonical_url: canonical,
@@ -281,7 +285,7 @@ export function createChromePushHandler(config: IngestConfig) {
           photo_urls: item.photos,
         }, localities, stats, providerFetch, {
           skipSourceFetch: true, chromeLinkHeal: item.platform === 'facebook', budgetSignal: signal, llmPauseSignal: llmPause.signal,
-          otherCityLocalities,
+          otherCityLocalities: otherLocalities.flat(),
         })
         if ('defer' in outcome) {
           if (outcome.defer === dailyLlmBudgetExhausted) {

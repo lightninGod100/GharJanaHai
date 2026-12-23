@@ -1,6 +1,7 @@
+import { type IngestCity } from '../geo-cities.ts'
 import { isRecord } from '../import-gateway.ts'
 import { bhkFromText, normalizeLayoutTitle, sha256Hex } from './normalize.ts'
-import { isMagicBricksBengaluruListing, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './magicbricks.ts'
+import { magicBricksListingCity, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './magicbricks.ts'
 
 export type Category = 'room' | 'pg' | 'flat'
 export type RentBasis = 'room' | 'bed' | 'flat'
@@ -57,8 +58,10 @@ export type ConnectorResult = {
 
 export type NextFlatBackfill = { page: number; postedSince: string }
 
-export function isNextFlatSource(handle: string): handle is 'nextflat_pune' | 'nextflat_bengaluru' {
-  return handle === 'nextflat_pune' || handle === 'nextflat_bengaluru'
+const nextFlatSources = ['nextflat_pune', 'nextflat_bengaluru', 'nextflat_hyderabad'] as const
+
+export function isNextFlatSource(handle: string): handle is (typeof nextFlatSources)[number] {
+  return nextFlatSources.some(source => source === handle)
 }
 
 export function isNextFlatBackfill(value: unknown): value is NextFlatBackfill {
@@ -315,7 +318,7 @@ function parseNoBroker(
     const rent = rentAmount(path.match(/-for-rs-(\d+)(?=\/|[-_]|$)/i)?.[1])
     const scope = title.match(/\bin\s+(.+?)\s+for\s+rent\s+in\s+(.+)$/i)
     const locality = (scope?.[2] ?? title.match(/\bfor\s+rent\s+in\s+(.+)$/i)?.[1])
-      ?.replace(/(?:,\s*|\s+)(?:bangalore|bengaluru)$/i, '') ?? noBrokerSlugLocality(listingSlug) ?? slug
+      ?.replace(/(?:,\s*|\s+)(?:bangalore|bengaluru|hyderabad)$/i, '') ?? noBrokerSlugLocality(listingSlug) ?? slug
     const externalId = path.split('/').at(-2) ?? path
     items.push({
       external_id: externalId, canonical_url: 'https://www.nobroker.in' + path, posted_at: today, access,
@@ -362,7 +365,7 @@ function parseNoBroker(
 }
 
 function noBrokerSlugLocality(slug: string) {
-  return slug.match(/-in-+(.+?)(?:-+(?:pune|bangalore|bengaluru))?-for-rs-/i)?.[1]
+  return slug.match(/-in-+(.+?)(?:-+(?:pune|bangalore|bengaluru|hyderabad))?-for-rs-/i)?.[1]
     ?.replace(/[-\s]+/g, ' ').trim() || null
 }
 
@@ -381,11 +384,17 @@ function magicBricksHtmlPhotos(html: string) {
   return byId
 }
 
-const bengaluruName = /^(?:bangalore|bengaluru)$/i
+const portalCityNames = { bengaluru: 'bangalore|bengaluru', hyderabad: 'hyderabad' }
+type ScopedPortalCity = Exclude<IngestCity, 'pune'>
+const portalRegions: Record<ScopedPortalCity, RegExp> = {
+  bengaluru: /^(?:bangalore|bengaluru|KA|Karnataka)$/i,
+  hyderabad: /^(?:hyderabad|TG|TS|Telangana)$/i,
+}
 
-async function parseMagicBricks(html: string, access: string, today: string, bengaluru = false): Promise<RawCandidate[]> {
+async function parseMagicBricks(html: string, access: string, today: string, city?: ScopedPortalCity): Promise<RawCandidate[]> {
   const items: RawCandidate[] = []
   const htmlPhotos = magicBricksHtmlPhotos(html)
+  const citySuffix = city && new RegExp('(?:,\\s*|\\s+(?:in\\s+)?|^)(?:' + portalCityNames[city] + ')\\s*$', 'i')
   const entries = jsonScripts(html, (tag) => attr(tag, 'type').toLowerCase() === 'application/ld+json').flatMap(itemListEntries)
   for (const entry of entries) {
     if (!isRecord(entry)) continue
@@ -400,16 +409,14 @@ async function parseMagicBricks(html: string, access: string, today: string, ben
     const rawAddress = item.address ?? details?.address
     const address = isRecord(rawAddress) ? rawAddress : null
     const region = textValue(address?.addressRegion)
-    if (bengaluru && (!isMagicBricksBengaluruListing(url) ||
-      (region && !bengaluruName.test(region) && !/^(?:KA|Karnataka)$/i.test(region)))) continue
+    if (city && (magicBricksListingCity(url) !== city || (region && !portalRegions[city].test(region)))) continue
     const addressLocality = textValue(address?.addressLocality)
-    const citySuffix = /(?:,\s*|\s+(?:in\s+)?|^)(?:bangalore|bengaluru)\s*$/i
-    const titleLocality = bengaluru
+    const titleLocality = citySuffix
       ? title.match(/\bfor\s+rent\s+(?:in\s+)?(.+)$/i)?.[1]?.replace(citySuffix, '').split(',').at(-1)
       : title.match(/\bfor\s+rent\s+(?:in\s+)?(.+?)\s+in\s+pune\b/i)?.[1]
         ?? title.match(/\bfor\s+rent\s+in\s+([^,]+?)(?:,\s*pune\b|$)/i)?.[1]
-    const slugLocality = path.match(/FOR-Rent-(.+)-in-(?:pune|bangalore|bengaluru)(?=&|%26|\/?$)/i)?.[1]?.replace(/-/g, ' ')
-    const locality = (bengaluru ? addressLocality.replace(citySuffix, '').trim() : addressLocality) ||
+    const slugLocality = path.match(/FOR-Rent-(.+)-in-(?:pune|bangalore|bengaluru|hyderabad)(?=&|%26|\/?$)/i)?.[1]?.replace(/-/g, ' ')
+    const locality = (citySuffix ? addressLocality.replace(citySuffix, '').trim() : addressLocality) ||
       titleLocality?.trim() || slugLocality || null
     const rent = rentAmount(offer?.price) ?? rentAmount(item.price)
     const hexId = url.split('#', 1)[0]?.match(/(?:[?&]id=|%26id%3d)([a-z0-9]+)(?=&|$)/i)?.[1] ?? ''
@@ -479,8 +486,9 @@ function nextFlatPhotoUrl(pic: unknown) {
   return 'https://v1apinffk.svc.nextflat.in/api' + fp
 }
 
-function parseNextFlat(html: string, access: string, today: string, datedRows?: unknown[], bengaluru = false): RawCandidate[] {
+function parseNextFlat(html: string, access: string, today: string, datedRows?: unknown[], city?: ScopedPortalCity): RawCandidate[] {
   const items: RawCandidate[] = []
+  const expectedCity = city && new RegExp('^(?:' + portalCityNames[city] + ')$', 'i')
   for (const row of datedRows ?? extractNextFlatResults(html)) {
     if (!isRecord(row)) continue
     const uid = textValue(row.uid)
@@ -490,9 +498,9 @@ function parseNextFlat(html: string, access: string, today: string, datedRows?: 
     const rentBasis: RentBasis = category === 'pg' ? 'bed' : category
     const config = textValue(row.configuration)
     const locObj = isRecord(row.locality) ? row.locality : null
-    if (bengaluru) {
+    if (expectedCity) {
       const cities = [textValue(locObj?.city), textValue(row.city)].filter(Boolean)
-      if (!cities.length || !cities.every(city => bengaluruName.test(city))) continue
+      if (!cities.length || !cities.every(name => expectedCity.test(name))) continue
     }
     const locality = textValue(locObj?.name) || textValue(row.sublocality) || null
     const sublocality = textValue(row.sublocality) || null
@@ -690,6 +698,8 @@ async function fetchRentMeUpDetails(
 const noBrokerAccess = 'Login required on NoBroker'
 const noBrokerBengaluruListingPath = /-(?:bangalore|bengaluru)-for-rs-[^/]+\/[^/]+\/detail$/i
 
+const noBrokerHyderabadListingPath = /-hyderabad-for-rs-[^/]+\/[^/]+\/detail$/i
+
 const portal = {
   flatmate_pune: {
     url: 'https://www.flatmate.in/flats-for-rent-in-pune', localityPath: /^\/flats-for-rent-in-[a-z]+(?:-[a-z]+)*-pune$/, access: 'Login required on FlatMate.in', parse: parseFlatMate,
@@ -713,6 +723,14 @@ const portal = {
     url: 'https://www.nobroker.in/pg-in-bangalore_bangalore', localityPath: /^\/pg-in-[a-z]+(?:_[a-z]+)*_bangalore$/, access: noBrokerAccess,
     parse: (html: string, access: string, today: string) => parseNoBroker(html, access, today, 'pg', noBrokerBengaluruListingPath),
   },
+  nobroker_hyderabad: {
+    url: 'https://www.nobroker.in/flats-for-rent-in-hyderabad_hyderabad', pageParam: 'pageNo', access: noBrokerAccess,
+    parse: (html: string, access: string, today: string) => parseNoBroker(html, access, today, 'flat', noBrokerHyderabadListingPath),
+  },
+  nobroker_pg_hyderabad: {
+    url: 'https://www.nobroker.in/pg-in-hyderabad_hyderabad', localityPath: /^\/pg-in-[a-z]+(?:_[a-z]+)*_hyderabad$/, access: noBrokerAccess,
+    parse: (html: string, access: string, today: string) => parseNoBroker(html, access, today, 'pg', noBrokerHyderabadListingPath),
+  },
   magicbricks_pune: {
     url: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune',
     freshUrl: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune&postedSince=1',
@@ -722,7 +740,13 @@ const portal = {
     url: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Bangalore',
     freshUrl: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Bangalore&postedSince=1',
     pageParam: 'page', access: 'Public listing on MagicBricks',
-    parse: (html: string, access: string, today: string) => parseMagicBricks(html, access, today, true),
+    parse: (html: string, access: string, today: string) => parseMagicBricks(html, access, today, 'bengaluru'),
+  },
+  magicbricks_hyderabad: {
+    url: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Hyderabad',
+    freshUrl: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Hyderabad&postedSince=1',
+    pageParam: 'page', access: 'Public listing on MagicBricks',
+    parse: (html: string, access: string, today: string) => parseMagicBricks(html, access, today, 'hyderabad'),
   },
   rentmeup_pune: {
     url: rentMeUpOrigin + '/flats-and-rooms-in-pune', access: 'Public listing on RentMeUp', fetchDetails: fetchRentMeUpDetails,
@@ -734,7 +758,12 @@ const portal = {
   nextflat_bengaluru: {
     url: 'https://nextflat.in/flats/flats-in-bengaluru',
     pageParam: 'path', access: 'Public listing on NextFlat',
-    parse: (html: string, access: string, today: string, rows?: unknown[]) => parseNextFlat(html, access, today, rows, true),
+    parse: (html: string, access: string, today: string, rows?: unknown[]) => parseNextFlat(html, access, today, rows, 'bengaluru'),
+  },
+  nextflat_hyderabad: {
+    url: 'https://nextflat.in/flats/flats-in-hyderabad',
+    pageParam: 'path', access: 'Public listing on NextFlat',
+    parse: (html: string, access: string, today: string, rows?: unknown[]) => parseNextFlat(html, access, today, rows, 'hyderabad'),
   },
 }
 

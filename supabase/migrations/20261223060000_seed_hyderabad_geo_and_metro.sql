@@ -31,8 +31,8 @@ from private.cities c cross join (values
   ('Raidurg', array['Raidurgam', 'Rayadurg', 'Rayadurgam', 'Raidurg Village']::text[], 78.39072, 17.41417), -- N2930528729
   ('Mindspace', array['Raheja Mindspace', 'Mind Space', 'Mindspace IT Park']::text[], 78.38228, 17.44021), -- W292816639
   ('Hafeezpet', array['Hafizpet', 'Hafeez Pet', 'Hafizpeta']::text[], 78.36113, 17.48344), -- N2923247799
-  ('Chandanagar', array['Chanda Nagar', 'Chandan Nagar', 'Chandanagar Main Road']::text[], 78.32464, 17.49361), -- N2923222381
-  ('Lingampally', array['Lingampalli', 'Lingam Pally', 'Lingampalli Railway Station', 'BHEL', 'BHEL Colony', 'BHEL MIG Colony', 'BHEL LIG Colony', 'BHEL Township']::text[], 78.31611, 17.48818), -- N2923222390
+  ('Chandanagar', array['Chanda Nagar', 'Chandan Nagar Hyderabad', 'Chandanagar Main Road']::text[], 78.32464, 17.49361), -- N2923222381
+  ('Lingampally', array['Lingampalli', 'Lingam Pally', 'Lingampalli Railway Station', 'BHEL Colony', 'BHEL MIG Colony', 'BHEL LIG Colony', 'BHEL Township']::text[], 78.31611, 17.48818), -- N2923222390
   ('Bachupally', array['Bachupalli', 'Bachu Pally', 'Bachupally X Road']::text[], 78.36355, 17.54105), -- N2002214372
   ('Nizampet', array['Nizam Pet', 'Nizampeta', 'Nizampet Village']::text[], 78.38172, 17.51540), -- N1428934703
   ('Pragathi Nagar', array['Pragati Nagar', 'Pragathinagar', 'Pragathi Nagar Kukatpally']::text[], 78.39689, 17.52002), -- N1906537006
@@ -99,7 +99,7 @@ from private.cities c cross join (values
   -- South and airport corridor
   ('Mehdipatnam', array['Mehdi Patnam', 'Mehadipatnam', 'Mehdipatnam Bus Depot']::text[], 78.43425, 17.39426), -- N2461496899
   ('Attapur', array['Atta Pur', 'Attapur Main Road', 'Attapur Ring Road']::text[], 78.43073, 17.36722), -- N2942982504
-  ('Rajendranagar', array['Rajendra Nagar', 'Rajendranagar Mandal', 'Rajendranagar Main Road']::text[], 78.40201, 17.32003), -- N2949046158
+  ('Rajendranagar', array['Rajendra Nagar Hyderabad', 'Rajendranagar Mandal', 'Rajendranagar Main Road']::text[], 78.40201, 17.32003), -- N2949046158
   ('Shamshabad', array['Shaamshabad', 'Shamsabad', 'Shamshabad Airport Road']::text[], 78.39319, 17.26114) -- N245640121
 ) v(name, aliases, lng, lat)
 where c.slug = 'hyderabad'

@@ -35,7 +35,7 @@
   let sent = new Set()        // keys already sent to GJH
   let capturing = false
   let sending = false
-  let activeCity = null       // 'pune' | 'bengaluru'
+  let activeCity = null
   let choosingCity = false
   let cityMismatch = null
   let root = null
@@ -631,7 +631,12 @@
   }
 
   // ---------- capture control ----------
-  const cityLabels = { pune: 'Pune', bengaluru: 'Bengaluru' }
+  const cityLabels = { pune: 'Pune', bengaluru: 'Bengaluru', hyderabad: 'Hyderabad' }
+  const pageCityHints = {
+    pune: /(?:^|[^\p{L}\p{N}])(?:pune|pcmc|puneflat_flatmates|puneclassifieds)(?![\p{L}\p{N}])/iu,
+    bengaluru: /(?:^|[^\p{L}\p{N}])(?:bengaluru|bangalore|blr|bangalorerentals|flatmatesinbangalore)(?![\p{L}\p{N}])/iu,
+    hyderabad: /(?:^|[^\p{L}\p{N}])(?:hyderabad|secunderabad|cyberabad|hyd|hyderabadrentals|flatmatesinhyderabad|flatsandflatmateshyderabad)(?![\p{L}\p{N}])/iu,
+  }
 
   function detectPageCity() {
     const slug = location.pathname.match(/^\/(?:groups|channel|r)\/([^/]+)/i)?.[1] || ''
@@ -643,10 +648,9 @@
     const metadata = [document.title, ...titles, decodedSlug]
       .map(value => (value || '').replace(/([a-z])([A-Z])/g, '$1 $2'))
       .join(' ')
-    const pune = /(?:^|[^\p{L}\p{N}])(?:pune|pcmc|puneflat_flatmates|puneclassifieds)(?![\p{L}\p{N}])/iu.test(metadata)
-    const bengaluruSubreddit = platform === 'reddit' && /^(?:bangalorerentals|flatmatesinbangalore)$/i.test(decodedSlug)
-    const bengaluru = bengaluruSubreddit || /(?:^|[^\p{L}\p{N}])(?:bengaluru|bangalore|blr)(?![\p{L}\p{N}])/iu.test(metadata)
-    return pune === bengaluru ? null : pune ? 'pune' : 'bengaluru'
+    const matches = Object.keys(pageCityHints).filter(city =>
+      pageCityHints[city].test(metadata) || pageCityHints[city].test(decodedSlug))
+    return matches.length === 1 ? matches[0] : null
   }
 
   function askCity() {
@@ -680,7 +684,7 @@
   }
 
   function start(city) {
-    activeCity = city === 'bengaluru' ? 'bengaluru' : 'pune'
+    activeCity = city
     choosingCity = false
     cityMismatch = null
     statusMessage = ''
@@ -910,8 +914,8 @@
     root.innerHTML = `
       <span class="gjh-status" role="status" aria-live="polite"></span>
       <span class="gjh-city-picker" hidden>
-        <button type="button" class="gjh-btn gjh-city" data-act="city" data-city="pune">Pune</button>
-        <button type="button" class="gjh-btn gjh-city" data-act="city" data-city="bengaluru">Bengaluru</button>
+        ${Object.entries(cityLabels).map(([city, label]) =>
+          `<button type="button" class="gjh-btn gjh-city" data-act="city" data-city="${city}">${label}</button>`).join('')}
         <button type="button" class="gjh-btn" data-act="cancel-city">Cancel</button>
       </span>
       <span class="gjh-city-warning" hidden>

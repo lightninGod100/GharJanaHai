@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { isIngestCity } from './geo-cities.ts'
 import { locations, provider, record, rows } from './commute-matrix.ts'
 import { fetchPortalSearch, parseRentMeUpDetail, rentMeUpListingLink } from './ingest/connectors.ts'
-import { isMagicBricksBengaluruListing, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './ingest/magicbricks.ts'
+import { magicBricksListingCity, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './ingest/magicbricks.ts'
 import { createIngestedPhotoStorage, downloadPhoto } from './ingested-photo.ts'
 import { moderateImage, scoreRoomPhoto } from './photo-guard.ts'
 
@@ -20,7 +20,7 @@ type Listing = { id: string; source_url: string; source_origin: 'nobroker' | 'ma
 type Cleanup = { lease: string; batch: string[][] }
 
 function magicBricksSource(url: string) {
-  return isMagicBricksBengaluruListing(url) ? 'magicbricks_bengaluru' : 'magicbricks_pune'
+  return 'magicbricks_' + (magicBricksListingCity(url) ?? 'pune')
 }
 
 const photoHosts = [

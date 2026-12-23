@@ -170,7 +170,64 @@ begin
 end
 $$;
 
-do $reddit_city$
+do $hyderabad_portals$
+declare
+  handles constant text[] := array['nobroker_hyderabad', 'nobroker_pg_hyderabad', 'magicbricks_hyderabad', 'nextflat_hyderabad'];
+  claims jsonb;
+  claim jsonb;
+  item uuid;
+  request_id uuid;
+  area uuid;
+  actor uuid := current_setting('request.jwt.claim.sub')::uuid;
+  handle text;
+  url text;
+  posted timestamptz;
+  flags text[];
+begin
+  set local role service_role;
+  claims := public.ingest_claim_sources(true, handles || array['fb_chrome_hyderabad', 'wa_channel_hyderabad', 'reddit_chrome_hyderabad']);
+  reset role;
+  if jsonb_array_length(claims) <> 4 or exists (
+    select 1 from jsonb_array_elements(claims) as source
+    where source->>'city' is distinct from 'hyderabad' or not (source->>'handle' = any(handles))
+  ) then raise exception 'Unexpected Hyderabad polling claims: %', claims; end if;
+
+  select l.id into strict area from private.localities l join private.cities c on c.id = l.city_id
+  where c.slug = 'hyderabad' and l.name = 'Gachibowli';
+  for claim in select value from jsonb_array_elements(claims) loop
+    handle := claim->>'handle';
+    if handle = 'magicbricks_hyderabad' then continue; end if;
+    url := case when handle = 'nextflat_hyderabad' then 'https://nextflat.in/listing/hyd-fixture'
+      else 'https://www.nobroker.in/property/' || handle || '-hyderabad-for-rs-15000/hyd-fixture/detail' end;
+    posted := case when handle = 'nextflat_hyderabad' then now() - interval '1 day' end;
+    flags := case when posted is null then array['removed_candidate', 'date_estimated'] else '{}'::text[] end;
+    insert into private.ingest_items (source_id, run_id, external_id, canonical_url, posted_at, stage, flags, locality_id, raw_text)
+    values ((claim->>'source_id')::uuid, (claim->>'run_id')::uuid, handle, url, posted,
+      'queued', flags, area, 'Rental in Gachibowli') returning id into item;
+    insert into private.share_requests (owner_id, create_key, state, input_kind, ingest_item_id, preview, flags)
+    values (actor, gen_random_uuid(), 'pending', 'paste', item, jsonb_build_object('source_url', url, 'charges', '[]'::jsonb), flags)
+    returning id into request_id;
+    update private.ingest_items set share_request_id = request_id where id = item;
+
+    set local role service_role;
+    if not public.ingest_pending_rechecks(handle, null) @> jsonb_build_array(jsonb_build_object(
+      'id', item, 'review_removal', posted is null, 'date_from_connector', posted is not null))
+    then raise exception 'Unexpected recheck candidates for %', handle; end if;
+    if posted is null then
+      if public.ingest_clear_nobroker_removal(item, url || '/changed')
+        or not public.ingest_clear_nobroker_removal(item, url)
+      then raise exception 'NoBroker recheck did not enforce the source URL for %', handle; end if;
+    end if;
+    reset role;
+    if posted is null and not exists (select 1 from private.share_requests request join private.ingest_items ingest
+      on ingest.id = request.ingest_item_id where request.id = request_id and request.state = 'pending'
+        and request.flags = array['date_estimated'] and ingest.flags = array['date_estimated'])
+    then raise exception 'NoBroker recheck altered unrelated state for %', handle; end if;
+  end loop;
+end
+$hyderabad_portals$;
+
+do $capture_city$
 declare
   fixture record;
   source uuid;
@@ -186,32 +243,40 @@ declare
   expected jsonb := '[]';
 begin
   for fixture in select * from (values
-    ('bengaluru', 'reddit_chrome_bengaluru', 'bangalorerentals', 'roiblr1', 'flatmatesinbangalore', 'roiblr2'),
-    ('pune', 'reddit_chrome_pune', 'punehousingroi', 'roipune1', 'punerentalsroi', 'roipune2')
-  ) f(city, handle, subreddit, post_id, other_subreddit, other_post_id) loop
+    ('bengaluru', 'reddit_chrome_bengaluru', 'reddit', 'bangalorerentals', 'roiblr1', 'flatmatesinbangalore', 'roiblr2'),
+    ('pune', 'reddit_chrome_pune', 'reddit', 'punehousingroi', 'roipune1', 'punerentalsroi', 'roipune2'),
+    ('hyderabad', 'reddit_chrome_hyderabad', 'reddit', 'hyderabadrentals', 'roihyd1', 'flatmatesinhyderabad', 'roihyd2'),
+    ('hyderabad', 'fb_chrome_hyderabad', 'facebook', 'hyderabadhousingroi', '920033', 'hyderabadrentalsroi', '920034'),
+    ('hyderabad', 'wa_channel_hyderabad', 'wa_channel', 'HydRoi', 'HydRoi:23', 'HydOtherRoi', 'HydOtherRoi:24')
+  ) f(city, handle, platform, channel_key, post_id, other_channel_key, other_post_id) loop
     source := public.ingest_chrome_source(fixture.handle);
     if not exists (select 1 from private.ingest_sources s join private.cities c on c.id = s.city_id
-      where s.id = source and s.kind = 'chrome_push' and not s.enabled and c.slug = fixture.city)
-    then raise exception 'Incorrect Reddit capture source for %', fixture.city; end if;
+      where s.id = source and not s.enabled and c.slug = fixture.city
+        and s.kind = case when fixture.platform = 'wa_channel' then 'wa_export' else 'chrome_push' end)
+    then raise exception 'Incorrect capture source for %', fixture.handle; end if;
 
     select l.* into strict area from private.localities l join private.cities c on c.id = l.city_id
     where c.slug = fixture.city and extensions.st_covers(c.bounds, l.representative_point) order by l.id limit 1;
-    permalink := 'https://www.reddit.com/r/' || fixture.subreddit || '/comments/' || fixture.post_id;
-    capture := jsonb_build_object('source_handle', fixture.handle, 'platform', 'reddit',
+    permalink := case fixture.platform
+      when 'reddit' then 'https://www.reddit.com/r/' || fixture.channel_key || '/comments/' || fixture.post_id
+      when 'facebook' then 'https://www.facebook.com/groups/' || fixture.channel_key || '/posts/' || fixture.post_id
+      when 'wa_channel' then 'https://whatsapp.com/channel/' || fixture.channel_key || '/' || split_part(fixture.post_id, ':', 2)
+    end;
+    capture := jsonb_build_object('source_handle', fixture.handle, 'platform', fixture.platform,
       'external_id', fixture.post_id, 'canonical_url', permalink, 'raw_text', 'Rental capture ' || fixture.post_id,
       'posted_at', post_time, 'photos', jsonb_build_array('https://i.redd.it/room.jpg'));
     if public.enqueue_chrome_push_batch(jsonb_build_array(capture)) is distinct from '{"enqueued":1,"duplicate":0}'::jsonb
-    then raise exception 'Reddit inbox enqueue failed for %', fixture.city; end if;
+    then raise exception 'Capture inbox enqueue failed for %', fixture.city; end if;
     if public.enqueue_chrome_push_batch(jsonb_build_array(capture)) is distinct from '{"enqueued":0,"duplicate":1}'::jsonb
-    then raise exception 'Reddit inbox deduplication failed for %', fixture.city; end if;
+    then raise exception 'Capture inbox deduplication failed for %', fixture.city; end if;
 
     -- Prioritize this fixture over the earlier Facebook test rows.
     update private.chrome_push_inbox set created_at = now() - interval '1 hour'
     where source_handle = fixture.handle and external_id = fixture.post_id;
     select * into strict claimed from public.claim_chrome_push_batch(1);
-    if claimed.source_handle <> fixture.handle or claimed.channel_key is distinct from fixture.subreddit
+    if claimed.source_handle <> fixture.handle or claimed.channel_key is distinct from fixture.channel_key
       or claimed.external_id <> fixture.post_id or claimed.canonical_url is distinct from permalink
-    then raise exception 'Incorrect claimed Reddit capture for %', fixture.city; end if;
+    then raise exception 'Incorrect claimed capture for %', fixture.handle; end if;
 
     preview := jsonb_build_object('title', 'Rental in ' || area.name, 'locality_id', area.id,
       'category', 'flat', 'rent_basis', 'flat', 'precision', 'approx_area', 'source_url', permalink,
@@ -225,38 +290,46 @@ begin
     listing := public.ingest_auto_publish((saved->>'id')::uuid);
     if not exists (select 1 from private.listings where id = (listing->>'listing_id')::uuid and state = 'published')
       or not public.finish_chrome_push_item(claimed.id, 'done', null, claimed.attempts, claimed.claimed_at)
-    then raise exception 'Reddit publication failed for %: %, %', fixture.city, saved, listing; end if;
+    then raise exception 'Capture publication failed for %: %, %', fixture.city, saved, listing; end if;
 
     saved := public.ingest_check_item(source, fixture.post_id, permalink, null, null, '{}');
     if saved->>'reason' is distinct from 'external_id' or saved->>'link_heal' is not null
-    then raise exception 'Incorrect Reddit ingest duplicate outcome: %', saved; end if;
+    then raise exception 'Incorrect capture ingest duplicate outcome: %', saved; end if;
 
-    -- Leave a separate subreddit in the inbox to verify city and channel attribution before ingestion.
+    -- Leave a separate channel in the inbox to verify city and channel attribution before ingestion.
     perform public.enqueue_chrome_push_batch(jsonb_build_array(capture || jsonb_build_object(
-      'external_id', fixture.other_post_id, 'canonical_url', null, 'channel_key', fixture.other_subreddit)));
-    perform public.enqueue_chrome_push_batch(jsonb_build_array(capture || jsonb_build_object(
-      'external_id', fixture.other_post_id || 'held', 'canonical_url', null, 'channel_key', fixture.other_subreddit)));
-    saved := public.ingest_save_item(jsonb_build_object('source_id', source,
-      'external_id', fixture.other_post_id || 'held', 'raw_text', 'Linkless rental capture',
-      'stage', 'queued', 'locality_id', area.id, 'preview', preview - 'source_url'));
-    if not exists (select 1 from private.share_requests where id = (saved->>'share_request_id')::uuid
-      and state = 'held' and reason = 'source_link_missing')
-    then raise exception 'Linkless Reddit capture was not held for %: %', fixture.city, saved; end if;
+      'external_id', fixture.other_post_id, 'canonical_url', null, 'channel_key', fixture.other_channel_key)));
     expected := expected || jsonb_build_array(
-      jsonb_build_object('city', fixture.city, 'platform', 'reddit', 'channel_key', fixture.subreddit,
-        'scanned', 1, 'explore', 1, 'live_now', 1, 'with_photos', 1),
-      jsonb_build_object('city', fixture.city, 'platform', 'reddit', 'channel_key', fixture.other_subreddit,
-        'scanned', 2, 'processing', 1, 'needs_review', 1));
+      jsonb_build_object('city', fixture.city, 'platform', fixture.platform, 'channel_key', fixture.channel_key,
+        'scanned', 1, 'explore', 1, 'live_now', 1, 'with_photos', 1));
+    if fixture.platform in ('facebook', 'reddit') then
+      perform public.enqueue_chrome_push_batch(jsonb_build_array(capture || jsonb_build_object(
+        'external_id', fixture.other_post_id || 'held', 'canonical_url', null, 'channel_key', fixture.other_channel_key)));
+      saved := public.ingest_save_item(jsonb_build_object('source_id', source,
+        'external_id', fixture.other_post_id || 'held', 'raw_text', 'Linkless rental capture',
+        'stage', 'queued', 'locality_id', area.id, 'preview', preview - 'source_url'));
+      if not exists (select 1 from private.share_requests where id = (saved->>'share_request_id')::uuid
+        and state = 'held' and reason = 'source_link_missing')
+      then raise exception 'Linkless capture was not held for %: %', fixture.handle, saved; end if;
+      if fixture.platform = 'facebook' then
+        saved := public.ingest_check_item(source, fixture.other_post_id || 'held',
+          'https://www.facebook.com/groups/' || fixture.other_channel_key || '/posts/' || fixture.other_post_id, null, null, '{}');
+        if (saved->'link_heal'->>'id') is null then raise exception 'Hyderabad Facebook hold could not be recovered'; end if;
+      end if;
+      expected := expected || jsonb_build_array(
+        jsonb_build_object('city', fixture.city, 'platform', fixture.platform, 'channel_key', fixture.other_channel_key,
+          'scanned', 2, 'processing', 1, 'needs_review', 1));
+    end if;
   end loop;
 
   perform private.refresh_channel_roi();
   select payload into snapshot from private.channel_roi_snapshot where singleton;
   if not (snapshot->'rows' @> expected) then
-    raise exception 'Incorrect Reddit city or subreddit ROI outcomes: %',
-      (select jsonb_agg(row) from jsonb_array_elements(snapshot->'rows') row where row->>'platform' = 'reddit');
+    raise exception 'Incorrect capture city or channel ROI outcomes: %',
+      (select jsonb_agg(row) from jsonb_array_elements(snapshot->'rows') row where row->>'city' = 'hyderabad' or row->>'platform' = 'reddit');
   end if;
 end
-$reddit_city$;
+$capture_city$;
 
 set local role authenticated;
 do $$

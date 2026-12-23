@@ -8,6 +8,7 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
+  box-sizing: border-box;
   max-width: calc(100vw - 40px);
   gap: 6px;
   padding: 6px 6px 6px 14px;
@@ -41,6 +42,8 @@
   display: inline-flex;
   flex-wrap: wrap;
   align-items: center;
+  max-width: 100%;
+  min-width: 0;
   gap: 6px;
 }
 #gjh-capture.gjh-mismatch { border-radius: 18px; }
