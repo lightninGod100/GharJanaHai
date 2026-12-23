@@ -167,12 +167,15 @@ begin
   ) then raise exception 'An API role has direct access to a private ROI table'; end if;
 
   perform set_config('request.jwt.claim.sub', actor::text, true);
+  update private.ingest_sources set city_id = (select id from private.cities where slug = 'pune')
+  where id in (fb, reddit, wa);
 end
 $$;
 
-do $hyderabad_portals$
+do $city_portals$
 declare
-  handles constant text[] := array['nobroker_hyderabad', 'nobroker_pg_hyderabad', 'magicbricks_hyderabad', 'nextflat_hyderabad'];
+  portal_city text;
+  handles text[];
   claims jsonb;
   claim jsonb;
   item uuid;
@@ -184,48 +187,53 @@ declare
   posted timestamptz;
   flags text[];
 begin
-  set local role service_role;
-  claims := public.ingest_claim_sources(true, handles || array['fb_chrome_hyderabad', 'wa_channel_hyderabad', 'reddit_chrome_hyderabad']);
-  reset role;
-  if jsonb_array_length(claims) <> 4 or exists (
-    select 1 from jsonb_array_elements(claims) as source
-    where source->>'city' is distinct from 'hyderabad' or not (source->>'handle' = any(handles))
-  ) then raise exception 'Unexpected Hyderabad polling claims: %', claims; end if;
-
-  select l.id into strict area from private.localities l join private.cities c on c.id = l.city_id
-  where c.slug = 'hyderabad' and l.name = 'Gachibowli';
-  for claim in select value from jsonb_array_elements(claims) loop
-    handle := claim->>'handle';
-    if handle = 'magicbricks_hyderabad' then continue; end if;
-    url := case when handle = 'nextflat_hyderabad' then 'https://nextflat.in/listing/hyd-fixture'
-      else 'https://www.nobroker.in/property/' || handle || '-hyderabad-for-rs-15000/hyd-fixture/detail' end;
-    posted := case when handle = 'nextflat_hyderabad' then now() - interval '1 day' end;
-    flags := case when posted is null then array['removed_candidate', 'date_estimated'] else '{}'::text[] end;
-    insert into private.ingest_items (source_id, run_id, external_id, canonical_url, posted_at, stage, flags, locality_id, raw_text)
-    values ((claim->>'source_id')::uuid, (claim->>'run_id')::uuid, handle, url, posted,
-      'queued', flags, area, 'Rental in Gachibowli') returning id into item;
-    insert into private.share_requests (owner_id, create_key, state, input_kind, ingest_item_id, preview, flags)
-    values (actor, gen_random_uuid(), 'pending', 'paste', item, jsonb_build_object('source_url', url, 'charges', '[]'::jsonb), flags)
-    returning id into request_id;
-    update private.ingest_items set share_request_id = request_id where id = item;
-
+  foreach portal_city in array array['hyderabad', 'mumbai', 'chennai', 'delhi_ncr'] loop
+    handles := array['nobroker_' || portal_city, 'nobroker_pg_' || portal_city, 'magicbricks_' || portal_city];
+    if portal_city <> 'chennai' then handles := array_append(handles, 'nextflat_' || portal_city); end if;
     set local role service_role;
-    if not public.ingest_pending_rechecks(handle, null) @> jsonb_build_array(jsonb_build_object(
-      'id', item, 'review_removal', posted is null, 'date_from_connector', posted is not null))
-    then raise exception 'Unexpected recheck candidates for %', handle; end if;
-    if posted is null then
-      if public.ingest_clear_nobroker_removal(item, url || '/changed')
-        or not public.ingest_clear_nobroker_removal(item, url)
-      then raise exception 'NoBroker recheck did not enforce the source URL for %', handle; end if;
-    end if;
+    claims := public.ingest_claim_sources(true, handles || array['fb_chrome_' || portal_city, 'wa_channel_' || portal_city, 'reddit_chrome_' || portal_city]);
     reset role;
-    if posted is null and not exists (select 1 from private.share_requests request join private.ingest_items ingest
-      on ingest.id = request.ingest_item_id where request.id = request_id and request.state = 'pending'
-        and request.flags = array['date_estimated'] and ingest.flags = array['date_estimated'])
-    then raise exception 'NoBroker recheck altered unrelated state for %', handle; end if;
+    if jsonb_array_length(claims) <> cardinality(handles) or exists (
+      select 1 from jsonb_array_elements(claims) as source
+      where source->>'city' is distinct from portal_city or not (source->>'handle' = any(handles))
+    ) then raise exception 'Unexpected % polling claims: %', portal_city, claims; end if;
+
+    select l.id into strict area from private.localities l join private.cities c on c.id = l.city_id
+    where c.slug = portal_city and extensions.st_covers(c.bounds, l.representative_point) order by l.id limit 1;
+    for claim in select value from jsonb_array_elements(claims) loop
+      handle := claim->>'handle';
+      if handle = 'magicbricks_' || portal_city then continue; end if;
+      url := case when handle = 'nextflat_' || portal_city then 'https://nextflat.in/listing/' || portal_city || '-fixture'
+        else 'https://www.nobroker.in/property/' || handle || '-for-rs-15000/fixture/detail' end;
+      posted := case when handle = 'nextflat_' || portal_city then now() - interval '1 day' end;
+      flags := case when posted is null then array['removed_candidate', 'date_estimated'] else '{}'::text[] end;
+      insert into private.ingest_items (source_id, run_id, external_id, canonical_url, posted_at, stage, flags, locality_id, raw_text)
+      values ((claim->>'source_id')::uuid, (claim->>'run_id')::uuid, handle, url, posted,
+        'queued', flags, area, 'Rental portal fixture for ' || handle) returning id into item;
+      insert into private.share_requests (owner_id, create_key, state, input_kind, ingest_item_id, preview, flags)
+      values (actor, gen_random_uuid(), 'pending', 'paste', item, jsonb_build_object('source_url', url, 'charges', '[]'::jsonb), flags)
+      returning id into request_id;
+      update private.ingest_items set share_request_id = request_id where id = item;
+
+      set local role service_role;
+      if not public.ingest_pending_rechecks(handle, null) @> jsonb_build_array(jsonb_build_object(
+        'id', item, 'review_removal', posted is null, 'date_from_connector', posted is not null))
+      then raise exception 'Unexpected recheck candidates for %', handle; end if;
+      if posted is null then
+        if public.ingest_clear_nobroker_removal(item, url || '/changed')
+          or not public.ingest_clear_nobroker_removal(item, url)
+        then raise exception 'NoBroker recheck did not enforce the source URL for %', handle; end if;
+      end if;
+      reset role;
+      if posted is null and not exists (select 1 from private.share_requests request join private.ingest_items ingest
+        on ingest.id = request.ingest_item_id where request.id = request_id and request.state = 'pending'
+          and request.flags = array['date_estimated'] and ingest.flags = array['date_estimated'])
+      then raise exception 'NoBroker recheck altered unrelated state for %', handle; end if;
+    end loop;
   end loop;
+  raise notice 'Portal claims and removal/date rechecks passed for Hyderabad and the expansion cities';
 end
-$hyderabad_portals$;
+$city_portals$;
 
 do $capture_city$
 declare
@@ -241,15 +249,23 @@ declare
   listing jsonb;
   snapshot jsonb;
   expected jsonb := '[]';
+  recoveries jsonb := '[]';
+  recovery jsonb;
 begin
-  for fixture in select * from (values
-    ('bengaluru', 'reddit_chrome_bengaluru', 'reddit', 'bangalorerentals', 'roiblr1', 'flatmatesinbangalore', 'roiblr2'),
-    ('pune', 'reddit_chrome_pune', 'reddit', 'punehousingroi', 'roipune1', 'punerentalsroi', 'roipune2'),
-    ('hyderabad', 'reddit_chrome_hyderabad', 'reddit', 'hyderabadrentals', 'roihyd1', 'flatmatesinhyderabad', 'roihyd2'),
-    ('hyderabad', 'fb_chrome_hyderabad', 'facebook', 'hyderabadhousingroi', '920033', 'hyderabadrentalsroi', '920034'),
-    ('hyderabad', 'wa_channel_hyderabad', 'wa_channel', 'HydRoi', 'HydRoi:23', 'HydOtherRoi', 'HydOtherRoi:24')
-  ) f(city, handle, platform, channel_key, post_id, other_channel_key, other_post_id) loop
+  for fixture in
+    select slug as city, prefix || slug as handle, platform,
+      case when platform = 'wa_channel' then 'W' else 'r' end || id || 'listing' as channel_key,
+      case platform when 'facebook' then (920000 + id)::text when 'reddit' then 'roilisting' || id
+        else 'W' || id || 'listing:23' end as post_id,
+      case when platform = 'wa_channel' then 'W' else 'r' end || id || 'pending' as other_channel_key,
+      case platform when 'facebook' then (930000 + id)::text when 'reddit' then 'roipending' || id
+        else 'W' || id || 'pending:24' end as other_post_id
+    from unnest(array['pune', 'bengaluru', 'hyderabad', 'mumbai', 'chennai', 'delhi_ncr']) with ordinality c(slug, id)
+    cross join (values ('facebook', 'fb_chrome_'), ('reddit', 'reddit_chrome_'), ('wa_channel', 'wa_channel_')) p(platform, prefix)
+  loop
+    set local role service_role;
     source := public.ingest_chrome_source(fixture.handle);
+    reset role;
     if not exists (select 1 from private.ingest_sources s join private.cities c on c.id = s.city_id
       where s.id = source and not s.enabled and c.slug = fixture.city
         and s.kind = case when fixture.platform = 'wa_channel' then 'wa_export' else 'chrome_push' end)
@@ -265,11 +281,13 @@ begin
     capture := jsonb_build_object('source_handle', fixture.handle, 'platform', fixture.platform,
       'external_id', fixture.post_id, 'canonical_url', permalink, 'raw_text', 'Rental capture ' || fixture.post_id,
       'posted_at', post_time, 'photos', jsonb_build_array('https://i.redd.it/room.jpg'));
+    set local role service_role;
     if public.enqueue_chrome_push_batch(jsonb_build_array(capture)) is distinct from '{"enqueued":1,"duplicate":0}'::jsonb
     then raise exception 'Capture inbox enqueue failed for %', fixture.city; end if;
     if public.enqueue_chrome_push_batch(jsonb_build_array(capture)) is distinct from '{"enqueued":0,"duplicate":1}'::jsonb
     then raise exception 'Capture inbox deduplication failed for %', fixture.city; end if;
 
+    reset role;
     -- Prioritize this fixture over the earlier Facebook test rows.
     update private.chrome_push_inbox set created_at = now() - interval '1 hour'
     where source_handle = fixture.handle and external_id = fixture.post_id;
@@ -284,13 +302,16 @@ begin
       'posted_on', private.kolkata_day(post_time),
       'charges', jsonb_build_array(jsonb_build_object('type', 'rent', 'state', 'amount', 'due', 'monthly', 'amount_inr', 22000,
         'multiplier_months', null, 'multiplier_basis', null, 'first_payment_at_signing', null)));
+    set local role service_role;
     saved := public.ingest_save_item(jsonb_build_object('source_id', source,
       'external_id', claimed.external_id, 'canonical_url', claimed.canonical_url, 'posted_at', claimed.posted_at,
       'raw_text', claimed.raw_text, 'stage', 'queued', 'locality_id', area.id, 'would_auto_publish', true, 'preview', preview));
     listing := public.ingest_auto_publish((saved->>'id')::uuid);
+    if not public.finish_chrome_push_item(claimed.id, 'done', null, claimed.attempts, claimed.claimed_at)
+    then raise exception 'Capture completion failed for %', fixture.handle; end if;
+    reset role;
     if not exists (select 1 from private.listings where id = (listing->>'listing_id')::uuid and state = 'published')
-      or not public.finish_chrome_push_item(claimed.id, 'done', null, claimed.attempts, claimed.claimed_at)
-    then raise exception 'Capture publication failed for %: %, %', fixture.city, saved, listing; end if;
+    then raise exception 'Capture publication failed for %: %, %', fixture.handle, saved, listing; end if;
 
     saved := public.ingest_check_item(source, fixture.post_id, permalink, null, null, '{}');
     if saved->>'reason' is distinct from 'external_id' or saved->>'link_heal' is not null
@@ -305,16 +326,22 @@ begin
     if fixture.platform in ('facebook', 'reddit') then
       perform public.enqueue_chrome_push_batch(jsonb_build_array(capture || jsonb_build_object(
         'external_id', fixture.other_post_id || 'held', 'canonical_url', null, 'channel_key', fixture.other_channel_key)));
+      set local role service_role;
       saved := public.ingest_save_item(jsonb_build_object('source_id', source,
-        'external_id', fixture.other_post_id || 'held', 'raw_text', 'Linkless rental capture',
+        'external_id', fixture.other_post_id || 'held', 'raw_text', 'Linkless rental capture', 'posted_at', post_time,
         'stage', 'queued', 'locality_id', area.id, 'preview', preview - 'source_url'));
+      reset role;
       if not exists (select 1 from private.share_requests where id = (saved->>'share_request_id')::uuid
         and state = 'held' and reason = 'source_link_missing')
       then raise exception 'Linkless capture was not held for %: %', fixture.handle, saved; end if;
       if fixture.platform = 'facebook' then
-        saved := public.ingest_check_item(source, fixture.other_post_id || 'held',
-          'https://www.facebook.com/groups/' || fixture.other_channel_key || '/posts/' || fixture.other_post_id, null, null, '{}');
-        if (saved->'link_heal'->>'id') is null then raise exception 'Hyderabad Facebook hold could not be recovered'; end if;
+        permalink := 'https://www.facebook.com/groups/' || fixture.other_channel_key || '/posts/' || fixture.other_post_id;
+        listing := public.ingest_check_item(source, fixture.other_post_id || 'held', permalink, null, null, '{}');
+        if listing->'link_heal'->>'id' is distinct from saved->>'id'
+        then raise exception 'Facebook hold could not be recovered for %: %', fixture.handle, listing; end if;
+        recoveries := recoveries || jsonb_build_array(jsonb_build_object(
+          'source_id', source, 'existing_id', saved->>'id', 'canonical_url', permalink,
+          'external_id', fixture.other_post_id || 'held', 'would_auto_publish', true));
       end if;
       expected := expected || jsonb_build_array(
         jsonb_build_object('city', fixture.city, 'platform', fixture.platform, 'channel_key', fixture.other_channel_key,
@@ -326,8 +353,16 @@ begin
   select payload into snapshot from private.channel_roi_snapshot where singleton;
   if not (snapshot->'rows' @> expected) then
     raise exception 'Incorrect capture city or channel ROI outcomes: %',
-      (select jsonb_agg(row) from jsonb_array_elements(snapshot->'rows') row where row->>'city' = 'hyderabad' or row->>'platform' = 'reddit');
+      (select jsonb_agg(row) from jsonb_array_elements(snapshot->'rows') row where row->>'channel_key' ~ '^[rW][1-6](listing|pending)$');
   end if;
+  for recovery in select value from jsonb_array_elements(recoveries) loop
+    set local role service_role;
+    saved := public.ingest_heal_chrome_link(recovery);
+    reset role;
+    if saved->>'stage' is distinct from 'published'
+    then raise exception 'Facebook recovery did not publish: %, %', recovery, saved; end if;
+  end loop;
+  raise notice 'All six cities passed capture routing, publication, linkless holds, Facebook recovery and Channel ROI';
 end
 $capture_city$;
 

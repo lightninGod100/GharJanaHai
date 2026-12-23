@@ -631,11 +631,17 @@
   }
 
   // ---------- capture control ----------
-  const cityLabels = { pune: 'Pune', bengaluru: 'Bengaluru', hyderabad: 'Hyderabad' }
+  const cityLabels = {
+    pune: 'Pune', bengaluru: 'Bengaluru', hyderabad: 'Hyderabad',
+    mumbai: 'Mumbai', chennai: 'Chennai', delhi_ncr: 'Delhi NCR',
+  }
   const pageCityHints = {
     pune: /(?:^|[^\p{L}\p{N}])(?:pune|pcmc|puneflat_flatmates|puneclassifieds)(?![\p{L}\p{N}])/iu,
     bengaluru: /(?:^|[^\p{L}\p{N}])(?:bengaluru|bangalore|blr|bangalorerentals|flatmatesinbangalore)(?![\p{L}\p{N}])/iu,
     hyderabad: /(?:^|[^\p{L}\p{N}])(?:hyderabad|secunderabad|cyberabad|hyd|hyderabadrentals|flatmatesinhyderabad|flatsandflatmateshyderabad)(?![\p{L}\p{N}])/iu,
+    mumbai: /(?:^|[^\p{L}\p{N}])(?:mumbai|bombay|navi[\s_-]*mumbai|thane|flatmatesinmumbai|mumbairentals)(?![\p{L}\p{N}])/iu,
+    chennai: /(?:^|[^\p{L}\p{N}])(?:chennai|madras|chennairentals)(?![\p{L}\p{N}])/iu,
+    delhi_ncr: /(?:^|[^\p{L}\p{N}])(?:delhi|ncr|gurgaon|gurugram|noida|faridabad|ghaziabad|flatmatesin(?:delhi|gurgaon|gurugram|noida))(?![\p{L}\p{N}])/iu,
   }
 
   function detectPageCity() {
@@ -888,6 +894,7 @@
     s.textContent = cityMismatch ? 'Page looks like ' + cityLabels[cityMismatch.hint]
       : choosingCity ? 'Select city to start:' : prefix + ' | ' + count
     root.classList.toggle('gjh-live', capturing)
+    root.classList.toggle('gjh-choosing-city', choosingCity)
     root.classList.toggle('gjh-mismatch', Boolean(cityMismatch))
     root.querySelector('.gjh-city-picker').hidden = !choosingCity
     root.querySelector('.gjh-city-warning').hidden = !cityMismatch

@@ -1,3 +1,5 @@
+import { normalizeIngestCity } from '../geo-cities.ts'
+
 function parseUrl(value: string) {
   try { return new URL(value) } catch { return null }
 }
@@ -14,11 +16,30 @@ export function isMagicBricksDetailUrl(value: string | null | undefined) {
   return Boolean(value && magicBricksDetailUrl(value))
 }
 
+const magicBricksMarkets: ReadonlyMap<string, string> = new Map([
+  ['pune', 'Pune'], ['bangalore', 'Bangalore'], ['bengaluru', 'Bangalore'], ['hyderabad', 'Hyderabad'],
+  ['mumbai', 'Mumbai'], ['navi-mumbai', 'Mumbai'], ['thane', 'Mumbai'], ['chennai', 'Chennai'],
+  ['delhi', 'New-Delhi'], ['new-delhi', 'New-Delhi'], ['gurgaon', 'Gurgaon'], ['gurugram', 'Gurgaon'],
+  ['noida', 'Noida'], ['greater-noida', 'Noida'], ['faridabad', 'Faridabad'], ['ghaziabad', 'Ghaziabad'],
+])
+const listingMarket = new RegExp('-in-(' + [...magicBricksMarkets.keys()].join('|') + ')(?=&|%26|/?$)', 'i')
+
+export function magicBricksListingMarketSlug(value: string) {
+  return magicBricksDetailUrl(value)?.pathname.match(listingMarket)?.[1]?.toLowerCase()
+}
+
 export function magicBricksListingCity(value: string) {
-  const path = magicBricksDetailUrl(value)?.pathname
-  const city = path?.match(/-in-(pune|bangalore|bengaluru|hyderabad)(?=&|%26|\/?$)/i)?.[1]?.toLowerCase()
-  if (city === 'bangalore' || city === 'bengaluru') return 'bengaluru'
-  if (city === 'pune' || city === 'hyderabad') return city
+  return normalizeIngestCity(magicBricksListingMarketSlug(value))
+}
+
+export function magicBricksListingMarket(value: string) {
+  return magicBricksMarkets.get(magicBricksListingMarketSlug(value) ?? '')
+}
+
+export function magicBricksSlugLocality(path: string) {
+  const marketIndex = path.search(listingMarket)
+  if (marketIndex === -1) return
+  return path.slice(0, marketIndex).match(/FOR-Rent-(.+)$/i)?.[1]?.replace(/-/g, ' ')
 }
 
 export function magicBricksPropertyId(value: string) {

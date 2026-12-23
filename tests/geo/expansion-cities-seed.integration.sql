@@ -10,10 +10,15 @@ insert into expansion_expected values
   ('chennai',   '40000000-0000-4000-8000-000000000005', 80.02, 12.78, 80.35, 13.25, 70, 40),
   ('delhi_ncr', '40000000-0000-4000-8000-000000000006', 76.85, 28.35, 77.60, 28.88, 93, 69);
 
+-- Compare existing cities with the Bengaluru alias qualification applied to the expected snapshot.
 create temporary view city_seed_state as
 select c.slug, jsonb_build_object(
   'city', to_jsonb(c),
-  'localities', (select jsonb_agg(to_jsonb(l) order by l.id) from private.localities l where l.city_id = c.id),
+  'localities', (select jsonb_agg(jsonb_set(to_jsonb(l), '{aliases}', to_jsonb(
+    case when c.slug = 'bengaluru' and l.name = 'Indiranagar'
+      then array_replace(l.aliases, 'JB Nagar', 'JB Nagar Bengaluru')
+      else l.aliases end
+  )) order by l.id) from private.localities l where l.city_id = c.id),
   'hubs', (select jsonb_agg(to_jsonb(h) order by h.id) from private.hubs h where h.city_id = c.id),
   'stations', (select jsonb_agg(to_jsonb(m) order by m.id) from private.metro_stations m where m.city_id = c.id),
   'routes', (select jsonb_agg(to_jsonb(r) order by r.locality_id) from private.locality_metro_routes r
@@ -40,13 +45,27 @@ begin
   ) then raise exception 'City bounds overlap'; end if;
   if exists (
     with names as (
-      select l.city_id, l.id, trim(regexp_replace(lower(label), '[^[:alnum:]]+', ' ', 'g')) label
-      from private.localities l cross join lateral unnest(array_prepend(l.name, l.aliases)) label
+      select c.slug, l.id, trim(regexp_replace(lower(label), '[^[:alnum:]]+', ' ', 'g')) label
+      from private.localities l join private.cities c on c.id = l.city_id
+      cross join lateral unnest(array_prepend(l.name, l.aliases)) label
+      where c.slug in ('pune', 'bengaluru', 'hyderabad', 'mumbai', 'chennai', 'delhi_ncr')
     )
-    select from names a join names b on a.label = b.label and a.id <> b.id
-      join expansion_expected e on e.id = a.city_id
-  ) then raise exception 'An expansion locality label identifies multiple localities'; end if;
-  raise notice 'PASS: replay, existing city isolation, non-overlapping bounds and unique locality labels';
+    select from names group by label
+    having count(distinct slug) > 1
+      or (count(distinct id) > 1 and bool_or(slug in ('mumbai', 'chennai', 'delhi_ncr')))
+      or (count(*) > 1 and bool_or(slug = 'mumbai'))
+  ) then raise exception 'A locality label collides across seed cities or within an expansion city'; end if;
+  if not exists (
+    select from private.localities l join private.cities c on c.id = l.city_id
+    where c.slug = 'bengaluru' and l.name = 'Indiranagar' and 'JB Nagar Bengaluru' = any(l.aliases)
+      and not ('JB Nagar' = any(l.aliases))
+  ) then raise exception 'Bengaluru JB Nagar alias was not qualified'; end if;
+  if exists (
+    select from private.localities l join private.cities c on c.id = l.city_id
+    where c.slug in ('pune', 'bengaluru', 'hyderabad', 'mumbai', 'chennai', 'delhi_ncr')
+    group by c.slug having count(*) * 10 > 1000
+  ) then raise exception 'A seed city exceeds the commute pair budget'; end if;
+  raise notice 'PASS: replay, existing city isolation, bounds, unique locality labels and six-city pair budgets';
 end
 $$;
 

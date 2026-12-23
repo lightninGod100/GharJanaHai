@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
 import { createChromePushHandler } from '../../supabase/functions/_shared/chrome-push.ts'
 
@@ -10,6 +11,13 @@ const offers = [
 const redditOffer = offers[0]!
 const facebookOffer = offers[1]!
 const now = () => new Date(Date.now() - 60_000).toISOString()
+
+const geoSeed = readFileSync(new URL(
+  '../../supabase/migrations/20261224010000_seed_mumbai_chennai_delhi_ncr_geo.sql', import.meta.url,
+), 'utf8')
+const omrSeed = geoSeed.split('\n').find(line => line.includes("'Old Mahabalipuram Road'")) ?? ''
+const [omrName, ...omrAliases] = Array.from(omrSeed.matchAll(/'([^']+)'/g), ([, label]) => label)
+if (!omrName) throw new Error('Missing Chennai OMR locality seed')
 
 const listingId = '00000000-0000-4000-8000-000000000001'
 const photoUrl = 'https://scontent.fbcdn.net/room.jpg?oe=1234&oh=fixture'
@@ -65,6 +73,15 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
         { id: 'chandanagar', name: 'Chandanagar', lng: 78.32, lat: 17.49, aliases: ['Chandan Nagar'] },
         { id: 'rajendranagar', name: 'Rajendranagar', lng: 78.40, lat: 17.32, aliases: ['Rajendra Nagar'] },
         { id: 'lingampally', name: 'Lingampally', lng: 78.32, lat: 17.49, aliases: ['BHEL'] },
+      ] : params.p_city === 'mumbai' ? [
+        { id: 'powai', name: 'Powai', lng: 72.91, lat: 19.12, aliases: [] },
+      ] : params.p_city === 'chennai' ? [
+        { id: 'adyar', name: 'Adyar', lng: 80.25, lat: 13.01, aliases: [] },
+        { id: 'chennai-omr', name: omrName, lng: 80.24, lat: 12.95, aliases: omrAliases },
+      ] : params.p_city === 'delhi_ncr' ? [
+        { id: 'saket', name: 'Saket', lng: 77.21, lat: 28.52, aliases: [] },
+        { id: 'noida', name: 'Noida', lng: 77.35, lat: 28.56, aliases: [] },
+        { id: 'gurugram', name: 'Gurugram', lng: 77.04, lat: 28.47, aliases: ['Gurgaon'] },
       ] : [
         { id: 'kharadi', name: 'Kharadi', lng: 73.94, lat: 18.55, aliases: [] },
         { id: 'aundh', name: 'Aundh', lng: 73.81, lat: 18.56, aliases: [] },
@@ -350,27 +367,36 @@ describe('chrome push', () => {
       expect(saved[id].point[0]).toBeCloseTo(77.64, 1)
       expect(saved[id].point[1]).toBeCloseTo(12.91, 1)
     }
-    expect(bodies('upsert_ingested_buddy').map(({ p_input }) => [p_input.display_name, p_input.preferred_areas]).sort())
-      .toEqual([['Bengaluru renter', ['HSR Layout']], ['Pune renter', ['Kharadi']]])
+    expect(bodies('upsert_ingested_buddy').map(({ p_input }) => p_input))
+      .toMatchObject([{ city_slug: 'pune', display_name: 'Pune renter', preferred_areas: ['Kharadi'] }])
   })
 
-  it('routes three Hyderabad capture platforms through the Hyderabad locality catalog', async () => {
+  it.each([
+    ['hyderabad', 'HYD', 'Hyderabad', 'Gachibowli', 'gachibowli'],
+    ['mumbai', 'Bombay', 'Navi Mumbai', 'Powai', 'powai'],
+    ['chennai', 'Madras', ' Chennai ', 'Adyar', 'adyar'],
+    ['delhi_ncr', 'Delhi-NCR', 'Gurugram', 'Saket', 'saket'],
+  ])('routes all three capture platforms through the %s locality catalog', async (city, alias, defaultCity, area, locality) => {
     const { post, drain, backendFetch } = setup()
-    const text = '2 BHK flat for rent in Gachibowli. Rent 22000'
+    const text = '2 BHK flat for rent in ' + area + '. Rent 22000'
     const response = await post([
-      { url: 'https://www.facebook.com/groups/hyd/posts/890', city: 'HYD', postedAt: now(), text },
+      { url: 'https://www.facebook.com/groups/hyd/posts/890', city: alias, postedAt: now(), text },
       { url: 'https://whatsapp.com/channel/hyd/9', postedAt: now(), text },
       { url: 'https://www.reddit.com/r/hyderabadrentals/comments/ab12', postedAt: now(), text },
-    ], undefined, ' Hyderabad ')
+    ], undefined, defaultCity)
     expect(await response.json()).toMatchObject({ enqueued: 3, errors: 0 })
     expect(await (await drain()).json()).toMatchObject({ published: 3, errors: 0 })
     const saved = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_save_item'))
       .map(([, init]) => JSON.parse(String(init?.body)).p_item)
-    expect(saved.map(item => item.source_id).sort()).toEqual(['fb_chrome_hyderabad', 'reddit_chrome_hyderabad', 'wa_channel_hyderabad'])
-    expect(saved.every(item => item.locality_id === 'gachibowli')).toBe(true)
+    expect(saved.map(item => item.source_id).sort()).toEqual(['fb_chrome_', 'reddit_chrome_', 'wa_channel_'].map(prefix => prefix + city))
+    expect(saved.every(item => item.locality_id === locality)).toBe(true)
   })
 
   it.each([
+    ['mumbai', facebookOffer.url, 'fb_chrome_mumbai', '2 BHK flat for rent in Adyar. Rent 22000'],
+    ['chennai', redditOffer.url, 'reddit_chrome_chennai', 'Moving from Madras to Thane. 2 BHK for rent in Powai'],
+    ['delhi_ncr', facebookOffer.url, 'fb_chrome_delhi_ncr', 'Moving from Gurgaon. 2 BHK for rent in Kharadi'],
+    ['pune', facebookOffer.url, 'fb_chrome_pune', '2 BHK flat for rent in NCR. Rent 22000'],
     ['hyderabad', facebookOffer.url, 'fb_chrome_hyderabad', 'Moving from HYD. 2 BHK for rent in HSR Layout'],
     ['hyderabad', facebookOffer.url, 'fb_chrome_hyderabad', 'Moving from HYD to BLR, 1BHK in HSR Layout'],
     ['pune', facebookOffer.url, 'fb_chrome_pune', 'Moving from HYD to BLR, 1BHK in HSR Layout'],
@@ -380,6 +406,7 @@ describe('chrome push', () => {
     ['pune', facebookOffer.url, 'fb_chrome_pune', '2 BHK flat for rent in BLR. Rent 22000'],
     ['bengaluru', facebookOffer.url, 'fb_chrome_bengaluru', '2 BHK flat for rent in PCMC. Rent 22000'],
     ['bengaluru', facebookOffer.url, 'fb_chrome_bengaluru', '2 BHK flat for rent in Kharadi. Rent 22000'],
+    ['bengaluru', facebookOffer.url, 'fb_chrome_bengaluru', '2 BHK flat for rent on OMR Road. Rent 22000'],
     ['pune', facebookOffer.url, 'fb_chrome_pune', 'Moving from Pune to Bangalore. 1 room for rent in HSR Layout. Rent 22000'],
     ['bengaluru', redditOffer.url, 'reddit_chrome_bengaluru', '2 BHK flat for rent in Kharadi. Rent 22000'],
     ['pune', 'https://www.reddit.com/r/bangalorerentals/comments/ab12', 'reddit_chrome_pune',
@@ -401,6 +428,10 @@ describe('chrome push', () => {
   })
 
   it.each([
+    ['mumbai', 'Owners live in Chennai. 2BHK for rent in Powai'],
+    ['chennai', '2BHK for rent in Madras near Powai Road'],
+    ['delhi_ncr', 'Moving from Bengaluru. 2BHK for rent in Gurgaon'],
+    ['delhi_ncr', '2BHK for rent in Greater Noida near MG Road'],
     ['pune', '2BHK in Chandan Nagar Pune'],
     ['pune', 'flat Rajendra Nagar Pune'],
     ['pune', '2BHK near Financial District Pune'],
@@ -410,10 +441,19 @@ describe('chrome push', () => {
     ['hyderabad', '2 BHK for rent in Kalyan Nagar, Hyderabad'],
     ['hyderabad', 'flat in Indira Nagar hyderabad'],
     ['hyderabad', 'Owners live in Pune. 2BHK for rent in Secunderabad near MG Road'],
+    ['bengaluru', 'near Old Madras Road'],
+    ['bengaluru', 'on OMR near Tin Factory'],
+    ['bengaluru', 'near Delhi Public School'],
+    ['hyderabad', 'near Old Mumbai Highway'],
+    ['pune', 'near Mumbai highway'],
+    ['pune', 'near Delhi Public School'],
   ])('passes the %s capture city guard: %s', async (city, text) => {
     const { post, drain, backendFetch } = setup()
     await post([{ ...facebookOffer, text, city, postedAt: now() }])
     expect(await (await drain()).json()).toMatchObject({ drained: 1, errors: 0 })
+    const saved = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_save_item'))
+      .map(([, init]) => JSON.parse(String(init?.body)).p_item)
+    expect(saved).not.toContainEqual(expect.objectContaining({ flags: expect.arrayContaining(['wrong_city']) }))
     // Posts without rental intent still pass the city guard and reach deduplication.
     expect(backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_check_item'))).toHaveLength(1)
   })

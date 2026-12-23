@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { cities, isIngestCity } from '../geo-cities.ts'
+import { cities, ingestCityFromHandle, isIngestCity } from '../geo-cities.ts'
 import { extractProvider } from '../extract-provider.ts'
 import { isRecord } from '../import-gateway.ts'
 import {
@@ -64,26 +64,33 @@ const cityMentions: Record<IngestCity, RegExp> = {
   pune: /\b(?:pune|pcmc)\b/,
   bengaluru: /\b(?:bengaluru|bangalore|blr)\b/,
   hyderabad: /\b(?:hyderabad|cyberabad|secunderabad|hyd)\b/,
-  mumbai: /\b(?:mumbai|bombay|navi mumbai|thane)\b/,
+  mumbai: /\b(?:navi\s+mumbai|mumbai|bombay|thane)\b/,
   chennai: /\b(?:chennai|madras)\b/,
-  delhi_ncr: /\b(?:delhi ncr|new delhi|delhi|gurgaon|gurugram|greater noida|noida|faridabad|ghaziabad)\b/,
+  delhi_ncr: /\b(?:delhi\s+ncr|new\s+delhi|delhi|ncr|gurgaon|gurugram|greater\s+noida|noida|faridabad|ghaziabad)\b/,
 }
 const captureCityNames = new RegExp(Object.values(cityMentions).map(pattern => pattern.source).join('|'), 'g')
 const captureCityOrigin = new RegExp('\\bmoving from (?:' + captureCityNames.source + ')', 'g')
+const captureCityLandmarks = [
+  /\bold\s+madras\s+road\b/g,
+  /\b(?:old\s+)?(?:mumbai|bombay)(?:\s+(?:pune|bangalore|bengaluru|hyderabad))?\s+(?:highway|expressway|road)\b/g,
+  /\bdelhi\s+public\s+school\b/g,
+]
 
 function isWrongCaptureCity(text: string, city: IngestCity, localities: Locality[], otherLocalities: Locality[]) {
+  // These landmarks can contain another city's name and still describe a local post.
+  const cityEvidence = captureCityLandmarks.reduce((value, landmark) => value.replace(landmark, ' '), text)
   // An explicit move origin gives no evidence of the listing's locality or city.
-  const listingText = text.replace(captureCityOrigin, ' ')
+  const listingText = cityEvidence.replace(captureCityOrigin, ' ')
   const localityText = listingText.replace(captureCityNames, name =>
     cityMentions[city].test(name) && city !== 'pune' && city !== 'bengaluru' ? name : ' ')
   if (matchLocality(localityText, localities)) return false
 
   const ownCityMention = cityMentions[city].test(listingText)
-  const otherCityMention = Object.entries(cityMentions).some(([slug, pattern]) => slug !== city && pattern.test(text))
+  const otherCityMention = Object.entries(cityMentions).some(([slug, pattern]) => slug !== city && pattern.test(cityEvidence))
   if (ownCityMention && !otherCityMention) return false
 
   return (otherCityMention && !ownCityMention) ||
-    matchLocality(text.replace(captureCityNames, ' '), otherLocalities) !== null
+    matchLocality(cityEvidence.replace(captureCityNames, ' '), otherLocalities) !== null
 }
 
 const encoder = new TextEncoder()
@@ -370,14 +377,15 @@ export function createIngestProcessor(config: IngestConfig) {
     // Persist only the mapped fields. The provider's free-form title, phone and evidence are not stored.
     const extracted = { extraction, usage, flags }
     if (extraction.post_intent !== 'rent_offer') {
-      // Search buddies have their own public feed. Keep Hyderabad captures private during the listing rollout.
-      if (source.city !== 'hyderabad' && extraction.post_intent === 'wanted_seeker' && flags.length === 0 && candidate.canonical_url &&
+      // The public Search Buddies feed serves Pune.
+      if ((source.city ?? 'pune') === 'pune' && extraction.post_intent === 'wanted_seeker' && flags.length === 0 && candidate.canonical_url &&
         !/join\s+on\s+below|जॉइन\s+करा|telegram\s+link/i.test(text)) {
         const locality = matchLocality(extraction.locality ?? '', localities) ?? matchLocality(text, localities)
         if (locality) {
           const { gender, furnishing, diet, vibe, no_smoking } = extraction.household
           const housing = extraction.bhk !== null ? layoutLabel(extraction.bhk, text) : extraction.category === 'pg' ? 'PG' : 'room/flat'
           await rpc('upsert_ingested_buddy', { p_input: {
+            city_slug: source.city ?? 'pune',
             display_name: gender === 'female' ? 'Female seeker' : gender === 'male' ? 'Male seeker' : cities[source.city ?? 'pune'].name + ' renter',
             role_blurb: `Looking for ${housing} in ${locality.name}`,
             preferred_areas: [locality.name],
@@ -522,9 +530,10 @@ export function createIngestPollHandler(config: IngestConfig) {
     let cursor: Cursor | null = null
     let olderPage = false
     const stages: Partial<Record<ItemStage, number>> = {}
-    const [, portalName, expectedCity] = source.handle.match(/^(.+)_(bengaluru|hyderabad)$/) ?? []
+    const expectedCity = ingestCityFromHandle(source.handle)
+    const portalName = expectedCity && source.handle.slice(0, -(expectedCity.length + 1))
     const portalLabel = portalName && portalNames.get(portalName)
-    const wrongCityPortal = portalLabel && isIngestCity(expectedCity) && source.city !== expectedCity
+    const wrongCityPortal = portalLabel && expectedCity && expectedCity !== 'pune' && source.city !== expectedCity
       ? portalLabel + ' ' + cities[expectedCity].name : undefined
     async function alreadyIngested(ids: string[]) {
       const checks = await Promise.all(ids.map(async id => {
@@ -544,13 +553,14 @@ export function createIngestPollHandler(config: IngestConfig) {
       const localities = await localitiesFor(source.city)
       const supportedPortal = source.kind === 'portal_search' &&
         /^(nobroker|magicbricks|nextflat|flatmate)_/.test(source.handle)
+      const hasExtraPortalSearches = Array.isArray(source.config.urls) && source.config.urls.length > 0
       const expandedPortal = supportedPortal && (
-        (typeof source.config.max_pages === 'number' && source.config.max_pages > 1) ||
-        (Array.isArray(source.config.urls) && source.config.urls.length > 0)
+        (typeof source.config.max_pages === 'number' && source.config.max_pages > 1) || hasExtraPortalSearches
       )
       const collectionSignal = expandedPortal && !backfill
         ? AbortSignal.any([budgetSignal, AbortSignal.timeout(portalCollectionTimeoutMs)]) : budgetSignal
-      const itemLimit = backfill ? 20 : expandedPortal ? expandedPortalMaxItems : maxItems
+      const itemLimit = backfill && !hasExtraPortalSearches ? 20
+        : expandedPortal ? expandedPortalMaxItems : maxItems
       const result = source.handle === 'rentmeup_bengaluru'
         ? await archivedBengaluru(source.run_id)
         : rentMeUpCandidate

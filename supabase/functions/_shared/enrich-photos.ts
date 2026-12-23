@@ -1,8 +1,8 @@
 import { timingSafeEqual } from 'node:crypto'
 import { normalizeIngestCity } from './geo-cities.ts'
 import { locations, provider, record, rows } from './commute-matrix.ts'
-import { fetchPortalSearch, magicBricksFreshSearchUrl, parseRentMeUpDetail, rentMeUpListingLink } from './ingest/connectors.ts'
-import { magicBricksListingCity, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './ingest/magicbricks.ts'
+import { fetchPortalSearch, magicBricksSearchUrls, parseRentMeUpDetail, rentMeUpListingLink } from './ingest/connectors.ts'
+import { magicBricksListingCity, magicBricksListingMarket, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './ingest/magicbricks.ts'
 import { createIngestedPhotoStorage, downloadPhoto, selectIngestedPhotos } from './ingested-photo.ts'
 import { listingPhotoCandidateLimit } from './photo-guard.ts'
 import type { R2Config } from './r2.ts'
@@ -273,17 +273,20 @@ export function createEnrichPhotos(config: Config) {
     }
 
     const portalPhotos = new Map<string, string[]>()
-    const magicBricksSearches = new Set(items.filter(item => item.source_origin === 'magicbricks')
-      .map(item => magicBricksSource(item.source_url)))
+    const magicBricksSearches = new Map(items.filter(item => item.source_origin === 'magicbricks').map(item => {
+      const handle = magicBricksSource(item.source_url)
+      const urls = magicBricksSearchUrls(handle, magicBricksListingMarket(item.source_url))
+      return [urls[0]!, { handle, urls }] as const
+    }))
     const failedSearches = new Set<string>()
     const searchBudget = AbortSignal.any([workBudget, AbortSignal.timeout(20_000)])
-    await Promise.all([...magicBricksSearches].map(async handle => {
+    await Promise.all([...magicBricksSearches].map(async ([marketUrl, { handle, urls }]) => {
       // Page each variant independently so overlapping results don't stop the other search.
-      const searches = await Promise.all([undefined, magicBricksFreshSearchUrl(handle)].map(url =>
+      const searches = await Promise.all(urls.map(url =>
         fetchPortalSearch(handle, { url, max_pages: 5 }, fetcher, undefined, undefined, searchBudget)
       ))
       if (searches.some(search => search.status !== 'ok')) {
-        failedSearches.add(handle)
+        failedSearches.add(marketUrl)
         summary.errors++
       }
       for (const search of searches) {
@@ -302,7 +305,8 @@ export function createEnrichPhotos(config: Config) {
       if (item.source_origin === 'magicbricks') {
         const handle = magicBricksSource(item.source_url)
         const propertyId = magicBricksPropertyId(item.source_url)
-        if (failedSearches.has(handle) && !portalPhotos.has(handle + ':' + propertyId)) return
+        const [marketUrl] = magicBricksSearchUrls(handle, magicBricksListingMarket(item.source_url))
+        if (marketUrl && failedSearches.has(marketUrl) && !portalPhotos.has(handle + ':' + propertyId)) return
       }
       summary.processed++
       try {

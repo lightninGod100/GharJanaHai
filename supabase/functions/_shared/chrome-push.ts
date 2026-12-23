@@ -1,5 +1,5 @@
 import { isRecord } from './import-gateway.ts'
-import { cities, isIngestCity, type IngestCity } from './geo-cities.ts'
+import { cities, ingestCityFromHandle, isIngestCity, normalizeIngestCity, type IngestCity } from './geo-cities.ts'
 import { createIngestProcessor, dailyLlmBudgetExhausted, matchesSecret, type IngestConfig } from './ingest/runner.ts'
 import { createIngestedPhotoStorage, downloadPhoto, selectIngestedPhotos } from './ingested-photo.ts'
 import { normText, sha256Hex } from './ingest/normalize.ts'
@@ -45,16 +45,11 @@ function captureSort(value: unknown) {
 }
 
 function normalizeCity(value: unknown): IngestCity | null {
-  if (typeof value !== 'string') return null
-  const slug = value.trim().toLowerCase()
-  if (slug === 'bangalore') return 'bengaluru'
-  if (slug === 'hyd') return 'hyderabad'
-  return isIngestCity(slug) ? slug : null
+  return normalizeIngestCity(value) ?? null
 }
 
 function captureCity(handle: string): IngestCity {
-  const suffix = handle.split('_').at(-1)
-  return isIngestCity(suffix) ? suffix : 'pune'
+  return ingestCityFromHandle(handle) ?? 'pune'
 }
 
 function facebookGroup(value: string) {

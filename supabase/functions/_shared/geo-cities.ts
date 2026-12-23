@@ -15,13 +15,25 @@ export function isIngestCity(value: unknown): value is IngestCity {
   return typeof value === 'string' && Object.hasOwn(cities, value)
 }
 
-const delhiNcrAliases = new Set([
-  'delhi', 'new_delhi', 'gurgaon', 'gurugram', 'noida', 'greater_noida', 'faridabad', 'ghaziabad',
+const cityAliases: ReadonlyMap<string, IngestCity> = new Map([
+  ['bangalore', 'bengaluru'], ['hyd', 'hyderabad'],
+  ['bombay', 'mumbai'], ['navi_mumbai', 'mumbai'], ['thane', 'mumbai'],
+  ['madras', 'chennai'],
+  ['delhi', 'delhi_ncr'], ['new_delhi', 'delhi_ncr'], ['ncr', 'delhi_ncr'],
+  ['gurgaon', 'delhi_ncr'], ['gurugram', 'delhi_ncr'], ['noida', 'delhi_ncr'],
+  ['greater_noida', 'delhi_ncr'], ['faridabad', 'delhi_ncr'], ['ghaziabad', 'delhi_ncr'],
 ])
+
+const cityHandleSuffix = new RegExp('_(' + cityOptions + ')$')
+
+export function ingestCityFromHandle(handle: string): IngestCity | undefined {
+  const city = handle.match(cityHandleSuffix)?.[1]
+  return isIngestCity(city) ? city : undefined
+}
 
 export function normalizeIngestCity(value: unknown): IngestCity | undefined {
   if (typeof value !== 'string') return
   const slug = value.trim().toLowerCase().replace(/[\s-]+/g, '_')
   if (isIngestCity(slug)) return slug
-  if (delhiNcrAliases.has(slug)) return 'delhi_ncr'
+  return cityAliases.get(slug)
 }

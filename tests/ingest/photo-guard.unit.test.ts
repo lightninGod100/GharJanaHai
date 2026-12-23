@@ -3,7 +3,7 @@ import { createEnrichPhotos } from '../../supabase/functions/_shared/enrich-phot
 import { expect, it, vi } from 'vitest'
 import { moderateImage, scoreRoomPhoto } from '../../supabase/functions/_shared/photo-guard'
 import { fetchPortalSearch, fetchTelegramChannel } from '../../supabase/functions/_shared/ingest/connectors'
-import { magicBricksPropertyId } from '../../supabase/functions/_shared/ingest/magicbricks'
+import { magicBricksListingCity, magicBricksPropertyId } from '../../supabase/functions/_shared/ingest/magicbricks'
 import { createIngestedPhotoStorage } from '../../supabase/functions/_shared/ingested-photo'
 import { createCleanupHandler } from '../../supabase/functions/_shared/cleanup-imports'
 import { runLiveListingChecks } from '../../supabase/functions/_shared/ingest/listing-quality'
@@ -250,7 +250,7 @@ async function enrichFixture({
 }: {
   flagged?: boolean; flyer?: boolean; unavailable?: boolean; invalidCover?: boolean
   photo?: string | null; gallery?: string[]; retry?: boolean
-  nextFlatHtml?: string; magicBricksCity?: 'Pune' | 'Bangalore' | 'Hyderabad'; failedDownload?: string
+  nextFlatHtml?: string; magicBricksCity?: string; failedDownload?: string
   magicBricksPage?: number; magicBricksFresh?: boolean; magicBricksBaseFails?: boolean
   contentType?: string | null; photoBody?: BodyInit
   photoScores?: (typeof bedroomScore)[]; duplicateUrl?: string
@@ -347,12 +347,24 @@ it.each([
   { city: 'Pune', page: 2, fresh: false },
   { city: 'Bangalore', page: 4, fresh: true },
   { city: 'Hyderabad', page: 5, fresh: true },
-] as const)('finds the MagicBricks photo on page $page of the $city search', async ({ city, page, fresh }) => {
+  { city: 'Mumbai', page: 2, fresh: true },
+  { city: 'Chennai', page: 2, fresh: true },
+  { city: 'New-Delhi', page: 2, fresh: true },
+  { city: 'Gurugram', searchCity: 'Gurgaon', page: 2, fresh: true },
+  { city: 'Greater-Noida', searchCity: 'Noida', page: 2, fresh: true },
+  { city: 'Faridabad', page: 2, fresh: true },
+  { city: 'Ghaziabad', page: 2, fresh: true },
+])('finds the MagicBricks photo on page $page of the $city search', async ({ city, searchCity = city, page, fresh }) => {
   const photo = 'https://img.staticmb.com/mbphoto/property/example/86446337_1_room.jpg'
   const { summary, requestedUrls, attach } = await enrichFixture({
     photo, magicBricksCity: city, magicBricksPage: page, magicBricksFresh: fresh,
   })
-  const base = 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=' + city
+  const base = 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=' + searchCity
+  if (['New-Delhi', 'Gurgaon', 'Noida', 'Faridabad', 'Ghaziabad'].includes(searchCity)) {
+    const detail = 'https://www.magicbricks.com/propertyDetails/Example-in-' + city + '&id=4d423836343436333337'
+    expect(magicBricksListingCity(detail)).toBe('delhi_ncr')
+    expect(requestedUrls.filter(url => url.includes('cityName=') && !url.startsWith(base))).toEqual([])
+  }
   for (const search of [base, base + '&postedSince=1']) {
     expect(requestedUrls.filter(url => url === search || url.startsWith(search + '&page='))).toEqual([
       search, ...[2, 3, 4, 5].map(page => search + '&page=' + page),

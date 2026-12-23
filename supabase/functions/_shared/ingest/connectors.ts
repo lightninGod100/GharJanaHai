@@ -1,7 +1,7 @@
 import { isRecord } from '../import-gateway.ts'
 import { listingPhotoCandidateLimit } from '../photo-guard.ts'
 import { bhkFromText, normalizeLayoutTitle, sha256Hex } from './normalize.ts'
-import { magicBricksListingCity, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './magicbricks.ts'
+import { magicBricksListingCity, magicBricksListingMarketSlug, magicBricksSlugLocality, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './magicbricks.ts'
 
 export type Category = 'room' | 'pg' | 'flat'
 export type RentBasis = 'room' | 'bed' | 'flat'
@@ -58,7 +58,7 @@ export type ConnectorResult = {
 
 export type NextFlatBackfill = { page: number; postedSince: string }
 
-const nextFlatSources = ['nextflat_pune', 'nextflat_bengaluru', 'nextflat_hyderabad'] as const
+const nextFlatSources = ['nextflat_pune', 'nextflat_bengaluru', 'nextflat_hyderabad', 'nextflat_mumbai', 'nextflat_delhi_ncr'] as const
 
 export function isNextFlatSource(handle: string): handle is (typeof nextFlatSources)[number] {
   return nextFlatSources.some(source => source === handle)
@@ -291,8 +291,15 @@ function itemListEntries(value: unknown): unknown[] {
   return Array.isArray(value['@graph']) ? value['@graph'].flatMap(itemListEntries) : []
 }
 
+function delhiNcrLocality(locality: string | null, market: string) {
+  // The locality catalog qualifies similarly named sectors and roads by their market.
+  if (!locality || !market) return locality
+  const metro = market.toLowerCase().replace(/[-_]/g, ' ').replace(/^gurugram$/, 'gurgaon')
+  return locality + ', ' + metro
+}
+
 function parseNoBroker(
-  html: string, access: string, today: string, defaultCategory: Category = 'flat', listingPath?: RegExp,
+  html: string, access: string, today: string, defaultCategory: Category = 'flat', listingPath?: RegExp, city?: 'delhi_ncr',
 ): RawCandidate[] {
   const items: RawCandidate[] = []
   const brokerage = {
@@ -318,7 +325,7 @@ function parseNoBroker(
     const rent = rentAmount(path.match(/-for-rs-(\d+)(?=\/|[-_]|$)/i)?.[1])
     const scope = title.match(/\bin\s+(.+?)\s+for\s+rent\s+in\s+(.+)$/i)
     const locality = (scope?.[2] ?? title.match(/\bfor\s+rent\s+in\s+(.+)$/i)?.[1])
-      ?.replace(/(?:,\s*|\s+)(?:bangalore|bengaluru|hyderabad)$/i, '') ?? noBrokerSlugLocality(listingSlug) ?? slug
+      ?.replace(noBrokerTitleCitySuffix, '').trim() || noBrokerSlugLocality(listingSlug) || slug
     const externalId = path.split('/').at(-2) ?? path
     items.push({
       external_id: externalId, canonical_url: 'https://www.nobroker.in' + path, posted_at: today, access,
@@ -326,7 +333,8 @@ function parseNoBroker(
         .filter(Boolean).join('\n'),
       structured: {
         post_intent: 'rent_offer', category: defaultCategory, rent_basis: rentBasis,
-        locality, society: scope?.[1] ?? null,
+        locality: city ? delhiNcrLocality(locality, noBrokerNcrMarket(listingSlug)) : locality,
+        society: scope?.[1] ?? null,
         charges: [rentCharge(rent), brokerage],
         household: household(null), bhk: bhkFromText(title),
         pg_sharing: null, available_on: null,
@@ -355,7 +363,8 @@ function parseNoBroker(
       raw_text: [normalizeLayoutTitle(title, bhkFromText(title)), rent === null ? '' : 'Rent: \u20b9' + rent].filter(Boolean).join('\n'),
       structured: {
         post_intent: 'rent_offer', category: defaultCategory, rent_basis: rentBasis,
-        locality, society: null, charges: [rentCharge(rent), brokerage],
+        locality: city ? delhiNcrLocality(locality, noBrokerNcrMarket(slug)) : locality,
+        society: null, charges: [rentCharge(rent), brokerage],
         household: household(gender), bhk: bhkFromText(title), pg_sharing: null, available_on: null,
       },
     })
@@ -364,9 +373,19 @@ function parseNoBroker(
   return items
 }
 
+const noBrokerMumbaiCities = 'navi[-_]mumbai|mumbai|thane'
+const noBrokerNcrCities = 'new[-_]delhi|delhi|gurgaon|gurugram|greater[-_]noida|noida|faridabad|ghaziabad'
+const noBrokerCitySuffix = ['pune', 'bangalore|bengaluru|hyderabad', noBrokerMumbaiCities, 'chennai', noBrokerNcrCities].join('|')
+const noBrokerNcrSuffix = new RegExp('-(' + noBrokerNcrCities + ')-for-rs-', 'i')
+const noBrokerLocality = new RegExp('-in-+(.+?)(?:-+(?:' + noBrokerCitySuffix + '))?-for-rs-', 'i')
+const noBrokerTitleCitySuffix = /(?:,\s*|\s+)(?:bangalore|bengaluru|hyderabad|navi[\s_-]+mumbai|mumbai|thane|chennai|new[\s_-]+delhi|delhi|gurgaon|gurugram|greater[\s_-]+noida|noida|faridabad|ghaziabad)$/i
+
+function noBrokerNcrMarket(slug: string) {
+  return slug.match(noBrokerNcrSuffix)?.[1] ?? ''
+}
+
 function noBrokerSlugLocality(slug: string) {
-  return slug.match(/-in-+(.+?)(?:-+(?:pune|bangalore|bengaluru|hyderabad))?-for-rs-/i)?.[1]
-    ?.replace(/[-\s]+/g, ' ').trim() || null
+  return slug.match(noBrokerLocality)?.[1]?.replace(/[-_\s]+/g, ' ').trim() || null
 }
 
 function magicBricksHtmlPhotos(html: string) {
@@ -384,11 +403,20 @@ function magicBricksHtmlPhotos(html: string) {
   return byId
 }
 
-const portalCityNames = { bengaluru: 'bangalore|bengaluru', hyderabad: 'hyderabad' }
+const portalCityNames = {
+  bengaluru: 'bangalore|bengaluru',
+  hyderabad: 'hyderabad',
+  mumbai: 'navi[ -]mumbai|mumbai|thane',
+  chennai: 'chennai',
+  delhi_ncr: 'new[ -]delhi|delhi(?:[ -]ncr)?|ncr|gurgaon|gurugram|greater[ -]noida|noida|faridabad|ghaziabad',
+}
 type ScopedPortalCity = keyof typeof portalCityNames
 const portalRegions: Record<ScopedPortalCity, RegExp> = {
   bengaluru: /^(?:bangalore|bengaluru|KA|Karnataka)$/i,
   hyderabad: /^(?:hyderabad|TG|TS|Telangana)$/i,
+  mumbai: /^(?:mumbai|navi[ -]mumbai|thane|MH|Maharashtra)$/i,
+  chennai: /^(?:chennai|TN|Tamil Nadu)$/i,
+  delhi_ncr: /^(?:new[ -]delhi|delhi(?:[ -]ncr)?|gurgaon|gurugram|greater[ -]noida|noida|faridabad|ghaziabad|HR|Haryana|UP|Uttar Pradesh)$/i,
 }
 
 async function parseMagicBricks(html: string, access: string, today: string, city?: ScopedPortalCity): Promise<RawCandidate[]> {
@@ -415,7 +443,7 @@ async function parseMagicBricks(html: string, access: string, today: string, cit
       ? title.match(/\bfor\s+rent\s+(?:in\s+)?(.+)$/i)?.[1]?.replace(citySuffix, '').split(',').at(-1)
       : title.match(/\bfor\s+rent\s+(?:in\s+)?(.+?)\s+in\s+pune\b/i)?.[1]
         ?? title.match(/\bfor\s+rent\s+in\s+([^,]+?)(?:,\s*pune\b|$)/i)?.[1]
-    const slugLocality = path.match(/FOR-Rent-(.+)-in-(?:pune|bangalore|bengaluru|hyderabad)(?=&|%26|\/?$)/i)?.[1]?.replace(/-/g, ' ')
+    const slugLocality = magicBricksSlugLocality(path)
     const locality = (citySuffix ? addressLocality.replace(citySuffix, '').trim() : addressLocality) ||
       titleLocality?.trim() || slugLocality || null
     const rent = rentAmount(offer?.price) ?? rentAmount(item.price)
@@ -434,8 +462,9 @@ async function parseMagicBricks(html: string, access: string, today: string, cit
       raw_text: [normalizeLayoutTitle(title || 'Flat for rent', bhkFromText(title)), locality, rent === null ? '' : 'Rent: \u20b9' + rent, textValue(item.description)]
         .filter(Boolean).join('\n'),
       structured: {
-        post_intent: 'rent_offer', category: 'flat', rent_basis: 'flat', locality, society: null,
-        charges: [rentCharge(rent)], household: household(null), bhk: bhkFromText(title),
+        post_intent: 'rent_offer', category: 'flat', rent_basis: 'flat',
+        locality: city === 'delhi_ncr' ? delhiNcrLocality(locality, magicBricksListingMarketSlug(url) ?? '') : locality,
+        society: null, charges: [rentCharge(rent)], household: household(null), bhk: bhkFromText(title),
         pg_sharing: null, available_on: null,
       },
     })
@@ -502,7 +531,8 @@ function parseNextFlat(html: string, access: string, today: string, datedRows?: 
       const cities = [textValue(locObj?.city), textValue(row.city)].filter(Boolean)
       if (!cities.length || !cities.every(name => expectedCity.test(name))) continue
     }
-    const locality = textValue(locObj?.name) || textValue(row.sublocality) || null
+    const area = textValue(locObj?.name) || textValue(row.sublocality) || null
+    const locality = city === 'delhi_ncr' ? delhiNcrLocality(area, textValue(locObj?.city) || textValue(row.city)) : area
     const sublocality = textValue(row.sublocality) || null
     const rent = rentAmount(row.rent)
     const deposit = rentAmount(row.security_deposit)
@@ -700,6 +730,34 @@ const noBrokerBengaluruListingPath = /-(?:bangalore|bengaluru)-for-rs-[^/]+\/[^/
 
 const noBrokerHyderabadListingPath = /-hyderabad-for-rs-[^/]+\/[^/]+\/detail$/i
 
+const noBrokerHost = 'https://www.nobroker.in/'
+const nextFlatSearch = 'https://nextflat.in/flats/flats-in-'
+const magicBricksSearch = 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName='
+
+function scopedNoBroker(cityPattern: string, category: 'flat' | 'pg', city?: 'delhi_ncr') {
+  const pathPrefix = category === 'pg' ? '/property/pg/' : '/property/(?!pg/)'
+  const listingPath = new RegExp('^' + pathPrefix + '.*-(?:' + cityPattern + ')-for-rs-[^/]+/[^/]+/detail$', 'i')
+  return (html: string, access: string, today: string) => parseNoBroker(html, access, today, category, listingPath, city)
+}
+
+function scopedMagicBricks(city: ScopedPortalCity, markets: readonly string[]) {
+  const urls = markets.map(market => magicBricksSearch + market)
+  return {
+    url: urls[0]!, freshUrl: urls[0]! + '&postedSince=1',
+    allowedUrls: urls.flatMap(url => [url, url + '&postedSince=1']),
+    pageParam: 'page', access: 'Public listing on MagicBricks',
+    parse: (html: string, access: string, today: string) => parseMagicBricks(html, access, today, city),
+  }
+}
+
+function scopedNextFlat(city: ScopedPortalCity, markets: readonly string[]) {
+  const urls = markets.map(market => nextFlatSearch + market)
+  return {
+    url: urls[0]!, allowedUrls: urls, pageParam: 'path', access: 'Public listing on NextFlat',
+    parse: (html: string, access: string, today: string, rows?: unknown[]) => parseNextFlat(html, access, today, rows, city),
+  }
+}
+
 const portal = {
   flatmate_pune: {
     url: 'https://www.flatmate.in/flats-for-rent-in-pune', localityPath: /^\/flats-for-rent-in-[a-z]+(?:-[a-z]+)*-pune$/, access: 'Login required on FlatMate.in', parse: parseFlatMate,
@@ -731,6 +789,31 @@ const portal = {
     url: 'https://www.nobroker.in/pg-in-hyderabad_hyderabad', localityPath: /^\/pg-in-[a-z]+(?:_[a-z]+)*_hyderabad$/, access: noBrokerAccess,
     parse: (html: string, access: string, today: string) => parseNoBroker(html, access, today, 'pg', noBrokerHyderabadListingPath),
   },
+  nobroker_mumbai: {
+    url: noBrokerHost + 'flats-for-rent-in-mumbai_mumbai', pageParam: 'pageNo', access: noBrokerAccess,
+    parse: scopedNoBroker(noBrokerMumbaiCities, 'flat'),
+  },
+  nobroker_pg_mumbai: {
+    url: noBrokerHost + 'pg-in-mumbai_mumbai', localityPath: /^\/pg-in-[a-z0-9]+(?:_[a-z0-9]+)*_mumbai$/,
+    balanceUrls: true, access: noBrokerAccess, parse: scopedNoBroker(noBrokerMumbaiCities, 'pg'),
+  },
+  nobroker_chennai: {
+    url: noBrokerHost + 'flats-for-rent-in-chennai_chennai', pageParam: 'pageNo', access: noBrokerAccess,
+    parse: scopedNoBroker('chennai', 'flat'),
+  },
+  nobroker_pg_chennai: {
+    url: noBrokerHost + 'pg-in-chennai_chennai', localityPath: /^\/pg-in-[a-z0-9]+(?:_[a-z0-9]+)*_chennai$/,
+    balanceUrls: true, access: noBrokerAccess, parse: scopedNoBroker('chennai', 'pg'),
+  },
+  nobroker_delhi_ncr: {
+    url: noBrokerHost + 'flats-for-rent-in-delhi-delhi',
+    allowedUrls: ['gurgaon-gurgaon', 'noida-noida'].map(market => noBrokerHost + 'flats-for-rent-in-' + market),
+    balanceUrls: true, pageParam: 'pageNo', access: noBrokerAccess, parse: scopedNoBroker(noBrokerNcrCities, 'flat', 'delhi_ncr'),
+  },
+  nobroker_pg_delhi_ncr: {
+    url: noBrokerHost + 'pg-in-delhi-delhi', localityPath: /^\/pg-in-[a-z0-9]+(?:-[a-z0-9]+)*-(?:delhi|gurgaon|noida)$/,
+    balanceUrls: true, access: noBrokerAccess, parse: scopedNoBroker(noBrokerNcrCities, 'pg', 'delhi_ncr'),
+  },
   magicbricks_pune: {
     url: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune',
     freshUrl: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune&postedSince=1',
@@ -747,6 +830,12 @@ const portal = {
     freshUrl: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Hyderabad&postedSince=1',
     pageParam: 'page', access: 'Public listing on MagicBricks',
     parse: (html: string, access: string, today: string) => parseMagicBricks(html, access, today, 'hyderabad'),
+  },
+  magicbricks_mumbai: scopedMagicBricks('mumbai', ['Mumbai']),
+  magicbricks_chennai: scopedMagicBricks('chennai', ['Chennai']),
+  magicbricks_delhi_ncr: {
+    ...scopedMagicBricks('delhi_ncr', ['New-Delhi', 'Gurgaon', 'Noida', 'Faridabad', 'Ghaziabad']),
+    balanceUrls: true,
   },
   rentmeup_pune: {
     url: rentMeUpOrigin + '/flats-and-rooms-in-pune', access: 'Public listing on RentMeUp', fetchDetails: fetchRentMeUpDetails,
@@ -765,10 +854,20 @@ const portal = {
     pageParam: 'path', access: 'Public listing on NextFlat',
     parse: (html: string, access: string, today: string, rows?: unknown[]) => parseNextFlat(html, access, today, rows, 'hyderabad'),
   },
+  nextflat_mumbai: scopedNextFlat('mumbai', ['mumbai']),
+  nextflat_delhi_ncr: {
+    ...scopedNextFlat('delhi_ncr', ['gurugram', 'noida']),
+    balanceUrls: true,
+  },
 }
 
-export function magicBricksFreshSearchUrl(handle: `magicbricks_${'pune' | 'bengaluru' | 'hyderabad'}`) {
-  return portal[handle].freshUrl
+type MagicBricksHandle = Extract<keyof typeof portal, `magicbricks_${string}`>
+
+export function magicBricksSearchUrls(handle: MagicBricksHandle, market?: string) {
+  const source = portal[handle]
+  const url = magicBricksSearch + market
+  return 'allowedUrls' in source && source.allowedUrls.includes(url)
+    ? [url, url + '&postedSince=1'] : [source.url, source.freshUrl]
 }
 
 type Portal = (typeof portal)[keyof typeof portal]
@@ -785,7 +884,8 @@ function portalSearchUrls(source: Portal, config: SourceConfig) {
     if (url.origin !== base.origin || url.username || url.password || url.href.includes('#')) return null
     const isLocality = 'localityPath' in source && !url.search && source.localityPath.test(url.pathname)
     const isFreshSearch = 'freshUrl' in source && url.href === source.freshUrl
-    if (url.href !== base.href && !isLocality && !isFreshSearch) return null
+    const isAllowedUrl = 'allowedUrls' in source && source.allowedUrls.includes(url.href)
+    if (url.href !== base.href && !isLocality && !isFreshSearch && !isAllowedUrl) return null
     urls.add(url.href)
   }
   return [...urls]
@@ -821,8 +921,45 @@ export async function fetchPortalSearch(
   const source = portal[handle as keyof typeof portal]
   const urls = portalSearchUrls(source, config)
   if (!urls) return failed('Invalid portal search URL')
+  if (backfill && (!isNextFlatSource(handle) || !isNextFlatBackfill(backfill))) return failed('Invalid NextFlat backfill page')
+  const options = { handle, source, config, fetcher, backfill, alreadyIngested, budgetSignal }
+  const balanced = 'balanceUrls' in source && urls.length > 1
+  if (!balanced) return collectPortalSearch(backfill ? [source.url] : urls, options)
+
+  // Each search contributes before the runner applies its per-source processing cap.
+  const searches: Promise<ConnectorResult>[] = []
+  for (const url of urls) {
+    if (searches.length && !budgetSignal?.aborted) await waitBetweenPortalRequests(budgetSignal)
+    if (budgetSignal?.aborted && searches.length) break
+    searches.push(collectPortalSearch([url], options))
+  }
+  const results = await Promise.all(searches)
+  const items = new Map<string, RawCandidate>()
+  const count = Math.max(...results.map(result => result.items.length))
+  for (let index = 0; index < count; index++) {
+    for (const result of results) {
+      const item = result.items[index]
+      if (item && !items.has(item.external_id)) items.set(item.external_id, item)
+    }
+  }
+  const error = results.find(result => result.status !== 'ok') ??
+    (results.length < urls.length ? failed('Portal polling time budget reached') : undefined)
+  const httpStatus = error ? error.httpStatus : results.at(-1)?.httpStatus ?? null
+  if (error && !items.size) return error
+  return {
+    status: error ? 'partial' : 'ok', httpStatus, items: [...items.values()],
+    ...(error && { error: error.error }),
+    ...(backfill && { olderPage: results.length === urls.length && results.every(result => result.olderPage) }),
+  }
+}
+
+async function collectPortalSearch(urls: string[], {
+  handle, source, config, fetcher, backfill, alreadyIngested, budgetSignal,
+}: {
+  handle: string; source: Portal; config: SourceConfig; fetcher: typeof fetch; backfill?: NextFlatBackfill
+  alreadyIngested?: (ids: string[]) => Promise<ReadonlySet<string>>; budgetSignal?: AbortSignal
+}): Promise<ConnectorResult> {
   const nextFlatSource = isNextFlatSource(handle) ? portal[handle] : null
-  if (backfill && (!nextFlatSource || !isNextFlatBackfill(backfill))) return failed('Invalid NextFlat backfill page')
   const pageParam = 'pageParam' in source ? source.pageParam : ''
   const cap = config.max_pages
   const maxPages = pageParam && typeof cap === 'number' && Number.isInteger(cap) ? Math.min(10, Math.max(1, cap)) : 1
@@ -834,7 +971,7 @@ export async function fetchPortalSearch(
 
   const partial = (error: string): ConnectorResult => ({ status: 'partial', httpStatus, error, items: [...items.values()] })
   try {
-    for (const url of backfill ? [source.url] : urls) {
+    for (const url of urls) {
       for (let page = 1; page <= (backfill ? 1 : maxPages); page++) {
         budgetSignal?.throwIfAborted()
         if (requested) await waitBetweenPortalRequests(budgetSignal)

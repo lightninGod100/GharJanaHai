@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "GharJanaHai Capture",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "description": "Scroll-capture rental posts and send them to GharJanaHai.",
   "permissions": [
     "activeTab",

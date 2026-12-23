@@ -46,7 +46,14 @@
   min-width: 0;
   gap: 6px;
 }
-#gjh-capture.gjh-mismatch { border-radius: 18px; }
+#gjh-capture.gjh-choosing-city, #gjh-capture.gjh-mismatch { border-radius: 18px; }
+#gjh-capture.gjh-choosing-city .gjh-status { flex-basis: 100%; }
+#gjh-capture .gjh-city-picker { flex-basis: 100%; }
+@media (max-width: 360px) {
+  #gjh-capture.gjh-choosing-city { padding-inline: 8px; }
+  #gjh-capture .gjh-city-picker { gap: 4px; }
+  #gjh-capture .gjh-city-picker .gjh-btn { padding-inline: 5px; font-size: 12px; }
+}
 #gjh-capture.gjh-mismatch .gjh-status { color: #995116; font-weight: 600; }
 #gjh-capture .gjh-city-picker[hidden], #gjh-capture .gjh-city-warning[hidden], #gjh-capture button[hidden] { display: none; }
 #gjh-capture .gjh-city { background: #2a2119; color: #fffcf7; }

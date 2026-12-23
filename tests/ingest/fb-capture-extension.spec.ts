@@ -133,6 +133,7 @@ test('shows the city picker without narrow-screen overflow and cancels without s
   const pune = page.getByRole('button', { name: 'Pune', exact: true })
   const bengaluru = page.getByRole('button', { name: 'Bengaluru', exact: true })
   const hyderabad = page.getByRole('button', { name: 'Hyderabad', exact: true })
+  const newCities = ['Mumbai', 'Chennai', 'Delhi NCR'].map(name => page.getByRole('button', { name, exact: true }))
   const cancel = page.getByRole('button', { name: 'Cancel' })
   await expect(startButton).toBeVisible()
   await expect(pune).toBeHidden()
@@ -143,7 +144,11 @@ test('shows the city picker without narrow-screen overflow and cancels without s
   await expect(pune).toBeFocused()
   await expect(bengaluru).toBeVisible()
   await expect(hyderabad).toBeVisible()
+  for (const button of newCities) await expect(button).toBeVisible()
   const region = page.getByRole('region', { name: 'GharJanaHai capture' })
+  const buttonRows = await region.locator('.gjh-city-picker button').evaluateAll(buttons =>
+    new Set(buttons.map(button => button.getBoundingClientRect().top)).size)
+  expect(buttonRows).toBe(2)
   expect(await region.evaluate(element => {
     const bounds = element.getBoundingClientRect()
     return bounds.left >= 20 && bounds.right <= window.innerWidth - 20 && element.scrollWidth <= element.clientWidth
@@ -151,7 +156,7 @@ test('shows the city picker without narrow-screen overflow and cancels without s
   await cancel.click()
 
   await expect(startButton).toBeFocused()
-  for (const button of [pune, bengaluru, hyderabad, cancel]) await expect(button).toBeHidden()
+  for (const button of [pune, bengaluru, hyderabad, ...newCities, cancel]) await expect(button).toBeHidden()
   // A running capture would harvest this added post.
   await page.getByRole('article').evaluate(element => element.after(element.cloneNode(true)))
   await page.waitForTimeout(500)
@@ -197,33 +202,43 @@ for (const subreddit of ['PuneFlat_Flatmates', 'PuneClassifieds']) {
   })
 }
 
-for (const [action, city] of [['Switch to Hyderabad', 'hyderabad'], ['Continue as Pune', 'pune'], ['Cancel', null]] as const) {
-  test(`handles ${action} after choosing Pune on r/hyderabadrentals`, async ({ page }) => {
-    const path = '/r/hyderabadrentals/'
-    await mount(page, `<shreddit-post permalink="${path}comments/abc123/room/" post-title="Room for rent">
-      <div slot="text-body">Available now</div>
-    </shreddit-post>`, [], [], { url: 'https://www.reddit.com' + path })
-    await start(page)
+for (const [label, citySlug, subreddit] of [
+  ['Hyderabad', 'hyderabad', 'hyderabadrentals'],
+  ['Mumbai', 'mumbai', 'mumbairentals'],
+  ['Chennai', 'chennai', 'chennairentals'],
+  ['Delhi NCR', 'delhi_ncr', 'flatmatesingurgaon'],
+] as const) {
+  for (const [action, city] of [['Switch to ' + label, citySlug], ['Continue as Pune', 'pune'], ['Cancel', null]] as const) {
+    test('handles ' + action + ' after choosing Pune on r/' + subreddit, async ({ page }) => {
+      const path = '/r/' + subreddit + '/'
+      await mount(page, `<shreddit-post permalink="${path}comments/abc123/room/" post-title="Room for rent">
+        <div slot="text-body">Available now</div>
+      </shreddit-post>`, [], [], { url: 'https://www.reddit.com' + path })
+      await start(page)
 
-    await expect(status(page)).toHaveText('Page looks like Hyderabad')
-    await expect(page.getByRole('button', { name: 'Switch to Hyderabad' })).toBeFocused()
-    await expect(page.getByRole('button', { name: 'Continue as Pune' })).toBeVisible()
-    await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
-    const sendButton = page.getByRole('button', { name: 'Send to GJH' })
-    await expect(sendButton).toBeDisabled()
-
-    await page.getByRole('button', { name: action }).click()
-    if (city === null) {
-      await expect(page.getByRole('button', { name: 'Start' })).toBeFocused()
+      await expect(status(page)).toHaveText('Page looks like ' + label)
+      await expect(page.getByRole('button', { name: 'Switch to ' + label })).toBeFocused()
+      await expect(page.getByRole('button', { name: 'Continue as Pune' })).toBeVisible()
+      await expect(page.getByRole('button', { name: 'Cancel' })).toBeVisible()
+      const sendButton = page.getByRole('button', { name: 'Send to GJH' })
       await expect(sendButton).toBeDisabled()
-    } else {
-      await expect(page.getByRole('button', { name: 'Pause' })).toBeFocused()
-      expect((await send(page)).map(post => post.city)).toEqual([city])
-    }
-  })
+
+      await page.getByRole('button', { name: action }).click()
+      if (city === null) {
+        await expect(page.getByRole('button', { name: 'Start' })).toBeFocused()
+        await expect(sendButton).toBeDisabled()
+      } else {
+        await expect(page.getByRole('button', { name: 'Pause' })).toBeFocused()
+        expect((await send(page)).map(post => post.city)).toEqual([city])
+      }
+    })
+  }
 }
 
-for (const [label, city] of [['Pune', 'pune'], ['Bengaluru', 'bengaluru'], ['Hyderabad', 'hyderabad']] as const) {
+for (const [label, city] of [
+  ['Pune', 'pune'], ['Bengaluru', 'bengaluru'], ['Hyderabad', 'hyderabad'],
+  ['Mumbai', 'mumbai'], ['Chennai', 'chennai'], ['Delhi NCR', 'delhi_ncr'],
+] as const) {
   test('stamps ' + city + ' on captured posts and the sent payload', async ({ page }) => {
     await mount(page, card('Flat for rent with a balcony') + card('Room for rent near the park'))
     await start(page, label)

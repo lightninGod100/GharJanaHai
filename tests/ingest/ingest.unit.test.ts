@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
+import { cities, ingestCityFromHandle } from '../../supabase/functions/_shared/geo-cities.ts'
 import { fetchPortalSearch, fetchTelegramChannel } from '../../supabase/functions/_shared/ingest/connectors.ts'
 import { createIngestPollHandler } from '../../supabase/functions/_shared/ingest/runner.ts'
 import { runLiveListingChecks } from '../../supabase/functions/_shared/ingest/listing-quality.ts'
@@ -54,6 +55,90 @@ function nextFlatListing(uid: string, city = 'Bengaluru', created_at = '2026-12-
 function nextFlatPage(...results: object[]) {
   return '<script>self.__next_f.push([1,' + JSON.stringify(JSON.stringify({ results })) + '])</script>'
 }
+
+describe('Mumbai, Chennai and Delhi NCR connectors', () => {
+  it.each([
+    ['mumbai', 'andheri-east-navi-mumbai', 'andheri east'],
+    ['chennai', 'adyar-chennai', 'adyar'],
+    ['delhi_ncr', 'sector-137-greater_noida', 'sector 137, greater noida'],
+  ])('extracts %s flats and PG localities from detail slugs', async (city, location, locality) => {
+    for (const [category, fixture] of [['flat', noBrokerBengaluruFlatUrl], ['pg', noBrokerBengaluruPgUrl]] as const) {
+      const url = fixture.replace('hsr-layout-bangalore', location)
+      const handle = category === 'flat' ? 'nobroker_' + city : 'nobroker_pg_' + city
+      const result = await fetchPortalSearch(handle, {}, async () =>
+        new Response('<a href="' + fixture + '">Wrong city</a><a href="' + url + '">Listing</a>'))
+      expect(result.items).toHaveLength(1)
+      expect(result.items[0]).toMatchObject({ canonical_url: url, structured: { category, locality } })
+    }
+  })
+
+  it('interleaves Delhi, Gurgaon and Noida before expanded NoBroker polling applies its cap', async () => {
+    const flats = 'https://www.nobroker.in/flats-for-rent-in-'
+    const feeds = ['delhi-delhi', 'gurgaon-gurgaon', 'noida-noida'].map(path => flats + path)
+    const fetcher = vi.fn<typeof fetch>(async request => {
+      const url = new URL(String(request))
+      const metro = url.pathname.split('-').at(-1)
+      const page = url.searchParams.get('pageNo') ?? '1'
+      const html = Array.from({ length: 20 }, (_, i) =>
+        '/property/2-bhk-flat-for-rent-in-sector-62-' + metro + '-for-rs-22000/' + metro + '-' + page + '-' + i + '/detail')
+      return new Response(html.join(' '))
+    })
+    const result = await fetchPortalSearch('nobroker_delhi_ncr', { urls: feeds.slice(1), max_pages: 2 }, fetcher)
+    expect(result.status).toBe('ok')
+    expect(fetcher.mock.calls.map(([url]) => url).sort()).toEqual(feeds.flatMap(url => [url, url + '?pageNo=2']).sort())
+    expect(result.items).toHaveLength(120)
+    expect(result.items.slice(0, 3).map(item => item.structured?.locality)).toEqual([
+      'sector 62, delhi', 'sector 62, gurgaon', 'sector 62, noida',
+    ])
+    expect(result.items.slice(0, 40).some(item => item.external_id.startsWith('noida-'))).toBe(true)
+    const rejected = await fetchPortalSearch('nobroker_delhi_ncr', { urls: [noBrokerBengaluruFlats] }, fetcher)
+    expect(rejected.status).toBe('failed')
+    expect(fetcher).toHaveBeenCalledTimes(6)
+  })
+
+  it.each([
+    ['mumbai', 'Mumbai', 'Navi-Mumbai', 'Powai, Mumbai', 'Maharashtra', 'Powai'],
+    ['chennai', 'Chennai', 'Chennai', 'Adyar, Chennai', 'Tamil Nadu', 'Adyar'],
+    ['delhi_ncr', 'Noida', 'Greater-Noida', 'Sector 137, Greater Noida', 'Uttar Pradesh', 'Sector 137, greater noida'],
+  ])('parses %s MagicBricks results within the expected city', async (city, market, detail, area, region, locality) => {
+    const url = magicBricksBengaluruSearch.replace('Bangalore', market) + '&postedSince=1'
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(magicBricksPage(
+      magicBricksListing('Bangalore'),
+      { ...magicBricksListing(detail), image: magicBricksPhoto, address: { addressRegion: region, addressLocality: area } },
+    )))
+    const result = await fetchPortalSearch('magicbricks_' + city, { url }, fetcher)
+    expect(fetcher.mock.calls.map(([request]) => request)).toEqual([url])
+    expect(result.items).toHaveLength(1)
+    expect(result.items[0]).toMatchObject({ structured: { locality }, photo_urls: [magicBricksPhoto] })
+  })
+
+  it('uses only verified NextFlat markets and keeps dates per feed in a Delhi NCR backfill', async () => {
+    const cutoff = new Date(Date.now() - 86_400_000).toISOString()
+    const fetcher = vi.fn<typeof fetch>(async request => new Response(String(request).includes('gurugram')
+      ? nextFlatPage(nextFlatListing('gur-old', 'Gurugram', '2020-01-01T00:00:00Z'))
+      : nextFlatPage(nextFlatListing('noida-fresh', 'Noida', date), nextFlatListing('pune-fresh', 'Pune', date))))
+    const noida = nextFlatBengaluruSearch.replace('bengaluru', 'noida')
+    const gurugram = nextFlatBengaluruSearch.replace('bengaluru', 'gurugram')
+    const backfill = { page: 2, postedSince: cutoff }
+    const result = await fetchPortalSearch('nextflat_delhi_ncr', { urls: [noida] }, fetcher, backfill)
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([gurugram + '/page/2', noida + '/page/2'])
+    expect(result).toMatchObject({ status: 'ok', olderPage: false, items: [
+      { external_id: 'noida-fresh', structured: { locality: 'HSR Layout, noida' }, source_dated: true },
+    ] })
+
+    const partial = await fetchPortalSearch('nextflat_delhi_ncr', { urls: [noida] }, async request =>
+      String(request).includes('gurugram') ? new Response(null, { status: 503 })
+        : new Response(nextFlatPage(nextFlatListing('noida-fresh', 'Noida', date))), backfill)
+    expect(partial).toMatchObject({ status: 'partial', httpStatus: 503, olderPage: false, items: [
+      { external_id: 'noida-fresh', source_dated: true },
+    ] })
+
+    const mumbai = await fetchPortalSearch('nextflat_mumbai', {}, async () =>
+      new Response(nextFlatPage(nextFlatListing('mum-fresh', 'Mumbai', date), nextFlatListing('pune-fresh', 'Pune', date))))
+    expect(mumbai.items.map(item => item.external_id)).toEqual(['mum-fresh'])
+    expect(await fetchPortalSearch('nextflat_chennai', {}, fetcher)).toMatchObject({ status: 'failed', error: 'Unknown portal connector' })
+  })
+})
 
 describe('Hyderabad connectors', () => {
   const flats = 'https://www.nobroker.in/flats-for-rent-in-hyderabad_hyderabad'
@@ -354,6 +439,12 @@ describe('City-scoped portal routing', () => {
     ['nobroker_pg_hyderabad', 'NoBroker', 'bengaluru'],
     ['magicbricks_hyderabad', 'MagicBricks', undefined],
     ['nextflat_hyderabad', 'NextFlat', 'bengaluru'],
+    ...(['mumbai', 'chennai', 'delhi_ncr'] as const).flatMap(city => [
+      ['nobroker_' + city, 'NoBroker', 'pune'],
+      ['nobroker_pg_' + city, 'NoBroker', 'bengaluru'],
+      ['magicbricks_' + city, 'MagicBricks', undefined],
+      ...(city === 'chennai' ? [] : [['nextflat_' + city, 'NextFlat', 'hyderabad']]),
+    ] as [string, string, string | undefined][]),
   ])('fails a %s claim with an invalid city (%s, %s) before collecting', async (portalHandle, name, city) => {
     const secret = 'test-secret-for-ingest-poll-only'
     const backendFetch = vi.fn<typeof fetch>(async input => {
@@ -375,7 +466,8 @@ describe('City-scoped portal routing', () => {
       method: 'POST', headers: { 'x-ingest-secret': secret },
     }))
     expect(await response.json()).toMatchObject({ runs: [{
-      status: 'failed', finalized: true, fetched: 0, error: name + (portalHandle.endsWith('_hyderabad') ? ' Hyderabad' : ' Bengaluru') + ' source has an invalid city',
+      status: 'failed', finalized: true, fetched: 0,
+      error: name + ' ' + cities[ingestCityFromHandle(portalHandle)!].name + ' source has an invalid city',
     }] })
     expect(providerFetch).not.toHaveBeenCalled()
     expect(backendFetch.mock.calls.map(([url]) => String(url).split('/').at(-1)))
@@ -953,7 +1045,12 @@ describe('ingest poll handler', () => {
 
   it.each([
     { city: undefined, area: locality },
-    { city: 'hyderabad', area: { id: 'hyd-gachibowli', name: 'Gachibowli', aliases: [], lng: 78.35196, lat: 17.44362 } },
+    { city: 'pune', area: locality },
+    { city: 'bengaluru', area: { id: 'hsr-layout', name: 'HSR Layout', aliases: [], lng: 77.64, lat: 12.91 } },
+    { city: 'hyderabad', area: { id: 'gachibowli', name: 'Gachibowli', aliases: [], lng: 78.35, lat: 17.44 } },
+    { city: 'mumbai', area: { id: 'powai', name: 'Powai', aliases: [], lng: 72.91, lat: 19.12 } },
+    { city: 'chennai', area: { id: 'adyar', name: 'Adyar', aliases: [], lng: 80.25, lat: 13.01 } },
+    { city: 'delhi_ncr', area: { id: 'saket', name: 'Saket', aliases: [], lng: 77.21, lat: 28.52 } },
   ])('keeps wanted seeker routing scoped for city $city', async ({ city, area }) => {
     const secret = 'test-secret-for-ingest-poll-only'
     const posts = [
@@ -1010,8 +1107,9 @@ describe('ingest poll handler', () => {
     }))
     expect(await res.json()).toMatchObject({ skipped_items: 2, llm_calls: 2, errors: [] })
     expect(saveStage.mock.calls).toEqual([['rejected_intent'], ['rejected_intent']])
-    if (city === 'hyderabad') expect(upsert).not.toHaveBeenCalled()
+    if ((city ?? 'pune') !== 'pune') expect(upsert).not.toHaveBeenCalled()
     else expect(upsert).toHaveBeenCalledExactlyOnceWith({
+      city_slug: 'pune',
       display_name: 'Female seeker', role_blurb: 'Looking for 1 BHK in Kharadi',
       preferred_areas: ['Kharadi'], budget_max_inr: null, move_in: 'Flexible', gender: 'female',
       tags: ['Semi-furnished', 'Veg only', 'Peaceful', 'Non-smoker'],

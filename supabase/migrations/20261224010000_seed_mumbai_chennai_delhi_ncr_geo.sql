@@ -38,48 +38,55 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   left join counts on counts.city_id = c.id
 $$;
 
+-- Mumbai uses the bare JB Nagar alias. Qualify the Bengaluru shorthand for Jeevan Bhima Nagar.
+update private.localities l
+set aliases = array_replace(l.aliases, 'JB Nagar', 'JB Nagar Bengaluru')
+from private.cities c
+where c.id = l.city_id and c.slug = 'bengaluru' and l.name = 'Indiranagar'
+  and 'JB Nagar' = any(l.aliases);
+
 insert into private.localities (city_id, name, aliases, representative_point)
 select c.id, v.name, v.aliases, extensions.st_setsrid(extensions.st_makepoint(v.lng, v.lat), 4326)
 from private.cities c cross join (values
   -- Mumbai western suburbs
   ('Andheri West', array['Andheri W']::text[], 72.83397, 19.11725), -- N884364390
-  ('Andheri East', array['Andheri E']::text[], 72.85420, 19.11588), -- N702054777
-  ('Bandra West', array['Bandra W']::text[], 72.83027, 19.05834), -- N622267823
+  ('Andheri East', array['Andheri E', 'Andheri', 'JB Nagar']::text[], 72.85420, 19.11588), -- N702054777
+  ('Bandra West', array['Bandra W', 'Bandra']::text[], 72.83027, 19.05834), -- N622267823
   ('Bandra East', array['Bandra E']::text[], 72.84981, 19.06166), -- N622267824
   ('Powai', array['Hiranandani Gardens', 'Powai Lake']::text[], 72.90735, 19.11872), -- N4759418251
-  ('Goregaon West', array['Goregaon W']::text[], 72.84120, 19.16333), -- N702054743
+  ('Goregaon West', array['Goregaon W', 'Goregaon']::text[], 72.84120, 19.16333), -- N702054743
   ('Goregaon East', array['Goregaon E']::text[], 72.85525, 19.16926), -- N1640244277
-  ('Malad West', array['Malad W', 'Mindspace Malad']::text[], 72.84122, 19.18401), -- N1640203470
+  ('Malad West', array['Malad W', 'Mindspace Malad', 'Malad']::text[], 72.84122, 19.18401), -- N1640203470
   ('Malad East', array['Malad E']::text[], 72.85632, 19.18602), -- N1640203468
-  ('Kandivali West', array['Kandivali W']::text[], 72.83993, 19.20553), -- N702054798
+  ('Kandivali West', array['Kandivali W', 'Kandivali']::text[], 72.83993, 19.20553), -- N702054798
   ('Kandivali East', array['Kandivali E']::text[], 72.86262, 19.20520), -- N245680983
-  ('Borivali West', array['Borivali W']::text[], 72.84581, 19.23104), -- Borivali West residential centre
+  ('Borivali West', array['Borivali W', 'Borivali']::text[], 72.84581, 19.23104), -- Borivali West residential centre
   ('Borivali East', array['Borivali E']::text[], 72.86193, 19.22672), -- N1640203457
-  ('Santacruz West', array['Santa Cruz West', 'Santacruz W']::text[], 72.83729, 19.08440), -- N622267826
+  ('Santacruz West', array['Santa Cruz West', 'Santacruz W', 'Santacruz']::text[], 72.83729, 19.08440), -- N622267826
   ('Santacruz East', array['Santa Cruz East', 'Santacruz E']::text[], 72.85186, 19.08092), -- Vakola residential centre
   ('Khar West', array['Khar W']::text[], 72.83371, 19.07246), -- N622267825
   ('Juhu', array['Juhu Tara Road', 'JVPD']::text[], 72.82753, 19.10702), -- N1640244289
   ('Versova', array['Versova Mumbai']::text[], 72.81873, 19.13098), -- N884466842
   ('Lokhandwala', array['Lokhandwala Complex Andheri']::text[], 72.82461, 19.14310), -- N1646850360
-  ('Vile Parle West', array['Vile Parle W']::text[], 72.84030, 19.10391), -- N1640244314
+  ('Vile Parle West', array['Vile Parle W', 'Vile Parle']::text[], 72.84030, 19.10391), -- N1640244314
   ('Vile Parle East', array['Vile Parle E']::text[], 72.85123, 19.10269), -- Vile Parle East residential centre
   -- South and central Mumbai
   ('Lower Parel', array['Lower Parel West']::text[], 72.83032, 19.00299), -- N674751026
   ('Worli', array['Worli Sea Face']::text[], 72.81787, 19.01174), -- N674855624
-  ('Dadar West', array['Dadar W']::text[], 72.83822, 19.02389), -- N631537707
+  ('Dadar West', array['Dadar W', 'Dadar']::text[], 72.83822, 19.02389), -- N631537707
   ('Dadar East', array['Dadar E']::text[], 72.84813, 19.01822), -- Dadar East residential centre
   ('Prabhadevi', array['Prabha Devi']::text[], 72.82796, 19.01488), -- N674751024
   ('Matunga', array['Matunga East']::text[], 72.85208, 19.02616), -- N1288965355
   ('Mahim', array['Mahim West']::text[], 72.83983, 19.04231), -- N631525426
   ('Sion', array['Sion Mumbai']::text[], 72.86536, 19.04282), -- N537767524
   ('Chembur', array['Chembur East']::text[], 72.89797, 19.05482), -- N632314632
-  ('Ghatkopar West', array['Ghatkopar W']::text[], 72.90480, 19.08974), -- N1640260030
+  ('Ghatkopar West', array['Ghatkopar W', 'Ghatkopar']::text[], 72.90480, 19.08974), -- N1640260030
   ('Ghatkopar East', array['Ghatkopar E']::text[], 72.91232, 19.08334), -- N1640260029
   ('Kurla', array['Kurla East', 'Kurla West']::text[], 72.87658, 19.06860), -- N1366008926
   ('Vikhroli', array['Vikroli', 'Vikhroli East', 'Vikhroli West']::text[], 72.93552, 19.11726), -- N1640260042
   ('Kanjurmarg', array['Kanjur Marg']::text[], 72.92260, 19.12899), -- N1640273576
   ('Bhandup', array['Bhandup East', 'Bhandup West']::text[], 72.93395, 19.14626), -- N1640273573
-  ('Mulund West', array['Mulund W']::text[], 72.95120, 19.17197), -- N4306945142
+  ('Mulund West', array['Mulund W', 'Mulund']::text[], 72.95120, 19.17197), -- N4306945142
   ('Mulund East', array['Mulund E']::text[], 72.96104, 19.17047), -- N4306945141
   ('Wadala', array['Wadala East', 'Wadala West']::text[], 72.87593, 19.02692), -- N700688007
   ('Parel', array['Parel East']::text[], 72.84251, 19.00843), -- N1640253261
@@ -100,7 +107,7 @@ from private.cities c cross join (values
   ('Dahisar', array['Dahisar East', 'Dahisar West']::text[], 72.86406, 19.24869), -- N1640244270
   ('Mira Road', array['Mira Road East']::text[], 72.86965, 19.28265), -- Mira Road East residential centre
   -- Thane and Navi Mumbai
-  ('Thane West', array['Thane W']::text[], 72.97018, 19.19433), -- N619122241
+  ('Thane West', array['Thane W', 'Thane']::text[], 72.97018, 19.19433), -- N619122241
   ('Ghodbunder Road', array['Ghodbunder Road Thane', 'GB Road Thane']::text[], 72.96793, 19.25346), -- Ghodbunder Road at Waghbil
   ('Hiranandani Estate Thane', array['Hiranandani Estate']::text[], 72.98207, 19.25493), -- N13967298170
   ('Majiwada', array['Majiwada Thane']::text[], 72.97849, 19.21303), -- N1643429085
@@ -173,7 +180,7 @@ from private.cities c cross join (values
   ('Siruseri', array['Siruseri SIPCOT']::text[], 80.20343, 12.83677), -- N335755198
   ('Kelambakkam', array['Kelambakam']::text[], 80.21999, 12.78714), -- N297473137
   ('Padur', array['Padur OMR']::text[], 80.22404, 12.80522), -- N9942141872
-  ('OMR', array['Old Mahabalipuram Road', 'Rajiv Gandhi Salai']::text[], 80.23575, 12.94692), -- Old Mahabalipuram Road near Thoraipakkam
+  ('Old Mahabalipuram Road', array['OMR Road', 'OMR Chennai', 'Rajiv Gandhi Salai']::text[], 80.23575, 12.94692), -- Near Thoraipakkam
   ('ECR', array['East Coast Road Chennai']::text[], 80.25073, 12.90727), -- East Coast Road south of Injambakkam
   ('Neelankarai', array['Neelangarai']::text[], 80.25747, 12.94550), -- N306114285
   ('Palavakkam', array['Palavakkam ECR']::text[], 80.25603, 12.95999), -- N306113540
@@ -241,10 +248,10 @@ from private.cities c cross join (values
   ('Model Town Delhi', array['Model Town New Delhi']::text[], 77.18852, 28.70733), -- N2823844128
   ('Mukherjee Nagar', array['Mukherji Nagar']::text[], 77.21439, 28.71444), -- N13923360131
   ('Civil Lines Delhi', array['Civil Lines New Delhi']::text[], 77.22260, 28.68069), -- N10818928354
-  ('Kamla Nagar Delhi', array['Kamala Nagar Delhi']::text[], 77.20395, 28.68068), -- N2823928902
-  ('Mayur Vihar', array['Mayur Vihar Phase 1', 'Mayur Vihar Phase 2', 'Mayur Vihar Phase 3']::text[], 77.29263, 28.60986), -- N10815246204
+  ('Kamla Nagar Delhi', array['Kamala Nagar Delhi', 'Kamla Nagar New Delhi']::text[], 77.20395, 28.68068), -- N2823928902
+  ('Mayur Vihar', array['Mayur Vihar Phase 1', 'Mayur Vihar Phase 2', 'Mayur Vihar Phase 3', 'New Ashok Nagar']::text[], 77.29263, 28.60986), -- N10815246204
   ('Preet Vihar', array['Preet Vihar Delhi']::text[], 77.28993, 28.63538), -- N10815246199
-  ('Laxmi Nagar Delhi', array['Lakshmi Nagar Delhi']::text[], 77.27513, 28.63602), -- N10815246200
+  ('Laxmi Nagar Delhi', array['Lakshmi Nagar Delhi', 'Laxmi Nagar New Delhi']::text[], 77.27513, 28.63602), -- N10815246200
   ('Patparganj', array['Patpar Ganj']::text[], 77.29056, 28.61159), -- N2812726578
   ('IP Extension', array['I P Extension', 'Indraprastha Extension']::text[], 77.30676, 28.63052), -- N10815246198
   ('Shahdara', array['Shahdara Delhi']::text[], 77.29035, 28.67730), -- N944841270
@@ -271,7 +278,7 @@ from private.cities c cross join (values
   ('Nirvana Country', array['Nirvana Country Gurgaon']::text[], 77.06849, 28.41028), -- N10895371698
   ('Palam Vihar', array['Palam Vihar Gurugram']::text[], 77.03647, 28.51160), -- N325428810
   ('Udyog Vihar', array['Udyog Vihar Gurgaon']::text[], 77.08397, 28.50482), -- N325428704
-  ('MG Road Gurgaon', array['MG Road Gurugram', 'Gurgaon MG Road', 'Gurugram MG Road']::text[], 77.07888, 28.48016), -- MG Road between MG Road and Sikanderpur stations
+  ('MG Road Gurgaon', array['MG Road Gurugram', 'Gurgaon MG Road', 'Gurugram MG Road', 'MG Road Metro']::text[], 77.07888, 28.48016), -- MG Road between MG Road and Sikanderpur stations
   ('Sector 14 Gurgaon', array['Sector 14 Gurugram', 'Gurgaon Sector 14', 'Gurugram Sector 14']::text[], 77.04718, 28.47378), -- N312920687
   ('Sector 22 Gurgaon', array['Sector 22 Gurugram', 'Gurgaon Sector 22', 'Gurugram Sector 22']::text[], 77.06552, 28.50632), -- N2733423606
   ('Sector 23 Gurgaon', array['Sector 23 Gurugram', 'Gurgaon Sector 23', 'Gurugram Sector 23']::text[], 77.05301, 28.51032), -- N2733423609
@@ -287,7 +294,7 @@ from private.cities c cross join (values
   -- Noida, Greater Noida, Ghaziabad and Faridabad
   ('Sector 15 Noida', array['Noida Sector 15']::text[], 77.31140, 28.58429), -- Sector 15 residential centre
   ('Sector 18 Noida', array['Noida Sector 18']::text[], 77.32289, 28.57054), -- N10815305930
-  ('Sector 62 Noida', array['Noida Sector 62']::text[], 77.36435, 28.62114), -- N10811810934
+  ('Sector 62 Noida', array['Noida Sector 62', 'Electronic City Metro']::text[], 77.36435, 28.62114), -- N10811810934
   ('Sector 63 Noida', array['Noida Sector 63']::text[], 77.39030, 28.62114), -- Sector 63 industrial and office area
   ('Sector 75 Noida', array['Noida Sector 75']::text[], 77.37685, 28.57513), -- Sector 75 residential centre
   ('Sector 76 Noida', array['Noida Sector 76']::text[], 77.38237, 28.56725), -- Sector 76 residential centre
