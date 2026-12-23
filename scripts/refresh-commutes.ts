@@ -3,6 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 
 import { locations, provider, record, rows, type Route } from '../supabase/functions/_shared/commute-matrix.ts'
+import { cityOptions } from '../supabase/functions/_shared/geo-cities.ts'
 import { cityArgument } from './geo-city.ts'
 
 async function main() {
@@ -13,7 +14,7 @@ async function main() {
   const city = cityArgument(values.city, positionals)
   const [manifestPath, output, fixturePath] = positionals
   if (!manifestPath || !output || positionals.length > 3) {
-    throw new Error('Usage: node --experimental-strip-types scripts/refresh-commutes.ts [--city pune|bengaluru] manifest.json publish.sql [synthetic-responses.json]')
+    throw new Error(`Usage: node --experimental-strip-types scripts/refresh-commutes.ts [--city ${cityOptions}] manifest.json publish.sql [synthetic-responses.json]`)
   }
   const raw: unknown = JSON.parse((await readFile(manifestPath, 'utf8')).replace(/^\uFEFF/, ''))
   if (!record(raw)) throw new Error('Expected an office and locality manifest.')

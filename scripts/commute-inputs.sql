@@ -1,5 +1,5 @@
 -- Operator-only export. Defaults to Pune.
--- For Bengaluru, set PGOPTIONS='-c gharjanahai.commute_city=bengaluru' for the psql session.
+-- Set PGOPTIONS='-c gharjanahai.commute_city=hyderabad' to export Hyderabad.
 with city as (
   select id, slug from private.cities
   where slug = coalesce(nullif(current_setting('gharjanahai.commute_city', true), ''), 'pune')

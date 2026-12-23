@@ -1,6 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
-import { cityArgument, cityBounds } from './geo-city.ts'
+import { cities, cityOptions, type IngestCity } from '../supabase/functions/_shared/geo-cities.ts'
+import { cityArgument } from './geo-city.ts'
 
 type Point = { lon: number; lat: number }
 type Element = {
@@ -94,8 +95,8 @@ function readExtract(data: unknown) {
   return data.elements as Element[]
 }
 
-async function fetchExtract(city: keyof typeof cityBounds, output: string, retries = 0) {
-  const [west, south, east, north] = cityBounds[city]
+async function fetchExtract(city: IngestCity, output: string, retries = 0) {
+  const [west, south, east, north] = cities[city].bounds
   const midLat = (south + north) / 2
   const midLng = (west + east) / 2
   const quadrants = [
@@ -165,7 +166,7 @@ async function main() {
   const [source, output] = positionals
   if (values.fetch && positionals.length === 1 && source) return fetchExtract(city, source, retries)
   if (values.fetch || positionals.length !== 2 || !source || !output) {
-    throw new Error('Usage: import-pois.ts [--city pune|bengaluru] extract.json import.sql or --fetch [--city pune|bengaluru] extract.json')
+    throw new Error(`Usage: import-pois.ts [--city ${cityOptions}] extract.json import.sql or --fetch [--city ${cityOptions}] extract.json`)
   }
 
   const data: unknown = JSON.parse((await readFile(source, 'utf8')).replace(/^\uFEFF/, ''))
@@ -173,7 +174,7 @@ async function main() {
   if (typeof data === 'object' && data !== null && 'city' in data && data.city !== city) {
     throw new Error('Extract city does not match the requested city.')
   }
-  const rows = extract(elements, cityBounds[city])
+  const rows = extract(elements, cities[city].bounds)
   if (!rows.length || rows.length > 10_000) {
     throw new Error(`Expected between 1 and 10,000 supported amenities for ${city}.`)
   }

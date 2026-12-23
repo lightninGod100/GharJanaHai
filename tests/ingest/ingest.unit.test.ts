@@ -716,6 +716,32 @@ describe('ingest normalization', () => {
 })
 
 describe('Geoapify locality bounds', () => {
+  it('biases Hyderabad society geocoding and keeps its cache city-scoped', async () => {
+    const area = { id: 'hyd-gachibowli', name: 'Gachibowli', aliases: [], lng: 78.35196, lat: 17.44362 }
+    const point = [78.352, 17.444]
+    const rpc = vi.fn(async (name: string): Promise<unknown> => {
+      if (name === 'ingest_lookup_society') return { hit: false }
+      if (name === 'ingest_reserve_budget') return true
+      return 'hyd-society'
+    })
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+      features: [{ geometry: { coordinates: point }, properties: { rank: { confidence: 0.9 } } }],
+    }))
+    const pin = await resolvePin(area, 'Fixture Society', rpc, 'test-key', fetcher, 'fixture', [73.94, 18.55], 'hyderabad')
+
+    expect(pin).toEqual({ point, precision: 'exact_society', society_id: 'hyd-society' })
+    const query = new URL(String(fetcher.mock.calls[0]?.[0])).searchParams
+    expect(query.get('text')).toBe('Fixture Society, Gachibowli, Hyderabad, India')
+    expect(query.get('filter')).toBe('rect:78.15,17.2,78.73,17.65')
+    expect(query.get('bias')).toBe('proximity:78.35196,17.44362')
+    expect(rpc).toHaveBeenCalledWith('ingest_lookup_society', {
+      p_locality_id: 'hyd-gachibowli', p_norm_name: 'fixture', p_city: 'hyderabad',
+    })
+    expect(rpc).toHaveBeenCalledWith('ingest_cache_society', expect.objectContaining({
+      p_city: 'hyderabad', p_locality_id: 'hyd-gachibowli', p_miss: false,
+    }))
+  })
+
   it('caches a miss for an otherwise confident result more than 5 km away', async () => {
     const rpc = vi.fn(async (name: string): Promise<unknown> => {
       if (name === 'ingest_lookup_society') return { hit: false }
@@ -831,15 +857,21 @@ describe('ingest poll handler', () => {
     expect(providerFetch).toHaveBeenCalledTimes(2)
   })
 
-  it('routes clean wanted seekers to buddies and skips promotional posts', async () => {
+  it.each([
+    { city: undefined, area: locality },
+    { city: 'hyderabad', area: { id: 'hyd-gachibowli', name: 'Gachibowli', aliases: [], lng: 78.35196, lat: 17.44362 } },
+  ])('keeps wanted seeker routing scoped for city $city', async ({ city, area }) => {
     const secret = 'test-secret-for-ingest-poll-only'
-    const posts = ['Looking for a 1 BHK flat for rent in Kharadi', 'Looking for a 1 BHK flat for rent in Kharadi, join on below']
+    const posts = [
+      `Looking for a 1 BHK flat for rent in ${area.name}`,
+      `Looking for a 1 BHK flat for rent in ${area.name}, join on below`,
+    ]
     const html = posts.map((post, index) =>
       `<div data-post="test/${index + 1}"><time datetime="${date}"></time><div class="tgme_widget_message_text">${post}</div></div>`,
     ).join('')
     const extraction = {
       post_intent: 'wanted_seeker', category: 'flat', rent_basis: 'flat',
-      title: null, city: 'Pune', locality: 'Kharadi', society: null, phone: null, charges: [],
+      title: null, city: 'Pune', locality: area.name, society: null, phone: null, charges: [],
       household: {
         gender: 'female', furnishing: 'semi_furnished', diet: 'veg_only', vibe: 'peaceful',
         no_smoking: true, no_alcohol: null, attached_washroom: null,
@@ -850,9 +882,12 @@ describe('ingest poll handler', () => {
     const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
       const rpc = String(input).split('/').at(-1)
       const body = JSON.parse(String(init?.body))
-      if (rpc === 'ingest_localities') return Response.json([locality])
+      if (rpc === 'ingest_localities') {
+        expect(body).toEqual({ p_city: city ?? 'pune' })
+        return Response.json([area])
+      }
       if (rpc === 'ingest_claim_sources') return Response.json([{
-        source_id: 'source-id', run_id: 'run-id', handle: 'test', kind: 'tg_channel', config: {}, cursor: null,
+        source_id: 'source-id', run_id: 'run-id', handle: 'test', kind: 'tg_channel', city, config: {}, cursor: null,
       }])
       if (rpc === 'ingest_check_item') return Response.json({ duplicate: false, phone_clusters_30d: 0 })
       if (rpc === 'ingest_reserve_budget' || rpc === 'ingest_finish_run') return Response.json(true)
@@ -881,7 +916,8 @@ describe('ingest poll handler', () => {
     }))
     expect(await res.json()).toMatchObject({ skipped_items: 2, llm_calls: 2, errors: [] })
     expect(saveStage.mock.calls).toEqual([['rejected_intent'], ['rejected_intent']])
-    expect(upsert).toHaveBeenCalledExactlyOnceWith({
+    if (city === 'hyderabad') expect(upsert).not.toHaveBeenCalled()
+    else expect(upsert).toHaveBeenCalledExactlyOnceWith({
       display_name: 'Female seeker', role_blurb: 'Looking for 1 BHK in Kharadi',
       preferred_areas: ['Kharadi'], budget_max_inr: null, move_in: 'Flexible', gender: 'female',
       tags: ['Semi-furnished', 'Veg only', 'Peaceful', 'Non-smoker'],

@@ -11,13 +11,13 @@ export function record(value: unknown): value is Record<string, unknown> {
 
 export function locations(input: unknown, label: string): Location[] {
   const ids = new Set<string>()
-  if (!Array.isArray(input) || !input.length) throw new Error(`No ${label} in the Pune manifest.`)
+  if (!Array.isArray(input) || !input.length) throw new Error(`No ${label} in the commute manifest.`)
   return input.map((location: unknown) => {
     if (!record(location) || typeof location.id !== 'string' ||
       !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(location.id) ||
       ids.has(location.id) || !Array.isArray(location.point) || location.point.length !== 2 ||
       !location.point.every(Number.isFinite) || Math.abs(location.point[0]) > 180 || Math.abs(location.point[1]) > 90) {
-      throw new Error(`Invalid or duplicate ${label} in the Pune manifest.`)
+      throw new Error(`Invalid or duplicate ${label} in the commute manifest.`)
     }
     ids.add(location.id)
     return { id: location.id, point: [location.point[0], location.point[1]] }

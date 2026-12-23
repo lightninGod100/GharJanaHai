@@ -1,3 +1,4 @@
+import { cities, type IngestCity } from '../geo-cities.ts'
 import { isRecord } from '../import-gateway.ts'
 import { normSocietyName, sha256Hex, type Locality } from './normalize.ts'
 
@@ -5,12 +6,7 @@ export type Rpc = (name: string, params?: object) => Promise<unknown>
 type Point = [number, number]
 type Pin = { point: Point; precision: 'approx_area' | 'exact_society'; society_id: string | null }
 
-const cities = {
-  pune: { name: 'Pune', bounds: [73.59, 18.35, 74.16, 18.76] },
-  bengaluru: { name: 'Bengaluru', bounds: [77.40, 12.75, 77.85, 13.20] },
-} as const
-
-export type IngestCity = keyof typeof cities
+export type { IngestCity } from '../geo-cities.ts'
 
 function isNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)

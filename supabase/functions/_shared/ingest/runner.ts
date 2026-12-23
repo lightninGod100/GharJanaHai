@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
+import { cities, isIngestCity } from '../geo-cities.ts'
 import { extractProvider } from '../extract-provider.ts'
 import { isRecord } from '../import-gateway.ts'
 import {
@@ -59,16 +60,21 @@ type ItemStage = 'duplicate' | 'skipped_prefilter' | 'rejected_intent' | 'extrac
 
 type ItemResult = { stage: ItemStage; listingId?: string; held?: boolean }
 
-const cityMentions = { pune: /\b(?:pune|pcmc)\b/, bengaluru: /\b(?:bengaluru|bangalore|blr)\b/ }
+const cityMentions: Record<IngestCity, RegExp> = {
+  pune: /\b(?:pune|pcmc)\b/,
+  bengaluru: /\b(?:bengaluru|bangalore|blr)\b/,
+  hyderabad: /\b(?:hyderabad|cyberabad|secunderabad|hyd)\b/,
+}
+const captureCityNames = new RegExp(Object.values(cityMentions).map(pattern => pattern.source).join('|'), 'g')
 
 function isWrongCaptureCity(text: string, city: IngestCity, localities: Locality[], otherLocalities: Locality[]) {
-  const otherCity = city === 'pune' ? 'bengaluru' : 'pune'
   // PCMC is also a locality alias. Count city names as city evidence once, so they
   // cannot override a more specific locality when a post mentions both cities.
-  const localityText = text.replace(/\b(?:pune|pcmc|bengaluru|bangalore|blr)\b/g, ' ')
+  const localityText = text.replace(captureCityNames, ' ')
   if (matchLocality(localityText, localities)) return false
   return matchLocality(localityText, otherLocalities) !== null ||
-    (cityMentions[otherCity].test(text) && !cityMentions[city].test(text))
+    (!cityMentions[city].test(text) &&
+      Object.entries(cityMentions).some(([slug, pattern]) => slug !== city && pattern.test(text)))
 }
 
 const encoder = new TextEncoder()
@@ -107,7 +113,7 @@ function keyValue(value: unknown): value is string | number {
 function isSource(value: unknown): value is Source {
   return isRecord(value) && typeof value.run_id === 'string' && typeof value.source_id === 'string' &&
     typeof value.handle === 'string' && typeof value.kind === 'string' && isRecord(value.config) &&
-    (value.city === undefined || value.city === 'pune' || value.city === 'bengaluru') &&
+    (value.city === undefined || isIngestCity(value.city)) &&
     (value.cursor === null || (isRecord(value.cursor) && keyValue(value.cursor.last_id)))
 }
 
@@ -356,14 +362,15 @@ export function createIngestProcessor(config: IngestConfig) {
     // Persist only the mapped fields. The provider's free-form title, phone and evidence are not stored.
     const extracted = { extraction, usage, flags }
     if (extraction.post_intent !== 'rent_offer') {
-      if (extraction.post_intent === 'wanted_seeker' && flags.length === 0 && candidate.canonical_url &&
+      // Search buddies have their own public feed. Keep Hyderabad captures private during the listing rollout.
+      if (source.city !== 'hyderabad' && extraction.post_intent === 'wanted_seeker' && flags.length === 0 && candidate.canonical_url &&
         !/join\s+on\s+below|जॉइन\s+करा|telegram\s+link/i.test(text)) {
         const locality = matchLocality(extraction.locality ?? '', localities) ?? matchLocality(text, localities)
         if (locality) {
           const { gender, furnishing, diet, vibe, no_smoking } = extraction.household
           const housing = extraction.bhk !== null ? layoutLabel(extraction.bhk, text) : extraction.category === 'pg' ? 'PG' : 'room/flat'
           await rpc('upsert_ingested_buddy', { p_input: {
-            display_name: gender === 'female' ? 'Female seeker' : gender === 'male' ? 'Male seeker' : (source.city === 'bengaluru' ? 'Bengaluru renter' : 'Pune renter'),
+            display_name: gender === 'female' ? 'Female seeker' : gender === 'male' ? 'Male seeker' : cities[source.city ?? 'pune'].name + ' renter',
             role_blurb: `Looking for ${housing} in ${locality.name}`,
             preferred_areas: [locality.name],
             budget_max_inr: getRent(extraction.charges),
