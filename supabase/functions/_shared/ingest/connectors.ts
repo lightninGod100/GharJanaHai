@@ -284,29 +284,38 @@ function itemListEntries(value: unknown): unknown[] {
   return Array.isArray(value['@graph']) ? value['@graph'].flatMap(itemListEntries) : []
 }
 
-function parseNoBroker(html: string, access: string, today: string, defaultCategory: Category = 'flat'): RawCandidate[] {
+function parseNoBroker(
+  html: string, access: string, today: string, defaultCategory: Category = 'flat', listingPath?: RegExp,
+): RawCandidate[] {
   const items: RawCandidate[] = []
   const brokerage = {
     type: 'brokerage', state: 'zero', amount_inr: null, due: null,
     multiplier_months: null, multiplier_basis: null, first_payment_at_signing: null,
   }
   const rentBasis = defaultCategory === 'pg' ? 'bed' : defaultCategory
-  const entries = jsonScripts(html, (tag) => attr(tag, 'type').toLowerCase() === 'application/ld+json').flatMap(itemListEntries)
+  const scripts = jsonScripts(html, (tag) => attr(tag, 'type').toLowerCase() === 'application/ld+json')
+  const itemList = scripts.flatMap(itemListEntries)
+  // On the Bengaluru flats search, Apartment names can be street addresses.
+  const entries = itemList.length || defaultCategory !== 'flat' || !listingPath ? itemList
+    : scripts.flat().filter((entry) => isRecord(entry) && entry['@type'] === 'Apartment')
   for (const entry of entries) {
     if (!isRecord(entry)) continue
     const item = isRecord(entry.item) ? entry.item : entry
     const url = textValue(item.url ?? item['@id'] ?? entry.item)
     const path = url.match(/^https:\/\/(?:www\.)?nobroker\.in(\/property\/[^\s?#]+\/detail)\/?(?:[?#].*)?$/i)?.[1]
-    if (!path || path.length > 480) continue
-    const title = textValue(item.name) || textValue(entry.name)
-    const slug = decodeEntities(path.split('/')[2]?.replace(/-/g, ' ') ?? '')
+    if (!path || path.length > 480 || (listingPath && !listingPath.test(path))) continue
+    const description = textValue(item.description)
+    const title = (itemList.length ? textValue(item.name) : description) || textValue(entry.name)
+    const listingSlug = path.split('/').at(-3) ?? ''
+    const slug = decodeEntities(listingSlug.replace(/-+/g, ' '))
     const rent = rentAmount(path.match(/-for-rs-(\d+)(?=\/|[-_]|$)/i)?.[1])
     const scope = title.match(/\bin\s+(.+?)\s+for\s+rent\s+in\s+(.+)$/i)
-    const locality = scope?.[2] ?? title.match(/\bfor\s+rent\s+in\s+(.+)$/i)?.[1] ?? slug
+    const locality = (scope?.[2] ?? title.match(/\bfor\s+rent\s+in\s+(.+)$/i)?.[1])
+      ?.replace(/(?:,\s*|\s+)(?:bangalore|bengaluru)$/i, '') ?? noBrokerSlugLocality(listingSlug) ?? slug
     const externalId = path.split('/').at(-2) ?? path
     items.push({
       external_id: externalId, canonical_url: 'https://www.nobroker.in' + path, posted_at: today, access,
-      raw_text: [normalizeLayoutTitle(title || slug, bhkFromText(title)), rent === null ? '' : 'Rent: ₹' + rent, textValue(item.description)]
+      raw_text: [normalizeLayoutTitle(title || slug, bhkFromText(title)), rent === null ? '' : 'Rent: ₹' + rent, description === title ? '' : description]
         .filter(Boolean).join('\n'),
       structured: {
         post_intent: 'rent_offer', category: defaultCategory, rent_basis: rentBasis,
@@ -322,12 +331,12 @@ function parseNoBroker(html: string, access: string, today: string, defaultCateg
 
   const seen = new Set<string>()
   for (const [path] of html.matchAll(/\/property\/[^\s"'<>?#]+\/detail\b/g)) {
-    if (path.length > 480 || seen.has(path)) continue
+    if (path.length > 480 || seen.has(path) || (listingPath && !listingPath.test(path))) continue
     seen.add(path)
     const parts = path.split('/')
     const externalId = parts.at(-2) ?? path
     const slug = parts.at(-3) ?? ''
-    const locality = slug.match(/-in-+(.+?)(?:-pune)?-for-rs-/i)?.[1]?.replace(/[-\s]+/g, ' ').trim() || null
+    const locality = noBrokerSlugLocality(slug)
     const audience = slug.match(/-for-(girls|boys|female|male|anyone|unisex)-/i)?.[1]?.toLowerCase()
     const gender = genderFrom(audience === 'girls' ? 'female' : audience === 'boys' ? 'male' : audience === 'anyone' ? 'any' : audience)
     const title = defaultCategory === 'pg' && locality
@@ -346,6 +355,11 @@ function parseNoBroker(html: string, access: string, today: string, defaultCateg
     if (items.length === 20) break
   }
   return items
+}
+
+function noBrokerSlugLocality(slug: string) {
+  return slug.match(/-in-+(.+?)(?:-+(?:pune|bangalore|bengaluru))?-for-rs-/i)?.[1]
+    ?.replace(/[-\s]+/g, ' ').trim() || null
 }
 
 function magicBricksHtmlPhotos(html: string) {
@@ -651,6 +665,9 @@ async function fetchRentMeUpDetails(
   return { status: 'ok', httpStatus, items, skippedItems, failedItems, duplicateItems: links.length - pending.length }
 }
 
+const noBrokerAccess = 'Login required on NoBroker'
+const noBrokerBengaluruListingPath = /-(?:bangalore|bengaluru)-for-rs-[^/]+\/[^/]+\/detail$/i
+
 const portal = {
   flatmate_pune: {
     url: 'https://www.flatmate.in/flats-for-rent-in-pune', localityPath: /^\/flats-for-rent-in-[a-z]+(?:-[a-z]+)*-pune$/, access: 'Login required on FlatMate.in', parse: parseFlatMate,
@@ -660,11 +677,19 @@ const portal = {
     parse: (html: string, access: string, today: string) => parseFlatMate(html, access, today, 'pg'),
   },
   nobroker_pune: {
-    url: 'https://www.nobroker.in/flats-for-rent-in-pune_pune', pageParam: 'pageNo', access: 'Login required on NoBroker', parse: parseNoBroker,
+    url: 'https://www.nobroker.in/flats-for-rent-in-pune_pune', pageParam: 'pageNo', access: noBrokerAccess, parse: parseNoBroker,
   },
   nobroker_pg_pune: {
-    url: 'https://www.nobroker.in/pg-in-pune_pune', localityPath: /^\/pg-in-[a-z]+(?:_[a-z]+)*_pune$/, access: 'Login required on NoBroker',
+    url: 'https://www.nobroker.in/pg-in-pune_pune', localityPath: /^\/pg-in-[a-z]+(?:_[a-z]+)*_pune$/, access: noBrokerAccess,
     parse: (html: string, access: string, today: string) => parseNoBroker(html, access, today, 'pg'),
+  },
+  nobroker_bengaluru: {
+    url: 'https://www.nobroker.in/flats-for-rent-in-bangalore_bangalore', pageParam: 'pageNo', access: noBrokerAccess,
+    parse: (html: string, access: string, today: string) => parseNoBroker(html, access, today, 'flat', noBrokerBengaluruListingPath),
+  },
+  nobroker_pg_bengaluru: {
+    url: 'https://www.nobroker.in/pg-in-bangalore_bangalore', localityPath: /^\/pg-in-[a-z]+(?:_[a-z]+)*_bangalore$/, access: noBrokerAccess,
+    parse: (html: string, access: string, today: string) => parseNoBroker(html, access, today, 'pg', noBrokerBengaluruListingPath),
   },
   magicbricks_pune: {
     url: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune',

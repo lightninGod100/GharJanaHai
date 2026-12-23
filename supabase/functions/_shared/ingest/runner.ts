@@ -503,6 +503,7 @@ export function createIngestPollHandler(config: IngestConfig) {
     let cursor: Cursor | null = null
     let olderPage = false
     const stages: Partial<Record<ItemStage, number>> = {}
+    const invalidNoBrokerCity = /^nobroker_(?:pg_)?bengaluru$/.test(source.handle) && source.city !== 'bengaluru'
     async function alreadyIngested(ids: string[]) {
       const checks = await Promise.all(ids.map(async id => {
         const result = await rpc('ingest_check_item', {
@@ -514,6 +515,7 @@ export function createIngestPollHandler(config: IngestConfig) {
       return new Set(checks.filter((id): id is string => id !== null))
     }
     try {
+      if (invalidNoBrokerCity) throw new Error('NoBroker Bengaluru source has an invalid city')
       if (!['tg_channel', 'portal_search', 'reddit_api'].includes(source.kind)) {
         throw new Error('Unsupported pull source kind')
       }
@@ -586,9 +588,10 @@ export function createIngestPollHandler(config: IngestConfig) {
         }
         if (processed === result.items.length && result.nextCursor) cursor = result.nextCursor
       }
-    } catch {
+    } catch (error) {
       status = budgetSignal.aborted || Object.keys(stages).length ? 'partial' : 'failed'
-      stats.error = budgetSignal.aborted ? 'Ingest processing time budget reached' : 'Ingest item processing failed'
+      stats.error = invalidNoBrokerCity && error instanceof Error ? error.message
+        : budgetSignal.aborted ? 'Ingest processing time budget reached' : 'Ingest item processing failed'
     }
 
     if (pauseReason) {

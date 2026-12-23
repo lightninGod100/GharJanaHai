@@ -24,6 +24,150 @@ const noBroker = '<script type="application/ld+json">' + JSON.stringify({
   }],
 }) + '</script>'
 
+const noBrokerBengaluruFlats = 'https://www.nobroker.in/flats-for-rent-in-bangalore_bangalore'
+const noBrokerBengaluruPgs = 'https://www.nobroker.in/pg-in-bangalore_bangalore'
+const noBrokerBengaluruPgLocality = 'https://www.nobroker.in/pg-in-hsr_layout_bangalore'
+const noBrokerBengaluruFlatUrl = 'https://www.nobroker.in/property/2-bhk-apartment-for-rent-in-hsr-layout-bangalore-for-rs-22000/flat/detail'
+const noBrokerBengaluruPgUrl = 'https://www.nobroker.in/property/pg/pg-hostel-for-boys-in-hsr-layout-bangalore-for-rs-7000/pg/detail'
+
+describe('NoBroker Bengaluru', () => {
+  it('parses flat JSON-LD in both the live Apartment format and ItemList format', async () => {
+    const title = '2 BHK Flat In Example Residency for Rent In HSR Layout'
+    for (const data of [
+      [{ '@type': 'Residence' }, { '@type': 'Apartment', url: noBrokerBengaluruFlatUrl, name: '4th Cross', description: title }],
+      { '@type': 'ItemList', itemListElement: [{ item: { url: noBrokerBengaluruFlatUrl, name: title + ', Bangalore' } }] },
+    ]) {
+      const result = await fetchPortalSearch('nobroker_bengaluru', { url: noBrokerBengaluruFlats }, async () =>
+        new Response('<script type="application/ld+json">' + JSON.stringify(data) + '</script>'),
+      )
+      expect(result).toMatchObject({ status: 'ok', items: [{
+        canonical_url: noBrokerBengaluruFlatUrl,
+        structured: {
+          category: 'flat', locality: 'HSR Layout', society: 'Example Residency', bhk: 2,
+          charges: expect.arrayContaining([expect.objectContaining({ type: 'rent', amount_inr: 22000 })]),
+        },
+      }] })
+    }
+  })
+
+  it('fetches Bengaluru PG locality URLs and strips both city suffixes from HTML detail slugs', async () => {
+    const second = noBrokerBengaluruPgUrl.replace('-bangalore-', '--bengaluru-').replace('/pg/detail', '/second/detail')
+    const wrongCity = noBrokerBengaluruPgUrl.replace('-bangalore-', '-pune-').replace('/pg/detail', '/wrong-city/detail')
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('<a href="' + noBrokerBengaluruPgUrl + '">PG</a>'))
+      .mockResolvedValueOnce(new Response('<a href="' + second + '">PG</a><a href="' + wrongCity + '">PG</a>'))
+    const result = await fetchPortalSearch('nobroker_pg_bengaluru', {
+      url: noBrokerBengaluruPgs, urls: [noBrokerBengaluruPgLocality],
+    }, fetcher)
+    expect(fetcher.mock.calls.map(([url]) => url)).toEqual([noBrokerBengaluruPgs, noBrokerBengaluruPgLocality])
+    expect(result.items.map(item => [item.canonical_url, item.structured?.locality, item.structured?.category]))
+      .toEqual([[noBrokerBengaluruPgUrl, 'hsr layout', 'pg'], [second, 'hsr layout', 'pg']])
+  })
+
+  it.each([
+    ['nobroker_bengaluru', { url: 'https://www.nobroker.in/flats-for-rent-in-pune_pune' }],
+    ['nobroker_bengaluru', { url: 'https://example.invalid/flats-for-rent-in-bangalore_bangalore' }],
+    ['nobroker_pg_bengaluru', { urls: ['https://www.nobroker.in/pg-in-kharadi_pune'] }],
+    ['nobroker_pg_bengaluru', { urls: ['https://www.nobroker.in/property/pg-in-hsr_layout_bangalore'] }],
+  ])('rejects a search URL outside %s scope before fetching', async (handle, config) => {
+    const fetcher = vi.fn<typeof fetch>()
+    expect(await fetchPortalSearch(handle, config, fetcher)).toMatchObject({ error: 'Invalid portal search URL' })
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    {
+      portalHandle: 'nobroker_bengaluru', category: 'flat', detail: noBrokerBengaluruFlatUrl,
+      urls: [noBrokerBengaluruFlats, noBrokerBengaluruFlats + '?pageNo=2', noBrokerBengaluruFlats + '?pageNo=3'],
+      config: { max_pages: 3 },
+    },
+    {
+      portalHandle: 'nobroker_pg_bengaluru', category: 'pg', detail: noBrokerBengaluruPgUrl,
+      urls: [noBrokerBengaluruPgs, noBrokerBengaluruPgLocality, 'https://www.nobroker.in/pg-in-whitefield_bangalore'],
+      config: { max_pages: 1, urls: [noBrokerBengaluruPgLocality, 'https://www.nobroker.in/pg-in-whitefield_bangalore'] },
+    },
+  ])('routes and caps $portalHandle at 40 new items per expanded run', async ({ portalHandle, category, detail, urls, config }) => {
+    const area = { id: 'blr-hsr-layout', name: 'HSR Layout', aliases: [], lng: 77.64, lat: 12.91 }
+    const save = vi.fn()
+    const secret = 'test-secret-for-ingest-poll-only'
+    const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const rpc = String(input).split('/').at(-1)
+      const body = JSON.parse(String(init?.body))
+      if (rpc === 'ingest_claim_sources') return Response.json([{
+        source_id: portalHandle, run_id: 'run-id', kind: 'portal_search',
+        handle: portalHandle, city: 'bengaluru', config, cursor: null,
+      }])
+      if (rpc === 'ingest_localities') return Response.json(body.p_city === 'bengaluru' ? [area] : [locality])
+      if (rpc === 'ingest_check_item') return Response.json({ duplicate: false, phone_clusters_30d: 0 })
+      if (rpc === 'ingest_save_item') {
+        save(body.p_item)
+        return Response.json({ stage: body.p_item.stage })
+      }
+      if (rpc === 'ingest_finish_run') return Response.json(true)
+      if (rpc === 'ingest_purge_expired') return Response.json(0)
+      throw new Error('Unexpected RPC: ' + rpc)
+    })
+    const providerFetch = vi.fn<typeof fetch>(async input => {
+      const page = urls.indexOf(String(input))
+      const links = Array.from({ length: page < 2 ? 20 : 1 }, (_, index) => {
+        const url = detail.replace(/[^/]+\/detail$/, `listing-${page}-${index}/detail`)
+        return '<a href="' + url + '">Listing</a>'
+      })
+      return new Response(links.join(''))
+    })
+    const handle = createIngestPollHandler({
+      url: 'https://abcdefghijklmnopqrst.supabase.co', serviceKey: 'test-key', invocationSecret: secret,
+      phonePepper: 'unit-test-pepper', backendFetch, providerFetch,
+    })
+    const response = await handle(new Request('https://test.example/ingest-poll', {
+      method: 'POST', headers: { 'x-ingest-secret': secret },
+    }))
+
+    expect(await response.json()).toMatchObject({ fetched: 41, new_items: 40, llm_calls: 0, runs: [{ status: 'partial', finalized: true }] })
+    expect(providerFetch.mock.calls.map(([url]) => url)).toEqual(urls)
+    expect(save).toHaveBeenCalledTimes(40)
+    for (const [item] of save.mock.calls) {
+      expect(item).toMatchObject({
+        source_id: portalHandle, stage: 'queued', locality_id: area.id,
+        preview: { category, locality_id: area.id, precision: 'approx_area' },
+      })
+      const [lng, lat] = item.preview.point
+      expect(Math.abs(lng - area.lng)).toBeLessThanOrEqual(0.002)
+      expect(Math.abs(lat - area.lat)).toBeLessThanOrEqual(0.002)
+    }
+    const localityRequests = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_localities'))
+    expect(localityRequests.map(([, init]) => JSON.parse(String(init?.body)))).toEqual([{ p_city: 'bengaluru' }])
+  })
+
+  it.each(['nobroker_bengaluru', 'nobroker_pg_bengaluru'])('fails a %s claim assigned to Pune before collecting', async portalHandle => {
+    const secret = 'test-secret-for-ingest-poll-only'
+    const backendFetch = vi.fn<typeof fetch>(async input => {
+      const rpc = String(input).split('/').at(-1)
+      if (rpc === 'ingest_claim_sources') return Response.json([{
+        source_id: 'wrong-city-source', run_id: 'run-id', kind: 'portal_search',
+        handle: portalHandle, city: 'pune', config: {}, cursor: null,
+      }])
+      if (rpc === 'ingest_finish_run') return Response.json(true)
+      if (rpc === 'ingest_purge_expired') return Response.json(0)
+      throw new Error('Unexpected RPC: ' + rpc)
+    })
+    const providerFetch = vi.fn<typeof fetch>()
+    const handle = createIngestPollHandler({
+      url: 'https://abcdefghijklmnopqrst.supabase.co', serviceKey: 'test-key', invocationSecret: secret,
+      phonePepper: 'unit-test-pepper', backendFetch, providerFetch,
+    })
+    const response = await handle(new Request('https://test.example/ingest-poll', {
+      method: 'POST', headers: { 'x-ingest-secret': secret },
+    }))
+    expect(await response.json()).toMatchObject({ runs: [{
+      status: 'failed', finalized: true, fetched: 0, error: 'NoBroker Bengaluru source has an invalid city',
+    }] })
+    expect(providerFetch).not.toHaveBeenCalled()
+    expect(backendFetch.mock.calls.map(([url]) => String(url).split('/').at(-1)))
+      .toEqual(['ingest_claim_sources', 'ingest_finish_run', 'ingest_purge_expired'])
+  })
+})
+
 const magicBricksUrl = 'https://www.magicbricks.com/propertyDetails/3-BHK-1500-Sq-ft-Multistorey-Apartment-FOR-Rent-Viman-Nagar-in-Pune&id=4d423834393032333837'
 const magicBricks = '<script type="application/ld+json">' + JSON.stringify({
   '@type': 'ItemList',
