@@ -1,4 +1,5 @@
 import { supabase } from '../supabase'
+import type { CitySlug } from '../cities'
 import type { Charge,RentBasis } from '../domain/costs'
 import type { Category, Platform } from '../discover/catalog'
 
@@ -11,11 +12,11 @@ export type QueueItem=ShareStatus & {
   preview:PublicPreview; input_kind:string; flags:string[]; reviewer_contact:string|null; claimable:boolean;
   duplicates:{id:string;title:string}[];
   platform:Platform;source_label:string|null;locality_name:string|null;canonical_url:string|null;
-  posted_at:string|null;created_at:string;is_test?:boolean;
+  posted_at:string|null;created_at:string;is_test?:boolean;city?:CitySlug|null;
 }
 export type ReportKind='claim'|'taken'|'remove'
-export type ListingReport={id:string;listing_id:string;kind:ReportKind;title:string;reason:string|null;is_test?:boolean}
-export type IncompleteIngest={id:string;source:string;canonical_url:string|null;flags:string[];seen_at:string;excerpt:string|null;is_test?:boolean}
+export type ListingReport={id:string;listing_id:string;kind:ReportKind;title:string;reason:string|null;is_test?:boolean;city?:CitySlug|null}
+export type IncompleteIngest={id:string;source:string;canonical_url:string|null;flags:string[];seen_at:string;excerpt:string|null;is_test?:boolean;city:CitySlug}
 export type Location={id:string;name:string;point:[number,number]|null}
 export type PgPlace={id:string;title:string;locality_id:string;point:[number,number]}
 
@@ -30,24 +31,31 @@ async function call<T>(name:string,args:Record<string,unknown>,signal?:AbortSign
 export const isCurator=(signal?:AbortSignal)=>call<boolean>('curation_role',{},signal)
 export type QueueStatus = 'pending' | 'needs_changes' | 'approved' | 'dismissed' | 'expired'
 export type QueueCursor = { created_at: string; id: string }
-export type QueueFilters = { status: QueueStatus; q?: string; platform?: Platform; flag?: string; show_test?: boolean }
+export type QueueFilters = { status: QueueStatus; q?: string; platform?: Platform; city?: CitySlug; flag?: string; show_test?: boolean }
+type CityCount = { city: CitySlug; count: number }
+type CityQueue<T> = { items: T[]; filtered_total: number; available_cities: CityCount[] }
 export type QueuePage = {
   items: QueueItem[]
   next_cursor: QueueCursor | null
   counts: Record<Exclude<QueueStatus, 'dismissed' | 'expired'> | 'filtered_total', number> & { dismissed?: number; expired?: number }
   available_flags: { flag: string; count: number }[]
   available_platforms?: { platform: Platform; count: number }[]
+  available_cities?: CityCount[]
 }
 type CurationDetail = Pick<QueueItem, 'id' | 'canonical_url' | 'source_label' | 'platform' | 'posted_at' | 'created_at' | 'reviewer_contact'> & {
   raw_text: string | null
 }
 
 export const curationKey = (owner: string) => ['hunt', owner, 'curation-v2']
-export const reportOptions = (owner: string, includeTest?: boolean) => ({
-  queryKey: includeTest === undefined ? ['hunt', owner, 'reports'] : ['hunt', owner, 'reports', includeTest],
-  queryFn: ({ signal }: { signal: AbortSignal }) => includeTest === undefined
-    ? getReports(signal)
-    : call<ListingReport[]>('dev_listing_report_queue', { p_include_test: includeTest }, signal),
+export const reportOptions = (owner: string, includeTest?: boolean, city?: CitySlug) => ({
+  queryKey: includeTest === undefined ? ['hunt', owner, 'reports'] : ['hunt', owner, 'reports', includeTest, city],
+  queryFn: async ({ signal }: { signal: AbortSignal }): Promise<CityQueue<ListingReport>> => {
+    if (includeTest !== undefined) {
+      return call('dev_listing_report_queue', { p_include_test: includeTest, p_city: city ?? null }, signal)
+    }
+    const items = await getReports(signal)
+    return { items, filtered_total: items.length, available_cities: [] }
+  },
   staleTime: 0,
   refetchOnWindowFocus: true,
   retry: false as const,
@@ -56,8 +64,8 @@ export const getQueue = (filters: QueueFilters, cursor: QueueCursor | null, sign
   call<QueuePage>('list_curation_v2', { p_query: { ...filters, cursor } }, signal)
 export const getCurationDetail = (id: string, signal?: AbortSignal) =>
   call<CurationDetail | null>('get_curation_detail', { p_request_id: id }, signal)
-export const getIncompleteIngest=(includeTest: boolean, signal?:AbortSignal)=>
-  call<IncompleteIngest[]>('curator_incomplete_ingest',{ p_include_test: includeTest },signal)
+export const getIncompleteIngest = (includeTest: boolean, city: CitySlug | undefined, signal?: AbortSignal) =>
+  call<CityQueue<IncompleteIngest>>('curator_incomplete_ingest', { p_include_test: includeTest, p_city: city ?? null }, signal)
 export const getShare=(lead:string,signal?:AbortSignal)=>call<ShareStatus|null>('share_status',{p_lead:lead},signal)
 export const curationLocalities=(signal?:AbortSignal)=>call<Location[]>('tenant_localities',{},signal)
 export const pgPlaces=(locality:string,signal?:AbortSignal)=>call<PgPlace[]>('curation_pg_places',{p_locality:locality},signal)

@@ -50,6 +50,32 @@ it('hides synthetic submissions from the queue and facets until opted in', async
   }
 }, 90_000)
 
+it('filters manual submissions by city and keeps the other city available', async () => {
+  const { session } = await auth('CURATOR')
+  const title = '[Test] City queue ' + randomUUID()
+  const ids = [randomUUID(), randomUUID()]
+  fixtureQuery(`insert into private.share_requests (id, owner_id, create_key, state, input_kind, preview)
+    select fixture.id, '${session.user.id}', gen_random_uuid(), 'pending', 'paste',
+      jsonb_build_object('title', '${title}', 'locality_id', locality.id)
+    from (values ('${ids[0]}'::uuid, 'pune'), ('${ids[1]}'::uuid, 'bengaluru')) fixture(id, city)
+    join private.cities c on c.slug = fixture.city
+    cross join lateral (select id from private.localities where city_id = c.id order by id limit 1) locality`)
+  try {
+    const response = await rpc('list_curation_v2', {
+      p_query: { status: 'pending', q: title, show_test: true, city: 'pune' },
+    }, session.access_token)
+    expect(response.status).toBe(200)
+    expect(response.data.items).toEqual([expect.objectContaining({ id: ids[0], city: 'pune' })])
+    expect(response.data.counts.filtered_total).toBe(1)
+    expect(response.data.available_cities).toEqual(expect.arrayContaining([
+      { city: 'pune', count: 1 }, { city: 'bengaluru', count: 1 },
+    ]))
+  } finally {
+    fixtureQuery(`delete from private.share_requests where id in ('${ids[0]}', '${ids[1]}')
+      and owner_id = '${session.user.id}'`)
+  }
+}, 90_000)
+
 it('moves stale pending and needs-changes submissions into the expired queue', async () => {
   const { session } = await auth('CURATOR')
   const title = '[Test] Expired queue ' + randomUUID()

@@ -2,6 +2,22 @@
 
 Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Check the participant kit for the required submission format. [Official event page](https://www.geeksforgeeks.org/build-with-codex)
 
+## 2026-12-23 R2 storage for ingested photos
+
+- Chrome capture and enrichment use a single R2 object for both image sizes when R2 credentials are present. The frontend, expiry workers, and daily moderation scan handle R2 and legacy Supabase keys. The existing database schema and response headers support both formats.
+- Local verification passed TypeScript, the production build, changed-file ESLint, and 246 focused Vitest tests across four files. Tests covered the SigV4 request, rollback, mixed cleanup and retries, moderation reads, and public URLs. Vite reported its existing large-chunk warning. Live R2 writes and production rollout remain pending.
+
+## 2026-12-23 Curation city filter
+
+- Added a URL-backed City filter alongside Platform. It uses the shared Pune, Bengaluru, and Hyderabad names and stays active on Incomplete and Reports. The queue RPC returns city facets and city slugs. Incomplete applies city before its 100-row limit. Existing RPC callers can still omit city.
+- Disposable PostgreSQL 17.5 with PostGIS 3.5.3 replayed the migration twice and verified all three cities, tab and facet counts, cursor pagination, test-data visibility, legacy calls, and permissions. Chromium passed both local scenarios against that database at 1440px and 390px with zero horizontal overflow. TypeScript, the production build, changed-file ESLint, and 42 focused Vitest tests passed.
+- The new hosted Dev SQL test reproduced the original behavior with disposable fixtures, which were cleaned up. The hosted green run awaits the migration. The frontend and migration are local.
+
+## 2026-12-23 Listing photo selection
+
+- Chrome capture and portal enrichment check up to six candidates and attach the first safe indoor photo scoring at least 3/5. When no indoor photo qualifies, they attach the highest-scoring safe property photo, including a sole society gate. The shared check rejects flyers, screenshots, maps, and low-quality photos. Both paths continue past individually flagged images.
+- The focused run reproduced five failures before implementation. All 136 tests passed afterward across the two ingest files, including room preference, exterior fallback, the six-candidate limit, and flyer rejection. Verification was local.
+
 ## 2026-12-23 Bengaluru public discovery and ingest
 
 - Enabled Bengaluru in the public catalog. Discovery, commute baselines, metro, ingest locality matching, society caching and preview bounds now resolve by city. Explore opens on a 1240px card rail and requests map assets and pins when the map opens. Home uses the public city summary to show Bengaluru inventory and route searches to Bengaluru.

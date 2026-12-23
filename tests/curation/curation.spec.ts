@@ -60,3 +60,24 @@ test('S6-02 curator can open a separate intake screen',async({page})=>{
   await expect(page.getByRole('heading',{name:'Curation',exact:true})).toBeVisible()
   await expect(page.getByRole('link',{name:'Start source intake'})).toBeVisible()
 })
+
+for (const width of [1440, 390]) {
+  test(`City filter persists across tabs and clears at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await session(page, 'CURATOR')
+    await page.goto('/curator')
+    const city = page.getByRole('combobox', { name: 'City' })
+    const platform = page.getByRole('combobox', { name: 'Platform' })
+    await expect(city).toBeVisible()
+    await expect(platform.locator('..').locator('+ label select')).toHaveAccessibleName('City')
+    await city.selectOption('pune')
+    await expect(page).toHaveURL(/\bcity=pune\b/)
+    await expect(page.getByRole('status').filter({ hasText: /^Showing/ })).toBeVisible()
+    await page.getByRole('button', { name: /^Incomplete/ }).click()
+    await expect(city).toHaveValue('pune')
+    await page.locator('.curation-toolbar').getByRole('button', { name: 'Clear', exact: true }).click()
+    await expect(page).toHaveURL(/status=incomplete$/)
+    await expect(city).toHaveValue('')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBe(0)
+  })
+}

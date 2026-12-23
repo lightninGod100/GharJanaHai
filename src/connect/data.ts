@@ -1,5 +1,6 @@
 import { queryOptions, useQuery } from '@tanstack/react-query'
 import { supabase } from '../supabase'
+import { r2PhotoURL } from '../../supabase/functions/_shared/ingested-photo-url'
 
 export type ContactState='pending'|'accepted'|'declined'
 export type ContactChannel='whatsapp'|'telegram'|'linkedin'|'instagram'
@@ -46,7 +47,8 @@ export function usePhotos(ids:string[], staleTime?:number) {
   return useQuery({...photoOptions(ids),staleTime})
 }
 export function photoURL(key:string) {
-  return supabase?.storage.from('tenant-listing-photos').getPublicUrl(key).data.publicUrl ?? ''
+  return r2PhotoURL(key, import.meta.env.VITE_R2_PUBLIC_URL) ??
+    supabase?.storage.from('tenant-listing-photos').getPublicUrl(key).data.publicUrl ?? ''
 }
 export async function photoOperation(body:FormData|{listing_id:string}) {
   if(!supabase) throw Error('Photo service is unavailable.')

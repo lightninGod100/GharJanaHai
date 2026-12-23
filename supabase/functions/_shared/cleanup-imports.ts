@@ -1,10 +1,13 @@
 import { timingSafeEqual } from 'node:crypto'
 import { isRecord, keyPattern, uuidPattern } from './import-gateway.ts'
+import { createIngestedPhotoStorage } from './ingested-photo.ts'
+import type { R2Config } from './r2.ts'
 
 type CleanupConfig = {
   url: string
   serviceKey: string
   invocationSecret: string
+  r2?: R2Config
   backendFetch?: typeof fetch
 }
 
@@ -39,6 +42,8 @@ export function createCleanupHandler(config: CleanupConfig) {
       return response.json() as Promise<unknown>
     })
   }
+
+  const { removeObjects } = createIngestedPhotoStorage(config, postgrest, http)
 
   async function remove(claim: Claim) {
     let acknowledged = false
@@ -105,11 +110,8 @@ export function createCleanupHandler(config: CleanupConfig) {
       expired_curator_cleared = expired.curator_cleared
       for (let offset = 0; offset < expired.storage_paths.length; offset += 100) {
         const paths = expired.storage_paths.slice(offset, offset + 100)
-        const response = await http(`${config.url}/storage/v1/object/tenant-listing-photos`, {
-          method: 'DELETE', headers, body: JSON.stringify({ prefixes: paths }),
-          signal: AbortSignal.timeout(6_000),
-        })
-        if (!response.ok || await postgrest('finish_expired_listing_asset_cleanup', { p_paths: paths }) !== true) {
+        const { ok } = await removeObjects(paths)
+        if (!ok || await postgrest('finish_expired_listing_asset_cleanup', { p_paths: paths }) !== true) {
           throw new Error('Expired listing photos could not be removed.')
         }
       }

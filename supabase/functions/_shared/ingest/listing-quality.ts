@@ -1,4 +1,5 @@
 import { isRecord } from '../import-gateway.ts'
+import { r2PhotoURL } from '../ingested-photo-url.ts'
 import { moderateImage, moderateListingText } from '../photo-guard.ts'
 import { parseRentMeUpDetail, rentMeUpListingLink, telegramMessage } from './connectors.ts'
 import { marathiRent, redactPhones, rentInSource, safetyFlags } from './normalize.ts'
@@ -216,7 +217,8 @@ export async function runLiveListingChecks(rpc: Rpc, backend: string, key: strin
         if (reason === 'nsfw_candidate') break
         if (typeof photo !== 'string' || !/^[a-z0-9_-]+\/[a-z0-9_./-]+\.(?:webp|jpg|jpeg|png)$/i.test(photo) || photo.includes('..')) continue
         try {
-          const response = await fetcher(backend + '/storage/v1/object/public/tenant-listing-photos/' + photo, {
+          const photoUrl = r2PhotoURL(photo) ?? backend + '/storage/v1/object/public/tenant-listing-photos/' + photo
+          const response = await fetcher(photoUrl, {
             redirect: 'error', signal: AbortSignal.timeout(5_000),
           })
           const mime = response.headers.get('content-type')?.split(';')[0]

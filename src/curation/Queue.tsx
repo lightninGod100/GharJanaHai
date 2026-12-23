@@ -4,6 +4,7 @@ import { formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, NavLink, useSearchParams } from 'react-router-dom'
+import { cities, type CitySlug } from '../cities'
 import { platforms, type Platform } from '../discover/catalog'
 import { curationKey, getIncompleteIngest, getQueue, isCurator, reportOptions, resolveReport, type QueueCursor, type QueueItem, type QueueStatus } from './data'
 import { categoryLabel, flagLabel, httpsUrl, postedLabel, rentLabel } from './presentation'
@@ -43,6 +44,8 @@ export function CuratorQueue({ owner }: { owner: string }) {
   const q = params.get('q') ?? ''
   const selectedPlatform = params.get('platform') ?? ''
   const platform = Object.hasOwn(platforms, selectedPlatform) ? selectedPlatform as Platform : undefined
+  const selectedCity = params.get('city') ?? ''
+  const city = Object.hasOwn(cities, selectedCity) ? selectedCity as CitySlug : undefined
   const flag = params.get('flag') ?? ''
   const showTest = params.get('show_test') === '1'
   const [input, setInput] = useState({ urlValue: q, value: q })
@@ -51,7 +54,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
   const [selection, setSelection] = useState<QueueItem | null>(null)
   const fallbackFocus = useRef<HTMLHeadingElement>(null)
   const sentinel = useRef<HTMLDivElement>(null)
-  const filters = { status, q: q || undefined, platform, flag: flag || undefined, show_test: showTest || undefined }
+  const filters = { status, q: q || undefined, platform, city, flag: flag || undefined, show_test: showTest || undefined }
   const queue = useInfiniteQuery({
     queryKey: [...curationKey(owner), filters],
     initialPageParam: null as QueueCursor | null,
@@ -62,21 +65,24 @@ export function CuratorQueue({ owner }: { owner: string }) {
     retry: false,
   })
   const incomplete = useQuery({
-    queryKey: ['hunt', owner, 'incomplete-ingest', showTest],
-    queryFn: ({ signal }) => getIncompleteIngest(showTest, signal),
+    queryKey: ['hunt', owner, 'incomplete-ingest', showTest, city],
+    queryFn: ({ signal }) => getIncompleteIngest(showTest, city, signal),
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
   })
-  const reports = useQuery(reportOptions(owner, showTest))
+  const reports = useQuery(reportOptions(owner, showTest, city))
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = queue
   const first = queue.data?.pages[0]
   const items = queue.data?.pages.flatMap(page => page.items) ?? []
-  const counts = { ...first?.counts, incomplete: incomplete.data?.length, reports: reports.data?.length }
-  const activeFilters = !!(search || q || selectedPlatform || flag || showTest)
+  const counts = { ...first?.counts, incomplete: incomplete.data?.filtered_total, reports: reports.data?.filtered_total }
+  const activeFilters = !!(selectedCity || showTest || (mainTab && (search || q || selectedPlatform || flag)))
   const availableFlags = first?.available_flags ?? []
   const availablePlatforms = first?.available_platforms
   const platformCounts = new Map(availablePlatforms?.map(({ platform, count }) => [platform, count]))
+  const availableCities = mainTab ? first?.available_cities
+    : tab === 'incomplete' ? incomplete.data?.available_cities : reports.data?.available_cities
+  const cityCounts = new Map(availableCities?.map(({ city, count }) => [city, count]))
 
   useEffect(() => {
     const nextQuery = search.trim()
@@ -111,7 +117,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
   function clear() {
     setInput({ urlValue: q, value: '' })
     if (selection?.is_test) setSelection(null)
-    update({ q: '', platform: '', flag: '', show_test: '' })
+    update({ q: '', platform: '', city: '', flag: '', show_test: '' })
   }
 
   return <div className="curation-shell">
@@ -140,20 +146,26 @@ export function CuratorQueue({ owner }: { owner: string }) {
               </option>
             })}
           </select></label>
-          <label>Issue<select aria-label="Issue" value={flag} onChange={event => update({ flag: event.target.value })}>
-            <option value="">All issues</option>
-            {flag && !availableFlags.some(issue => issue.flag === flag) && <option value={flag}>
-              {flagLabel(flag)}{first ? ' (0)' : ''}
-            </option>}
-            {availableFlags.map(issue => <option key={issue.flag} value={issue.flag}>{flagLabel(issue.flag)} ({issue.count})</option>)}
-          </select></label>
         </>}
+        <label>City<select value={city ?? ''} onChange={event => update({ city: event.target.value })}>
+          <option value="">All cities</option>
+          {Object.values(cities).map(({ slug, name }) => <option key={slug} value={slug}>
+            {availableCities ? `${name} (${cityCounts.get(slug) ?? 0})` : name}
+          </option>)}
+        </select></label>
+        {mainTab && <label>Issue<select aria-label="Issue" value={flag} onChange={event => update({ flag: event.target.value })}>
+          <option value="">All issues</option>
+          {flag && !availableFlags.some(issue => issue.flag === flag) && <option value={flag}>
+            {flagLabel(flag)}{first ? ' (0)' : ''}
+          </option>}
+          {availableFlags.map(issue => <option key={issue.flag} value={issue.flag}>{flagLabel(issue.flag)} ({issue.count})</option>)}
+        </select></label>}
         <label className="curation-check"><input type="checkbox" checked={showTest}
           onChange={event => {
             if (!event.target.checked && selection?.is_test) setSelection(null)
             update({ show_test: event.target.checked ? '1' : '' })
           }}/>Show test data</label>
-        {mainTab && activeFilters && <button className="hunt-secondary" type="button" onClick={clear}>Clear</button>}
+        {activeFilters && <button className="hunt-secondary" type="button" onClick={clear}>Clear</button>}
         {mainTab && first && <span className="curation-count" role="status">Showing {items.length} of {first.counts.filtered_total} listings</span>}
       </div>
     </div>
@@ -171,8 +183,8 @@ export function CuratorQueue({ owner }: { owner: string }) {
     {tab === 'incomplete' && <section className="curation-results" aria-label="Incomplete imports" aria-busy={incomplete.isPending || undefined}>
       {incomplete.isPending && <PendingRows count={6} />}
       {incomplete.isError && <QueueError retry={() => void incomplete.refetch()}/>}
-      {incomplete.data?.length === 0 && <EmptyQueue/>}
-      {incomplete.data?.map(item => {
+      {incomplete.data?.items.length === 0 && <EmptyQueue/>}
+      {incomplete.data?.items.map(item => {
         const url = httpsUrl(item.canonical_url)
         return <article className="curation-incomplete" key={item.id}>
           <strong>{item.source.replace(/whatsapp/gi, 'Channel')}</strong>
@@ -182,7 +194,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
         </article>
       })}
     </section>}
-    {tab === 'reports' && <ListingReports owner={owner} showState includeTest={showTest}/>}
+    {tab === 'reports' && <ListingReports owner={owner} showState includeTest={showTest} city={city}/>}
     {selection && (showTest || !selection.is_test) && <ReviewDialog key={selection.id} owner={owner}
       item={items.find(item => item.id === selection.id) ?? selection}
       close={() => setSelection(null)} fallbackFocus={fallbackFocus}/>}
@@ -195,11 +207,12 @@ function QueueRow({ item, open }: { item: QueueItem; open: () => void }) {
   const flags = [...new Set(item.flags)].filter(flag => rent !== null || flag !== 'rent_unconfirmed')
   const expired = flags.includes('expired')
   const otherFlags = flags.filter(flag => flag !== 'expired')
+  const location = [item.locality_name, item.city && cities[item.city]?.name].filter(Boolean).join(', ')
   return <article className="curation-row">
     <button type="button" className="curation-row-open" onClick={open} aria-label={`Review ${formatListingTitle(item.preview.title)}`}>
       <span className="curation-row-heading">
         <strong>{formatListingTitle(item.preview.title)}</strong>
-        {item.locality_name && <span className="curation-muted">{item.locality_name}</span>}
+        {location && <span className="curation-muted">{location}</span>}
         <span className="curation-chip">{categoryLabel[item.preview.category]}</span>
       </span>
       <span className="curation-rent">{rent ?? <span className="curation-chip issue">Rent missing</span>}</span>
@@ -232,11 +245,11 @@ function QueueError({ retry }: { retry: () => void }) {
   </div>
 }
 
-export function ListingReports({ owner, showState = false, includeTest }: {
-  owner: string; showState?: boolean; includeTest?: boolean
+export function ListingReports({ owner, showState = false, includeTest, city }: {
+  owner: string; showState?: boolean; includeTest?: boolean; city?: CitySlug
 }) {
   const cache = useQueryClient()
-  const options = reportOptions(owner, includeTest)
+  const options = reportOptions(owner, includeTest, city)
   const reports = useQuery(options)
   const locked = useRef(false)
   const handle = useMutation({
@@ -268,11 +281,11 @@ export function ListingReports({ owner, showState = false, includeTest }: {
     <div className="curation-results" aria-busy="true"><PendingRows count={6} /></div>
   </>
   if (showState && reports.isError) return <QueueError retry={() => void reports.refetch()}/>
-  if (!reports.data?.length) return showState ? <EmptyQueue/> : null
+  if (!reports.data?.items.length) return showState ? <EmptyQueue/> : null
 
   return <section className="hunt-panel curation-card" aria-label="Listing reports">
     {!showState && <h2>Listing reports</h2>}
-    <ul>{reports.data.map(report => <li key={report.id}>
+    <ul>{reports.data.items.map(report => <li key={report.id}>
       <strong>{formatListingTitle(report.title)} · {report.kind}</strong>
       {report.is_test && <span className="curation-chip">Test</span>}
       {report.reason && <p>{report.reason}</p>}

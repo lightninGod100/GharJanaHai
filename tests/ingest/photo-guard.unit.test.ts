@@ -4,9 +4,158 @@ import { expect, it, vi } from 'vitest'
 import { moderateImage, scoreRoomPhoto } from '../../supabase/functions/_shared/photo-guard'
 import { fetchPortalSearch, fetchTelegramChannel } from '../../supabase/functions/_shared/ingest/connectors'
 import { magicBricksPropertyId } from '../../supabase/functions/_shared/ingest/magicbricks'
+import { createIngestedPhotoStorage } from '../../supabase/functions/_shared/ingested-photo'
+import { createCleanupHandler } from '../../supabase/functions/_shared/cleanup-imports'
+import { runLiveListingChecks } from '../../supabase/functions/_shared/ingest/listing-quality'
+import { readR2Config } from '../../supabase/functions/_shared/r2'
 
 const bytes = new Uint8Array([1, 2, 3])
 const mime = 'image/jpeg'
+
+const storageConfig = { url: 'https://backend.example', serviceKey: 'fixture-service-key' }
+const r2 = { accountId: 'fixture-account', bucket: 'gharjanahai-photos', accessKeyId: 'fixture-id', secretAccessKey: 'fixture-secret' }
+const r2Endpoint = 'https://fixture-account.r2.cloudflarestorage.com/gharjanahai-photos/'
+const legacyEndpoint = storageConfig.url + '/storage/v1/object/tenant-listing-photos'
+const roomUrl = 'https://photos.example/room.jpg'
+
+it('uses the default R2 bucket and requires all credentials before enabling uploads', () => {
+  const env: Record<string, string> = {
+    R2_ACCOUNT_ID: r2.accountId, R2_ACCESS_KEY_ID: r2.accessKeyId, R2_SECRET_ACCESS_KEY: r2.secretAccessKey,
+  }
+  expect(readR2Config(name => env[name])).toEqual(r2)
+  delete env.R2_SECRET_ACCESS_KEY
+  expect(readR2Config(name => env[name])).toBeUndefined()
+})
+
+it('uploads one signed R2 object and attaches the same key for both sizes', async () => {
+  const uuid = '12345678-1234-4123-8123-123456789012'
+  const hash = '039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81'
+  const objectKey = 'listing/' + uuid + '/' + hash + '.jpg'
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(null))
+  const rpc = vi.fn().mockResolvedValue({ attached: true })
+  const uuidSpy = vi.spyOn(crypto, 'randomUUID').mockReturnValue(uuid)
+  vi.useFakeTimers({ toFake: ['Date'] })
+  vi.setSystemTime(new Date('2026-12-23T01:02:03Z'))
+  try {
+    await createIngestedPhotoStorage({ ...storageConfig, r2 }, rpc, fetcher)
+      .attachPhoto('listing', 'nextflat', roomUrl, { bytes, mime }, 4)
+  } finally {
+    uuidSpy.mockRestore()
+    vi.useRealTimers()
+  }
+  expect(fetcher).toHaveBeenCalledExactlyOnceWith(r2Endpoint + objectKey, expect.objectContaining({ method: 'PUT', body: bytes }))
+  const headers = new Headers(fetcher.mock.calls[0]?.[1]?.headers)
+  expect(headers.get('Content-Type')).toBe(mime)
+  expect(headers.get('Cache-Control')).toBe('public, max-age=2592000, immutable')
+  expect(headers.get('x-amz-content-sha256')).toBe(hash)
+  expect(headers.get('x-amz-date')).toBe('20261223T010203Z')
+  expect(headers.get('Authorization')).toBe('AWS4-HMAC-SHA256 Credential=fixture-id/20261223/auto/s3/aws4_request,' +
+    'SignedHeaders=cache-control;content-type;host;x-amz-content-sha256;x-amz-date,' +
+    'Signature=334fc618b920f7a808bb787b126c76fae3d0ce9bee75d068d55909c8c23f6fd7')
+  expect(rpc).toHaveBeenCalledExactlyOnceWith('attach_ingested_photo', expect.objectContaining({
+    p_thumbnail_key: 'r2/' + objectKey, p_detail_key: 'r2/' + objectKey,
+    p_thumbnail_hash: hash, p_detail_hash: hash,
+  }))
+})
+
+it('deletes the uploaded R2 object when attachment fails', async () => {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null))
+    .mockResolvedValueOnce(new Response(null, { status: 204 }))
+  const rpc = vi.fn().mockRejectedValue(new Error('RPC failed'))
+  const storage = createIngestedPhotoStorage({ ...storageConfig, r2 }, rpc, fetcher)
+  await expect(storage.attachPhoto('listing', 'nextflat', roomUrl, { bytes, mime }, 4)).rejects.toThrow('RPC failed')
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  const uploadedUrl = fetcher.mock.calls[0]?.[0]
+  expect(String(uploadedUrl)).toMatch(/^https:\/\/fixture-account\.r2\.cloudflarestorage\.com\//)
+  expect(fetcher).toHaveBeenNthCalledWith(2, uploadedUrl, expect.objectContaining({ method: 'DELETE' }))
+  expect(new Headers(fetcher.mock.calls[1]?.[1]?.headers).get('Authorization')).toMatch(/^AWS4-HMAC-SHA256 /)
+})
+
+it.each([204, 404, 403])('deduplicates mixed cleanup keys and handles R2 status %i', async status => {
+  const r2Key = 'r2/listing/uuid/hash.jpg'
+  const legacyKey = 'listing/uuid/thumb-hash.jpg'
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async input =>
+    String(input).startsWith(r2Endpoint) ? new Response(null, { status }) : Response.json([]))
+  const storage = createIngestedPhotoStorage({ ...storageConfig, r2 }, vi.fn(), fetcher)
+  expect(await storage.removeObjects([r2Key, legacyKey, r2Key, legacyKey])).toEqual({ ok: status !== 403 })
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  expect(fetcher).toHaveBeenCalledWith(r2Endpoint + 'listing/uuid/hash.jpg', expect.objectContaining({ method: 'DELETE' }))
+  expect(fetcher).toHaveBeenCalledWith(legacyEndpoint, expect.objectContaining({
+    method: 'DELETE', body: JSON.stringify({ prefixes: [legacyKey] }),
+  }))
+})
+
+it('fails an R2 deletion without credentials', async () => {
+  const fetcher = vi.fn<typeof fetch>()
+  const storage = createIngestedPhotoStorage(storageConfig, vi.fn(), fetcher)
+  expect(await storage.removeObjects(['r2/listing/uuid/hash.jpg'])).toEqual({ ok: false })
+  expect(fetcher).not.toHaveBeenCalled()
+})
+
+it('uploads separate Supabase objects when R2 credentials are omitted', async () => {
+  const fetcher = vi.fn<typeof fetch>().mockImplementation(async () => new Response(null))
+  const rpc = vi.fn().mockResolvedValue({ attached: true })
+  const storage = createIngestedPhotoStorage(storageConfig, rpc, fetcher)
+  await storage.attachPhoto('listing', 'nextflat', roomUrl, { bytes, mime }, 4)
+  expect(fetcher).toHaveBeenCalledTimes(2)
+  const [thumb, detail] = fetcher.mock.calls.map(([url, init]) => {
+    expect(String(url)).toMatch(legacyEndpoint + '/listing/')
+    expect(init?.method).toBe('POST')
+    return String(url).slice(legacyEndpoint.length + 1)
+  })
+  expect(thumb).toMatch(/\/thumb-[a-f0-9]{64}\.jpg$/)
+  expect(detail).toMatch(/\/detail-[a-f0-9]{64}\.jpg$/)
+  expect(rpc).toHaveBeenCalledExactlyOnceWith('attach_ingested_photo', expect.objectContaining({
+    p_thumbnail_key: thumb, p_detail_key: detail,
+  }))
+})
+
+it.each([204, 503])('acknowledges expiry cleanup only after a successful R2 deletion (%i)', async status => {
+  const key = 'r2/listing/uuid/hash.jpg'
+  const finish = '/rest/v1/rpc/finish_expired_listing_asset_cleanup'
+  const secret = 'x'.repeat(32)
+  const backendFetch = vi.fn<typeof fetch>(async input => {
+    const url = String(input)
+    if (url.endsWith('/claim_attachment_cleanup')) return Response.json([])
+    if (url.endsWith('/record_attachment_cleanup_run')) return Response.json({})
+    if (url.endsWith('/cleanup_expired_listing_assets')) {
+      return Response.json({ storage_paths: [key], photos_purged: 1, curator_cleared: 0 })
+    }
+    if (url.startsWith(r2Endpoint)) return new Response(null, { status })
+    if (url.endsWith(finish)) return Response.json(true)
+    throw new Error('Unexpected fetch ' + url)
+  })
+  const url = 'https://aaaaaaaaaaaaaaaaaaaa.supabase.co'
+  const cleanup = createCleanupHandler({ ...storageConfig, url, r2, invocationSecret: secret, backendFetch })
+  const response = await cleanup(new Request('https://edge.example', {
+    method: 'POST', headers: { 'x-cleanup-secret': secret },
+  }))
+
+  expect(response.status).toBe(status === 204 ? 200 : 503)
+  expect(backendFetch).toHaveBeenCalledWith(r2Endpoint + key.slice(3), expect.objectContaining({ method: 'DELETE' }))
+  const calls = backendFetch.mock.calls.filter(([input]) => input === url + finish)
+  expect(calls.map(([, init]) => JSON.parse(String(init?.body)))).toEqual(status === 204 ? [{ p_paths: [key] }] : [])
+})
+
+it('moderates R2 and legacy photos during daily listing checks', async () => {
+  const rpc = vi.fn().mockResolvedValueOnce([{
+    id: 'listing', lease: 'lease', photos: ['r2/listing/uuid/hash.jpg', 'listing/uuid/thumb-hash.jpg'],
+  }]).mockResolvedValueOnce(true)
+  const fetcher = vi.fn<typeof fetch>(async input => {
+    if (String(input) === 'https://api.openai.com/v1/moderations') {
+      return Response.json({ results: [{ flagged: false }] })
+    }
+    return new Response(bytes, { headers: { 'Content-Type': mime } })
+  })
+  expect(await runLiveListingChecks(rpc, storageConfig.url, 'fixture-key', fetcher))
+    .toEqual({ checked: 1, flagged: 0, retry: 0, errors: 0 })
+  expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
+    'https://pub-996ff7810abf4a57a6893e89ca856681.r2.dev/listing/uuid/hash.jpg',
+    'https://api.openai.com/v1/moderations',
+    storageConfig.url + '/storage/v1/object/public/tenant-listing-photos/listing/uuid/thumb-hash.jpg',
+    'https://api.openai.com/v1/moderations',
+  ])
+})
 
 it('allows a photo cleared by moderation', async () => {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ results: [{ flagged: false, categories: {} }] }))
@@ -31,12 +180,14 @@ it('fails closed when the moderation API fails', async () => {
   }
 })
 
+const bedroomScore = { is_real_room: true, is_property_photo: true, is_flyer_or_screenshot: false, quality_score: 4, subject: 'bedroom' }
+const gateScore = { ...bedroomScore, is_real_room: false, subject: 'society main gate' }
+
 it('returns the structured room photo score', async () => {
-  const score = { is_real_room: true, is_flyer_or_screenshot: false, quality_score: 4, subject: 'bedroom' }
   const fetcher = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
-    choices: [{ message: { content: JSON.stringify(score) } }],
+    choices: [{ message: { content: JSON.stringify(gateScore) } }],
   }))
-  expect(await scoreRoomPhoto(bytes, mime, 'key', fetcher)).toEqual(score)
+  expect(await scoreRoomPhoto(bytes, mime, 'key', fetcher)).toEqual(gateScore)
 })
 
 it('extracts HTTPS photo URLs from the Telegram message', async () => {
@@ -95,13 +246,14 @@ const noBrokerPhotos = `https://images.nobroker.in/images/${noBrokerId}/${noBrok
 
 async function enrichFixture({
   flagged = false, flyer = false, unavailable = false, invalidCover = false, photo = noBrokerPhotos + '1_large.jpg', gallery = [],
-  retry = false, nextFlatHtml, magicBricksCity, magicBricksPage = 1, magicBricksFresh = false, magicBricksBaseFails = false, failedDownload, contentType = 'image/jpg', photoBody,
+  retry = false, nextFlatHtml, magicBricksCity, magicBricksPage = 1, magicBricksFresh = false, magicBricksBaseFails = false, failedDownload, contentType = 'image/jpg', photoBody, photoScores = [],
 }: {
   flagged?: boolean; flyer?: boolean; unavailable?: boolean; invalidCover?: boolean
   photo?: string | null; gallery?: string[]; retry?: boolean
   nextFlatHtml?: string; magicBricksCity?: 'Pune' | 'Bangalore' | 'Hyderabad'; failedDownload?: string
   magicBricksPage?: number; magicBricksFresh?: boolean; magicBricksBaseFails?: boolean
   contentType?: string | null; photoBody?: BodyInit
+  photoScores?: (typeof bedroomScore)[]
 } = {}) {
   const source = magicBricksCity
     ? 'https://www.magicbricks.com/propertyDetails/2-BHK-Flat-FOR-Rent-Example-in-' + magicBricksCity + '&id=4d423836343436333337'
@@ -149,7 +301,7 @@ async function enrichFixture({
     if (url.endsWith('/chat/completions')) {
       scored++
       const rejected = flyer && scored === 1
-      const score = { is_real_room: !rejected, is_flyer_or_screenshot: rejected, quality_score: 4, subject: 'room' }
+      const score = photoScores[scored - 1] ?? { ...bedroomScore, is_flyer_or_screenshot: rejected }
       return Response.json({ choices: [{ message: { content: JSON.stringify(score) } }] })
     }
     if (url.includes('/storage/v1/object/')) return Response.json({})
@@ -294,6 +446,32 @@ it.each([{ flyer: true }, { invalidCover: true }])('tries the same NoBroker gall
   expect(summary).toMatchObject({ attached: 1, rejected_quality: 0, errors: 0 })
   expect(JSON.parse(String(attach?.[1]?.body)).p_source_image_url).toBe(room)
   expect(rejection).toBeUndefined()
+})
+
+it('prefers a NoBroker bedroom to the society gate cover', async () => {
+  const room = noBrokerPhotos + '2_large.jpg'
+  const { summary, attach, requestedUrls } = await enrichFixture({
+    gallery: [room, noBrokerPhotos + '3_large.jpg'], photoScores: [gateScore, bedroomScore],
+  })
+  expect(summary).toMatchObject({ attached: 1, errors: 0 })
+  expect(JSON.parse(String(attach?.[1]?.body)).p_source_image_url).toBe(room)
+  expect(requestedUrls).not.toContain(noBrokerPhotos + '3_large.jpg')
+})
+
+it('uses a safe gate when it is the only photo', async () => {
+  const { summary, attach, photo } = await enrichFixture({ photoScores: [gateScore] })
+  expect(summary).toMatchObject({ attached: 1, errors: 0 })
+  expect(JSON.parse(String(attach?.[1]?.body))).toMatchObject({ p_source_image_url: photo, p_quality_score: 4 })
+})
+
+it('keeps the highest-quality exterior within the first six unique photos', async () => {
+  const gallery = [2, 3, 4, 5, 6, 7].map(index => noBrokerPhotos + index + '_large.jpg')
+  const { summary, attach, requestedUrls } = await enrichFixture({
+    gallery, photoScores: [...Array(5).fill(gateScore), { ...gateScore, quality_score: 5 }, bedroomScore],
+  })
+  expect(summary).toMatchObject({ attached: 1, errors: 0 })
+  expect(JSON.parse(String(attach?.[1]?.body))).toMatchObject({ p_source_image_url: gallery[4], p_quality_score: 5 })
+  expect(requestedUrls).not.toContain(gallery[5])
 })
 
 it('can retry one existing NoBroker listing without processing the normal batch', async () => {

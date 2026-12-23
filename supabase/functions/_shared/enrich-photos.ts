@@ -4,11 +4,13 @@ import { locations, provider, record, rows } from './commute-matrix.ts'
 import { fetchPortalSearch, magicBricksFreshSearchUrl, parseRentMeUpDetail, rentMeUpListingLink } from './ingest/connectors.ts'
 import { magicBricksListingCity, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './ingest/magicbricks.ts'
 import { createIngestedPhotoStorage, downloadPhoto } from './ingested-photo.ts'
-import { moderateImage, scoreRoomPhoto } from './photo-guard.ts'
+import { classifyListingPhoto, listingPhotoCandidateLimit, moderateImage, scoreRoomPhoto } from './photo-guard.ts'
+import type { R2Config } from './r2.ts'
 
 type Config = {
   url: string
   serviceKey: string
+  r2?: R2Config
   anonKey?: string
   ingestSecret: string
   openAIKey: string
@@ -52,7 +54,7 @@ function noBrokerPhotos(html: string, url: URL) {
     if (!/^[a-z0-9_.-]+\.(jpe?g|webp)$/i.test(name)) continue
     const key = name.replace(/_(?:large|medium|small)(?=\.)/i, '')
     if (!photos.has(key)) photos.set(key, image.href)
-    if (photos.size === 4) break
+    if (photos.size === listingPhotoCandidateLimit) break
   }
   return [...photos.values()]
 }
@@ -123,7 +125,7 @@ function nextFlatPhotos(html: string, url: URL): string[] {
           /placeholder|default|no[-_]?photo|no[-_]?image|logo|(?:^|[-_.])og(?:[-_.]|$)/.test(name)) continue
       const key = name.replace(/_(?:sm|md|lg|small|medium|large)(?=\.)/, '').replace(/\.jpeg$/, '.jpg')
       if (!photos.has(key)) photos.set(key, image.href)
-      if (photos.size === 4) break
+      if (photos.size === listingPhotoCandidateLimit) break
     } catch {
       continue
     }
@@ -239,8 +241,7 @@ export function createEnrichPhotos(config: Config) {
     if (!Array.isArray(retryIds)) try {
       const { lease, batch } = await rpc<Cleanup>('claim_expired_photo_cleanup')
       if (batch.length) {
-        const deleted = await removeObjects(batch.flat()).catch(() => null)
-        const success = deleted?.ok === true
+        const { ok: success } = await removeObjects(batch.flat())
         const finished = await rpc<boolean>('finish_expired_photo_cleanup', { p_lease: lease, p_success: success })
         if (!success || !finished) throw new Error('Expired photo cleanup failed')
         summary.cleaned = batch.length
@@ -309,7 +310,7 @@ export function createEnrichPhotos(config: Config) {
         }
         let approved: { photo: NonNullable<Awaited<ReturnType<typeof downloadPhoto>>>; url: string; score: number } | null = null
         let downloadFailed = false
-        for (const url of photoUrls) {
+        for (const url of photoUrls.slice(0, listingPhotoCandidateLimit)) {
           const photo = await downloadPhoto(url, photoFetcher, photoHosts).catch(error => {
             if (item.source_origin !== 'nobroker' && item.source_origin !== 'nextflat' && item.source_origin !== 'rentmeup') throw error
             downloadFailed = true
@@ -320,20 +321,20 @@ export function createEnrichPhotos(config: Config) {
           if (moderation.flaggedCategories.includes('moderation_unavailable')) throw new Error('Photo moderation unavailable')
           if (!moderation.safe) {
             rejection = { status: 'flagged_nsfw', url }
-            break
-          }
-          if (item.source_origin === 'rentmeup') {
-            // Listing-matched gallery photos have passed format, dimensions and moderation checks.
-            approved = { photo, url, score: 3 }
-            break
-          }
-          const score = await scoreRoomPhoto(photo.bytes, photo.mime, config.openAIKey, photoFetcher)
-          if (!score.is_real_room || score.is_flyer_or_screenshot || score.quality_score < 3) {
-            rejection = { status: 'rejected_quality', url }
             continue
           }
-          approved = { photo, url, score: score.quality_score }
-          break
+          const score = await scoreRoomPhoto(photo.bytes, photo.mime, config.openAIKey, photoFetcher)
+          const kind = classifyListingPhoto(score)
+          if (kind === 'room') {
+            approved = { photo, url, score: score.quality_score }
+            break
+          }
+          if (kind === 'property' && (!approved || score.quality_score > approved.score)) {
+            approved = { photo, url, score: score.quality_score }
+          }
+          if (!kind && rejection.status !== 'flagged_nsfw') {
+            rejection = { status: 'rejected_quality', url }
+          }
         }
         workBudget.throwIfAborted()
         if (!approved) {

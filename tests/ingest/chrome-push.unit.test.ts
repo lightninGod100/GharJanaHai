@@ -13,6 +13,8 @@ const now = () => new Date(Date.now() - 60_000).toISOString()
 
 const listingId = '00000000-0000-4000-8000-000000000001'
 const photoUrl = 'https://scontent.fbcdn.net/room.jpg?oe=1234&oh=fixture'
+const gateUrl = 'https://scontent.fbcdn.net/gate.jpg'
+const flyerUrl = 'https://scontent.fbcdn.net/flyer.jpg'
 const jpeg = new Uint8Array(6000)
 jpeg.set([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 1, 44, 1, 144, 1, 1, 0x11, 0])
 jpeg.set([0xff, 0xd9], jpeg.length - 2)
@@ -32,6 +34,7 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
 } = {}) {
   let inbox: Record<string, unknown>[] = []
   let photoRateLimited = false
+  let candidateUrl = photoUrl
   const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
     if (String(input).includes('/storage/v1/object/tenant-listing-photos')) return Response.json({})
     const name = String(input).split('/').at(-1)
@@ -81,7 +84,8 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
   })
   const providerFetch = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input)
-    if (url === photoUrl && photoFailure !== 'download') {
+    if ([photoUrl, gateUrl, flyerUrl].includes(url) && photoFailure !== 'download') {
+      candidateUrl = url
       return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } })
     }
     const imageModeration = url.endsWith('/moderations') && Array.isArray(JSON.parse(String(init?.body)).input)
@@ -92,7 +96,9 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
     }
     if (url.endsWith('/chat/completions')) return Response.json({ choices: [{ message: {
       content: JSON.stringify({
-        is_real_room: true, is_flyer_or_screenshot: false, quality_score: photoFailure === 'quality' ? 2 : 4, subject: 'room',
+        is_real_room: candidateUrl === photoUrl, is_property_photo: candidateUrl !== flyerUrl,
+        is_flyer_or_screenshot: candidateUrl === flyerUrl, quality_score: photoFailure === 'quality' ? 2 : 4,
+        subject: candidateUrl === gateUrl ? 'society main gate' : 'room',
       }),
     } }] })
     if (url.endsWith('/moderations')) return Response.json({ results: [{ flagged: false, categories: {} }] })
@@ -627,15 +633,36 @@ describe('chrome push', () => {
     })
   })
 
+  it.each([
+    ['prefers the bedroom to the gate', [gateUrl, photoUrl], photoUrl],
+    ['uses a sole gate as the fallback', [gateUrl], gateUrl],
+    ['rejects a sole flyer', [flyerUrl], null],
+  ] as const)('%s', async (_description, photos, selected) => {
+    const { post, drain, backendFetch } = setup()
+    await post([{ ...offers[1], postedAt: now(), photos }])
+    expect(await (await drain()).json()).toMatchObject({ published: 1, photos_attached: selected ? 1 : 0, errors: 0 })
+    const attachments = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/attach_ingested_photo'))
+    expect(attachments.map(([, init]) => JSON.parse(String(init?.body)).p_source_image_url)).toEqual(selected ? [selected] : [])
+  })
+
   it('ignores unapproved photo URLs without fetching them', async () => {
     const { post, drain, providerFetch } = setup()
     await post([{ ...offers[1], postedAt: now(), photos: [
       'https://evil.example/a.jpg', 'https://scontent.fbcdn.net.evil.example/a.jpg',
       'https://scontent.fbcdn.net:443/room.jpg', 'https://evil.example/b.jpg',
-      photoUrl,
     ] }])
     expect(await (await drain()).json()).toMatchObject({ published: 1, photos_attached: 0, errors: 0 })
     expect(providerFetch.mock.calls.every(([url]) => new URL(String(url)).hostname === 'api.openai.com')).toBe(true)
+  })
+
+  it('considers six submitted candidates and stops before the seventh', async () => {
+    const { post, drain, backendFetch, providerFetch } = setup()
+    const missing = Array.from({ length: 5 }, (_, index) => 'https://scontent.fbcdn.net/missing-' + index + '.jpg')
+    await post([{ ...offers[1], postedAt: now(), photos: [...missing, gateUrl, photoUrl] }])
+    expect(await (await drain()).json()).toMatchObject({ published: 1, photos_attached: 1, errors: 0 })
+    const attach = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/attach_ingested_photo'))
+    expect(JSON.parse(String(attach?.[1]?.body)).p_source_image_url).toBe(gateUrl)
+    expect(providerFetch.mock.calls.map(([url]) => url)).not.toContain(photoUrl)
   })
 
   it.each(['download', 'quality', 'attach'] as const)('finishes a published item after a photo %s failure', async photoFailure => {

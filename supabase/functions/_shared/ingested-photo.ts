@@ -1,3 +1,6 @@
+import { r2PhotoPrefix } from './ingested-photo-url.ts'
+import { r2ObjectRequest, sha256Hex, type R2Config } from './r2.ts'
+
 const maxBytes = 380_000
 
 function jpegSize(bytes: Uint8Array, view: DataView) {
@@ -77,7 +80,7 @@ export async function downloadPhoto(photoUrl: string, fetcher: typeof fetch, all
 type Photo = NonNullable<Awaited<ReturnType<typeof downloadPhoto>>>
 
 export function createIngestedPhotoStorage(
-  config: { url: string; serviceKey: string },
+  config: { url: string; serviceKey: string; r2?: R2Config },
   rpc: (name: string, args: Record<string, unknown>) => Promise<unknown>,
   fetcher: typeof fetch,
 ) {
@@ -87,30 +90,53 @@ export function createIngestedPhotoStorage(
   }
   const storageUrl = config.url + '/storage/v1/object/tenant-listing-photos'
 
-  function removeObjects(keys: string[]) {
-    return fetcher(storageUrl, {
+  async function deleteSupabaseObjects(keys: string[]) {
+    const response = await fetcher(storageUrl, {
       method: 'DELETE', headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({ prefixes: keys }), signal: AbortSignal.timeout(8_000),
     })
+    return response.ok
+  }
+
+  async function deleteR2Object(key: string) {
+    if (!config.r2) return false
+    const response = await r2ObjectRequest(config.r2, fetcher, key.slice(r2PhotoPrefix.length))
+    return response.status === 204 || response.status === 404
+  }
+
+  async function removeObjects(keys: string[]) {
+    const uniqueKeys = [...new Set(keys)]
+    const r2Keys = uniqueKeys.filter(key => key.startsWith(r2PhotoPrefix))
+    const supabaseKeys = uniqueKeys.filter(key => !key.startsWith(r2PhotoPrefix))
+    const deletions = r2Keys.map(deleteR2Object)
+    if (supabaseKeys.length) deletions.push(deleteSupabaseObjects(supabaseKeys))
+    const results = await Promise.allSettled(deletions)
+    return { ok: results.every(result => result.status === 'fulfilled' && result.value) }
   }
 
   async function attachPhoto(listingId: string, origin: string, url: string, { bytes, mime }: Photo, score: number) {
-    const digest = await crypto.subtle.digest('SHA-256', bytes)
-    const hash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, '0')).join('')
+    const hash = await sha256Hex(bytes)
     const path = listingId + '/' + crypto.randomUUID()
     const ext = mime === 'image/webp' ? '.webp' : '.jpg'
-    const thumbKey = path + '/thumb-' + hash + ext
-    const detailKey = path + '/detail-' + hash + ext
+    const objectKey = path + '/' + hash + ext
+    const r2Key = r2PhotoPrefix + objectKey
+    const thumbKey = config.r2 ? r2Key : path + '/thumb-' + hash + ext
+    const detailKey = config.r2 ? r2Key : path + '/detail-' + hash + ext
     const keys = [thumbKey, detailKey]
 
     try {
-      for (const key of keys) {
-        const response = await fetcher(storageUrl + '/' + key, {
-          method: 'POST',
-          headers: { ...headers, 'Content-Type': mime, 'Cache-Control': 'public, max-age=2592000', 'x-upsert': 'true' },
-          body: bytes, signal: AbortSignal.timeout(8_000),
-        })
+      if (config.r2) {
+        const response = await r2ObjectRequest(config.r2, fetcher, objectKey, { bytes, mime, hash })
         if (!response.ok) throw new Error('Photo upload failed')
+      } else {
+        for (const key of keys) {
+          const response = await fetcher(storageUrl + '/' + key, {
+            method: 'POST',
+            headers: { ...headers, 'Content-Type': mime, 'Cache-Control': 'public, max-age=2592000', 'x-upsert': 'true' },
+            body: bytes, signal: AbortSignal.timeout(8_000),
+          })
+          if (!response.ok) throw new Error('Photo upload failed')
+        }
       }
       const attached = await rpc('attach_ingested_photo', {
         p_listing: listingId, p_source_origin: origin, p_source_image_url: url,
@@ -119,7 +145,7 @@ export function createIngestedPhotoStorage(
       })
       if ((attached as { attached?: boolean } | null)?.attached !== true) throw new Error('Photo attachment failed')
     } catch (error) {
-      await removeObjects(keys).catch(() => {})
+      await removeObjects(keys)
       throw error
     }
   }

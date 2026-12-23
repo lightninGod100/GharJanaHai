@@ -2,8 +2,9 @@ import { isRecord } from './import-gateway.ts'
 import { cities, isIngestCity, type IngestCity } from './geo-cities.ts'
 import { createIngestProcessor, dailyLlmBudgetExhausted, matchesSecret, type IngestConfig } from './ingest/runner.ts'
 import { createIngestedPhotoStorage, downloadPhoto } from './ingested-photo.ts'
-import { moderateImage, scoreRoomPhoto } from './photo-guard.ts'
+import { classifyListingPhoto, listingPhotoCandidateLimit, moderateImage, scoreRoomPhoto } from './photo-guard.ts'
 import { normText, sha256Hex } from './ingest/normalize.ts'
+import type { R2Config } from './r2.ts'
 
 const capturePhotoHosts = ['fbcdn.net', 'redd.it', 'whatsapp.net']
 const reservedFacebookGroups = new Set(['feed', 'discover', 'joins', 'search', 'notifications', 'create'])
@@ -184,7 +185,7 @@ async function readPayload(request: Request): Promise<unknown> {
   }
 }
 
-export function createChromePushHandler(config: IngestConfig) {
+export function createChromePushHandler(config: IngestConfig & { r2?: R2Config }) {
   const { rpc, loadLocalities, processCandidate, externalFetch } = createIngestProcessor(config)
   const reply = (data: object, status: number) => Response.json(data, { status, headers: cors })
 
@@ -229,7 +230,8 @@ export function createChromePushHandler(config: IngestConfig) {
       (input, init) => backendFetch(input, init?.method === 'DELETE' ? init : { ...init, signal: withinDrain(init?.signal) }))
 
     async function attachCapturedPhoto(item: InboxItem, listingId: string, openAIKey: string) {
-      for (const url of item.photos.slice(0, 4)) {
+      let fallback: { photo: NonNullable<Awaited<ReturnType<typeof downloadPhoto>>>; url: string; score: number } | undefined
+      for (const url of item.photos.slice(0, listingPhotoCandidateLimit)) {
         if (signal.aborted || llmPause.signal.aborted) break
         try {
           const photo = await downloadPhoto(url, providerFetch, capturePhotoHosts)
@@ -237,13 +239,25 @@ export function createChromePushHandler(config: IngestConfig) {
           const moderation = await moderateImage(photo.bytes, photo.mime, openAIKey, photoFetch)
           if (!moderation.safe) continue
           const score = await scoreRoomPhoto(photo.bytes, photo.mime, openAIKey, photoFetch)
-          if (!score.is_real_room || score.is_flyer_or_screenshot || score.quality_score < 3) continue
-          await attachPhoto(listingId, item.platform, url, photo, score.quality_score)
-          summary.photos_attached++
-          return
+          const kind = classifyListingPhoto(score)
+          if (kind === 'room') {
+            await attachPhoto(listingId, item.platform, url, photo, score.quality_score)
+            summary.photos_attached++
+            return
+          }
+          if (kind === 'property' && (!fallback || score.quality_score > fallback.score)) {
+            fallback = { photo, url, score: score.quality_score }
+          }
         } catch {
           console.warn('Chrome push photo attempt failed', { listingId, platform: item.platform })
         }
+      }
+      if (!fallback || signal.aborted || llmPause.signal.aborted) return
+      try {
+        await attachPhoto(listingId, item.platform, fallback.url, fallback.photo, fallback.score)
+        summary.photos_attached++
+      } catch {
+        console.warn('Chrome push photo attempt failed', { listingId, platform: item.platform })
       }
     }
 
