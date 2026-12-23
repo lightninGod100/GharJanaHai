@@ -1,3 +1,5 @@
+import { LoadingStatus } from '../components/Skeleton'
+import { PendingRows } from '../curation/PendingRows'
 import { formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -418,15 +420,14 @@ export function ListingReviewList({ reviewQuery, showTest, onShowTest, lock, bus
               Unpublish all ({unpublishable.length})
             </button>
           </>}
-          <span role="status">{bulkMessage.failed ? '' : bulkMessage.text}</span>
+          <span role={reviewQuery.isPending ? undefined : "status"}>{bulkMessage.failed ? '' : bulkMessage.text}</span>
           {bulkMessage.failed && <span className="dev-review-error" role="alert">{bulkMessage.text}</span>}
         </div>
       </div>
     </div>
-    <section className="curation-results" aria-label={tabs.find(item => item.id === tab)?.label}>
-      {reviewQuery.isPending ? <div className="curation-skeletons" role="status" aria-label="Loading reviews">
-        {[0, 1, 2].map(row => <div className="curation-skeleton" key={row} aria-hidden="true"><span/><span/></div>)}
-      </div> : reviewQuery.isError ? <div className="curation-error" role="alert">
+    {reviewQuery.isPending && <LoadingStatus>Loading reviews…</LoadingStatus>}
+    <section className="curation-results" aria-label={tabs.find(item => item.id === tab)?.label} aria-busy={reviewQuery.isPending || undefined}>
+      {reviewQuery.isPending ? <PendingRows count={3} /> : reviewQuery.isError ? <div className="curation-error" role="alert">
         Could not load reviews. <button type="button" className="dev-review-secondary"
           disabled={reviewQuery.isFetching} onClick={() => void reviewQuery.refetch()}>Try again</button>
       </div> : filtered.length ? filtered.map(entry => <ErrorBoundary key={entry.key} variant="inline" message="Could not show this review.">

@@ -1,0 +1,71 @@
+@keyframes skel-in {
+  from { opacity: 0 }
+  to { opacity: 1 }
+}
+
+@keyframes skel-sweep {
+  from { transform: translateX(-100%) }
+  to { transform: translateX(100%) }
+}
+
+.skel-wave {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  animation: skel-in .2s ease-out .15s backwards;
+}
+
+.skel-wave[aria-hidden='true'] { pointer-events: none }
+
+.skel-wave::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background: linear-gradient(90deg, transparent 15%, #fffdf9b3 50%, transparent 85%);
+  animation: skel-sweep 1.6s ease-in-out infinite;
+}
+
+.skel-bone, .skel-fill {
+  background: #ede4d3;
+}
+
+.skel-bone {
+  display: inline-block;
+  height: .62em;
+  max-width: 100%;
+  border-radius: .2em;
+  vertical-align: .08em;
+}
+
+.skel-chip { height: 1em; border-radius: .3em }
+.skel-pill { height: 1em; border-radius: 999px }
+.skel-t { color: transparent; background: #ede4d3; border-radius: .2em }
+
+.skel-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skel-route { min-height: 100svh; background: #fffcf7 }
+.skel-route-content {
+  display: grid;
+  gap: 16px;
+  max-width: 960px;
+  margin: auto;
+  padding: 32px 24px;
+  font-size: 32px;
+}
+.skel-route-content .skel-wave { animation-delay: .4s }
+.skel-route-block { min-height: 92px; border-radius: 14px }
+
+@media (prefers-reduced-motion: reduce) {
+  .skel-wave, .skel-wave::after { animation: none }
+}

@@ -488,7 +488,7 @@ export function PostRoom({owner}:{owner:string}) {
                                     <div className="c2-photo-actions">
                                       {index === 0 ? <span>Cover</span> :
                                         <button type="button" onClick={() => makeCover(photo)}>Make cover</button>}
-                                      <button type="button" aria-label={`Remove photo ${index+1}`} onClick={() => removePhoto(photo.url)}>?</button>
+                                      <button type="button" aria-label={`Remove photo ${index+1}`} onClick={() => removePhoto(photo.url)}>×</button>
                                     </div>
                                   </div>
                                 ))}

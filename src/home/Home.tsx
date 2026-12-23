@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
+import { LoadingStatus } from '../components/Skeleton'
 import { Navbar } from '../components/Navbar'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
@@ -7,20 +8,20 @@ import { prefetchExplore } from '../discover/loadExplore'
 import { useAuth } from '../auth/session'
 import { useSignIn } from '../auth/useSignIn'
 import { ProtectedLink } from '../auth/ProtectedLink'
-import { Featured, Flatmates } from './Listings'
-import { Buddies, HomeDialog, WaitlistForm, type DialogState } from './People'
+import { Featured, Flatmates, useFeatured, useFlatmates } from './Listings'
+import { Buddies, HomeDialog, useBuddies, WaitlistForm, type DialogState } from './People'
 import { cities, resolveCity, type CityConfig } from '../cities'
 import { useHubs } from '../commute/data'
 import './home.css'
 
 const cityNames = ['Pune','Bengaluru','Mumbai','Hyderabad','Delhi NCR','Chennai']
-function FeaturedSection({city}: {city: CityConfig}) {
+function FeaturedSection({city, query}: {city: CityConfig; query: ReturnType<typeof useFeatured>}) {
   const sectionId = city.slug === 'pune' ? 'explore' : 'featured-bengaluru'
   return <section className="wrap" id={sectionId} aria-labelledby={sectionId+'-heading'}>
     <div className="between sectionTitle"><h2 id={sectionId+'-heading'}>Featured homes in {city.name}</h2>
       <div className="broker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2l9 4v6q-1 7-9 10-8-3-9-10V6ZM8 12l3 3 5-6"/></svg> Honest cost · Direct first</div>
     </div>
-    <Featured city={city}/>
+    <Featured city={city} query={query}/>
   </section>
 }
 
@@ -42,6 +43,14 @@ export function Home() {
   const summary = useQuery(citySummaryOptions)
   const cityInfo = (name: string) => summary.data?.find(city => city.name === name)
   const isLive = (name: string) => cityInfo(name)?.public_enabled ?? name === 'Pune'
+  const bengaluruLive = isLive('Bengaluru')
+  const showBengaluru = summary.isPending || bengaluruLive
+  const pune = useFeatured(cities.pune)
+  const bengaluru = useFeatured(cities.bengaluru, bengaluruLive)
+  const flatmates = useFlatmates()
+  const buddies = useBuddies()
+  const loadingAboveBuddies = pune.isPending || summary.isPending || bengaluruLive && bengaluru.isPending || flatmates.isPending
+  const waitingForAnchor = hash === '#buddies' && loadingAboveBuddies
   const cityStatus = (name: string) => isLive(name) ? 'Live' : summary.isPending ? 'Loading…' : 'Coming soon'
   const liveCount = (name: string) => {
     const city = cityInfo(name)
@@ -59,13 +68,13 @@ export function Home() {
   }, [])
 
   useEffect(() => {
-    if (!hash) return
+    if (!hash || waitingForAnchor) return
     const id = hash.slice(1)
     const frame = requestAnimationFrame(() => {
       document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
     })
     return () => cancelAnimationFrame(frame)
-  }, [hash])
+  }, [hash, waitingForAnchor])
 
   function openCity(city: string) {
     if (isLive(city)) navigate('/explore?city='+resolveCity(city).slug)
@@ -89,6 +98,7 @@ export function Home() {
   }
 
   return <div className="home-page">
+{(loadingAboveBuddies || buddies.isPending) && <LoadingStatus>Loading homes and flatmate searches…</LoadingStatus>}
 <div className="mast" id="top">
 <picture className="mast-picture">
   <source media="(max-width: 720px)" srcSet="/images/hero-home-mobile.webp" />
@@ -130,9 +140,9 @@ export function Home() {
 <button type="button" className="pop-card" data-popcity="Delhi NCR" onClick={() => openCity("Delhi NCR")} aria-pressed="false" style={{background: "linear-gradient(145deg,#4f3b28,#221a13)"}}><img src="/images/cities/delhi-ncr.webp" alt="India Gate landmark in Delhi NCR" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">DELHI NCR</span><span className="pop-count">Join waitlist</span></span></button>
 <button type="button" className="pop-card" data-popcity="Chennai" onClick={() => openCity("Chennai")} aria-pressed="false" style={{background: "linear-gradient(145deg,#3d362d,#1e1b18)"}}><img src="/images/cities/chennai.webp" alt="Shore Temple heritage landmark near Chennai" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">CHENNAI</span><span className="pop-count">Join waitlist</span></span></button></div>
 </section>
-<FeaturedSection city={cities.pune}/>
-{isLive('Bengaluru')&&<FeaturedSection city={cities.bengaluru}/>}
-<Flatmates />
+<FeaturedSection city={cities.pune} query={pune}/>
+{showBengaluru && <FeaturedSection city={cities.bengaluru} query={bengaluru} />}
+<Flatmates query={flatmates} />
 <section className="lower-band" id="buddies" aria-labelledby="buddiesHeading">
     <div className="inside split-layout"><div className="editor-rail"><div>
         <p className="eyeline">People looking for flats</p>
@@ -141,7 +151,7 @@ export function Home() {
       </div>
       <ProtectedLink to="/post-search" className="main-cta">Post your search</ProtectedLink>
     </div>
-    <Buddies onConnect={buddy => openBuddy({kind: "connect", buddy})} />
+    <Buddies query={buddies} onConnect={buddy => openBuddy({kind: "connect", buddy})} />
   </div>
 </section>
 <section className="lower-band ai-section" id="import">

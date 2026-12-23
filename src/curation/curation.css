@@ -70,8 +70,8 @@
 }
 .curation-count, .curation-muted { color: var(--curation-muted, #625e55); font-size: .85rem; }
 .curation-count { align-self: center; margin-left: auto; white-space: nowrap; }
-.curation-results, .curation-skeletons { display: grid; gap: .4rem; }
-.curation-row, .curation-incomplete, .curation-empty, .curation-error, .curation-skeleton {
+.curation-results { display: grid; gap: .4rem; }
+.curation-row, .curation-incomplete, .curation-empty, .curation-error {
   border: 1px solid var(--curation-border);
   border-radius: .55rem;
   background: var(--curation-surface);
@@ -135,9 +135,6 @@
 .curation-empty p { margin: 0 0 .5rem; }
 .curation-error, .curation-incomplete { padding: .75rem; overflow-wrap: anywhere; }
 .curation-sentinel { height: 1px; }
-.curation-skeleton { padding: .75rem; min-height: 3.6rem; }
-.curation-skeleton span { display: block; height: .65rem; width: 22%; background: #efede8; border-radius: .2rem; }
-.curation-skeleton span + span { width: 12%; margin-top: .4rem; }
 
 .curation-dialog {
   position: fixed;

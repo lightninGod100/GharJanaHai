@@ -4,6 +4,7 @@ import { Route, Routes, useLocation, type Location } from 'react-router-dom'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { useAuth } from './auth/session'
 import { useDevStatus } from './auth/useIsDev'
+import { LoadingStatus, RouteSkeleton } from './components/Skeleton'
 import { Navbar } from './components/Navbar'
 import { DisclaimerModal } from './components/DisclaimerModal'
 import { SiteFooter } from './components/SiteFooter'
@@ -42,7 +43,7 @@ export default function App() {
 function AnalyticsAccess() {
   const { ready } = useAuth()
   const { isDev, checking } = useDevStatus()
-  if (!ready || checking) return <div className="route-loading" role="status">Checking access</div>
+  if (!ready || checking) return <><Navbar surface="app" /><LoadingStatus>Checking analytics access…</LoadingStatus><main className="route-loading" aria-busy="true" /></>
   if (isDev) return <AnalyticsDashboard />
   return <><Navbar surface="app" /><main className="route-loading"><h1>Dev access required</h1></main></>
 }
@@ -57,7 +58,7 @@ function AppRoutes() {
   return (
     <>
       <DisclaimerModal />
-      <Suspense fallback={<div className="route-loading" role="status">Loading page</div>}>
+      <Suspense fallback={<RouteSkeleton />}>
         <Routes location={page}>
           <Route path="/" element={<Home />} />
           <Route path="/explore" element={<Discovery />} />

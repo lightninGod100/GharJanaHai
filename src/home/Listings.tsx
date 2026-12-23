@@ -1,3 +1,4 @@
+import { Bone, Repeat } from '../components/Skeleton'
 import { formatBhk, formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -8,8 +9,8 @@ import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { photoURL } from '../connect/data'
 import { cities, type CityConfig } from '../cities'
 
-function useVacancies(city: CityConfig, category: 'room' | null, limit: number, excludeCommercialPortals = false) {
-  return useQuery({ queryKey: ['home','vacancies',city.slug,category,limit,excludeCommercialPortals], queryFn: async ({signal}) => {
+function useVacancies(city: CityConfig, category: 'room' | null, limit: number, enabled = true) {
+  return useQuery({ queryKey: ['home','vacancies',city.slug,category,limit,true], enabled, queryFn: async ({signal}) => {
     const cards: Card[] = []
     let cursor: Awaited<ReturnType<typeof fetchCatalog>>['next_cursor'] = null
     let pages = 0
@@ -17,17 +18,13 @@ function useVacancies(city: CityConfig, category: 'room' | null, limit: number, 
       const page = await fetchCatalog(city.slug === 'pune' ? PUNE_EXTENT : city.extent, category, {}, cursor, signal, { include_pins: false, page_size: 24 })
       pages += 1
       const vacancies = page.cards.filter(c => c.kind === 'vacancy' && !c.is_demo && c.rent_inr !== null)
-      if (excludeCommercialPortals) {
-        // Older catalog cards expose public source URLs through listing_detail.
-        const withSources = await Promise.all(vacancies.map(async card => {
-          if (card.source_url !== undefined || card.contact_kind !== 'source_url') return card
-          const detail = await fetchDetail({kind: card.kind, id: card.id}, signal)
-          return detail ? { ...card, source_url: detail.source_url } : null
-        }))
-        cards.push(...withSources.filter((c): c is Card => c !== null && !/nobroker\.in|magicbricks\.com/i.test(c.source_url ?? '')))
-      } else {
-        cards.push(...vacancies)
-      }
+      // Older catalog cards expose public source URLs through listing_detail.
+      const withSources = await Promise.all(vacancies.map(async card => {
+        if (card.source_url !== undefined || card.contact_kind !== 'source_url') return card
+        const detail = await fetchDetail({kind: card.kind, id: card.id}, signal)
+        return detail ? { ...card, source_url: detail.source_url } : null
+      }))
+      cards.push(...withSources.filter((c): c is Card => c !== null && !/nobroker\.in|magicbricks\.com/i.test(c.source_url ?? '')))
       cursor = page.next_cursor
     } while (cursor && cards.length < limit && pages < (category === null ? 13 : 11))
     cards.sort((a, b) => Number(Boolean(b.thumbnail_key)) - Number(Boolean(a.thumbnail_key)))
@@ -59,15 +56,22 @@ function ListingCard({card, edge, visible}: {card: Card; edge?: string; visible:
     </div></div>
     <Link className="hover-pop" to={path} aria-label={'View ' + formatListingTitle(card.title)}><div className="hp-media"><Media card={card}/><span className="hp-badge">{categories[card.category]}</span></div>
       <div className="hp-body"><div className="hp-head"><h4 className="hp-title">{formatListingTitle(card.title)}</h4><span className="hp-pin">{precision}</span></div>
-        <p className="hp-sub">{card.locality}</p><div className="hp-chips">{card.charges.filter(c => c.type !== 'rent' && c.amount_inr !== null).map(c => <span className="hp-chip" key={c.type}>{c.type} {formatMoney(c.amount_inr!)}</span>)}</div>
+        <p className="hp-sub">{card.locality}</p><div className="hp-chips">{card.charges.filter(c => c.type !== 'rent' && c.amount_inr !== null).map((c, index) => <span className="hp-chip" key={c.type + "-" + index}>{c.type} {formatMoney(c.amount_inr!)}</span>)}</div>
         <div className="hp-foot"><span className="hp-price"><strong>{price}</strong>/mo</span><span className="hp-cta">View home →</span></div>
       </div>
     </Link>
   </article>
 }
 
-export function Featured({city}: {city: CityConfig}) {
-  const query = useVacancies(city, null, 10, true)
+export function useFeatured(city: CityConfig, enabled = true) {
+  return useVacancies(city, null, 10, enabled)
+}
+
+export function useFlatmates() {
+  return useVacancies(cities.pune, 'room', 12)
+}
+
+export function Featured({city, query}: {city: CityConfig; query: ReturnType<typeof useFeatured>}) {
   const suffix = city.slug === 'pune' ? '' : '-' + city.slug
   const cards = query.data ?? []
   const total = cards.length + (cards.length > 0 ? 1 : 0)
@@ -90,6 +94,18 @@ export function Featured({city}: {city: CityConfig}) {
   const max = Math.max(0, total - layout.per)
   const current = Math.min(index,max)
   const step = (dir: number) => setIndex(prev => Math.min(max, Math.max(0, Math.min(prev, max) + dir)))
+  if (query.isPending) return <div className="carousel-wrap" aria-busy="true">
+    <div className="carousel-viewport"><div className="grid track">
+      <Repeat n={4}><div className="card skel-wave" aria-hidden="true">
+        <div className="card-face"><div className="photo shot skel-fill" /><div className="mini-body">
+          <h3 className="mini-loc"><Bone w="68%" /></h3>
+          <p className="mini-price"><strong><Bone w="56%" /></strong></p>
+          <div className="mini-commute"><Bone w="82%" /></div>
+          <span className="mob-toggle"><Bone w="72px" /></span>
+        </div></div>
+      </div></Repeat>
+    </div></div>
+  </div>
   return <div className="carousel-wrap" id={'carouselWrap'+suffix}>
     <button className="car-arrow car-prev" hidden={current <= 0} onClick={() => step(-1)} aria-label="Previous properties">←</button>
     <div className="carousel-viewport" id={'carViewport'+suffix}><div className="grid track" id={'carTrack'+suffix} aria-live="polite" ref={track} style={{ transform: `translateX(-${Math.round(current * layout.stride)}px)` }}>
@@ -98,14 +114,13 @@ export function Featured({city}: {city: CityConfig}) {
         <h3>{city.slug === 'pune' ? 'See all Pune homes' : 'View all in ' + city.name}</h3>
         <span>Explore {city.name} &rarr;</span>
       </Link>}
-      {!cards.length && <p className="empty">{query.isPending ? 'Loading homes…' : query.isError ? 'Homes could not be loaded.' : 'No priced homes available.'}</p>}
+      {!cards.length && <p className="empty">{query.isError ? 'Homes could not be loaded.' : 'No priced homes available.'}</p>}
     </div></div>
     <button className="car-arrow car-next" hidden={current >= max} onClick={() => step(1)} aria-label="More properties">→</button>
   </div>
 }
 
-export function Flatmates() {
-  const query = useVacancies(cities.pune, 'room', 12, true)
+export function Flatmates({query}: {query: ReturnType<typeof useFlatmates>}) {
   const rooms = query.data ?? []
   const [gender,setGender] = useState('All')
   const filtered = (value: string) => rooms.filter(card => value === 'All' || card.gender === value.toLowerCase())
@@ -122,7 +137,20 @@ export function Flatmates() {
         <p>Find someone to move into your flat. Your phone stays private until you approve an intro.</p>
         <ProtectedLink className="fm-postroom" to="/post?intent=flatmate">Post a spare room →</ProtectedLink>
       </aside>
-    </div><div className="fm-right"><div className="room-list" id="fmGrid">
+    </div><div className="fm-right" aria-busy={query.isPending || undefined}>
+      {query.isPending ? <div className="room-list">
+        <Repeat n={4}><div className="room-sheet skel-wave" aria-hidden="true">
+          <div className="room-frame skel-fill" />
+          <div className="sheet-copy"><span className="room-place"><Bone w="55%" /></span>
+            <h3 className="sheet-name"><Bone w="85%" /></h3>
+            <p className="room-title"><Bone w="66%" /></p>
+            <div className="traits"><Bone w="38px" kind="chip" /> <Bone w="55px" kind="chip" /></div>
+          </div>
+          <div className="sheet-terms"><p className="price-line"><Bone w="75px" /></p>
+            <p className="ready"><Bone w="93px" /></p><span className="room-action"><Bone w="62px" /></span>
+          </div>
+        </div></Repeat>
+      </div> : <div className="room-list" id="fmGrid">
       {filtered(gender).slice(0, 4).map(card => <article className="room-sheet" key={card.id}>
         <figure className="room-frame"><Media card={card}/></figure>
         <div className="sheet-copy"><span className="room-place">{card.locality}</span><h3 className="sheet-name">{formatListingTitle(card.title)}</h3>
@@ -133,8 +161,8 @@ export function Flatmates() {
           <Link className="room-action" to={'/listing/' + card.id}>View home</Link>
         </div>
       </article>)}
-      {!filtered(gender).length && <p>{query.isPending ? 'Loading rooms…' : query.isError ? 'Rooms could not be loaded.' : 'No matching rooms.'}</p>}
-    </div>
+      {!filtered(gender).length && <p>{query.isError ? 'Rooms could not be loaded.' : 'No matching rooms.'}</p>}
+    </div>}
       <div className="fm-footline"><Link className="fm-see-all" to={seeAllTo}>See all rooms →</Link></div>
     </div></div>
   </section>

@@ -2,6 +2,7 @@ import { formatListingTitle } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { lazyMap } from '../components/lazyMap'
 import { useMemo, useState, type FormEvent, type ReactNode } from 'react'
+import { Bone, LoadingStatus, Repeat } from '../components/Skeleton'
 import { Navbar } from '../components/Navbar'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
@@ -39,10 +40,14 @@ export function HuntAccess({ children }: { children: (owner: string) => ReactNod
   const { pathname, search, hash } = location
   const isAccount = pathname === '/account'
   const isHunt = pathname.startsWith('/hunt')
+  const isHuntList = pathname === '/hunt' || pathname === '/hunt/new'
   const intent = protectedIntent(pathname + search + hash)
   useRequireSignIn(intent)
   return <PrivateHunt key={user?.id ?? 'guest'} owner={user?.id} signInIntent={intent}>
-    {!ready ? <p role="status">Checking your session…</p> : user ? children(user.id) :
+    {!ready ? isHuntList ? <>
+      <div className="page-head"><div><p className="eyebrow">Private tracker</p><h1>My Hunt</h1></div></div>
+      <HuntPending />
+    </> : <LoadingStatus>Checking your session…</LoadingStatus> : user ? children(user.id) :
       <section className="state-card"><div className="state-ico"><HouseIcon heart/></div>
         <p className="eyebrow">{isAccount ? 'Your account' : 'Private tracker'}</p>
         <h1>{isAccount ? 'Sign in to view your account' : isHunt ? 'Sign in to view My Hunt' : 'Sign in to continue'}</h1>
@@ -85,6 +90,28 @@ function DeleteLeadAction({ label, disabled, pending, error, onConfirm }: {
   </>
 }
 
+
+function HuntPending() {
+  return <>
+    <LoadingStatus>Loading your saved places…</LoadingStatus>
+    <div aria-busy="true">
+      <div className="bar skel-wave" aria-hidden="true"><div className="pills">
+        <Repeat n={5}><span className="pill"><Bone w="54px" kind="pill" /></span></Repeat>
+      </div><div className="bar-right"><span className="btn line sm"><Bone w="90px" /></span></div></div>
+      <div className="leads"><Repeat n={3}><div className="lead skel-wave" aria-hidden="true">
+        <div className="thumb skel-fill" />
+        <div className="lbody"><div className="ltop"><div>
+          <div className="lmeta"><Bone w="100px" /></div><h2 className="ltitle"><Bone w="min(100%, 210px)" /></h2>
+        </div><span className="cmp-check"><Bone w="42px" /></span></div>
+          <div className="ledger"><Repeat n={2}><div><small><Bone w="90px" /></small>
+            <b><Bone w="72px" /></b><em><Bone w="65%" /></em></div></Repeat></div>
+          <div className="notes-row"><p><Bone w="170px" /></p></div>
+          <div className="lfoot"><span className="btn line sm"><Bone w="62px" /></span></div>
+        </div>
+      </div></Repeat></div>
+    </div>
+  </>
+}
 
 export function HuntList({ owner, initialAddOpen = false }: { owner: string; initialAddOpen?: boolean }) {
   const [addingManual, setAddingManual] = useState(false)
@@ -147,7 +174,7 @@ export function HuntList({ owner, initialAddOpen = false }: { owner: string; ini
       <div className="head-acts"><button className="btn line" type="button" onClick={() => setAddingManual(true)}>+ Add manual listing</button>
         <Link className="btn gold" to="/import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Import a listing</Link></div></div>
     <ImportSources entries={imports.data ?? []}/>
-    {leads.isPending && <p role="status">Loading your saved places…</p>}
+    {leads.isPending && <HuntPending />}
     {leads.error && <div role="alert">{leads.error.message} <button className="btn line sm" onClick={()=>void leads.refetch()}>Try again</button></div>}
     {leads.isSuccess && <><div className="bar"><div className="pills" role="group" aria-label="Filter by hunt status">
       {Object.entries({'':'All',...statuses}).map(([key,label])=><button className="pill" key={key} aria-pressed={key===filter} onClick={()=>setFilter(key)}>

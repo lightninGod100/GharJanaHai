@@ -1,3 +1,4 @@
+import { Bone, LoadingStatus, Repeat } from '../components/Skeleton'
 import { cityAtPoint } from '../cities'
 import { formatListingTitle } from '../listingLayout'
 import { useQuery } from '@tanstack/react-query'
@@ -65,11 +66,11 @@ export function SimilarListings({ listing }: { listing: Detail }) {
     retry: false,
   })
   if (!near) return <div ref={sentinel} aria-hidden="true" />
-  if (!pool.data || pool.isError) return null
+  if (pool.isError) return null
 
   const locality = normalizeLocality(listing.locality)
   const currentKey = catalogKey(listing)
-  const similar = pool.data
+  const similar = (pool.data ?? [])
     .filter(card => !card.is_demo && catalogKey(card) !== currentKey)
     .map(card => {
       const sameLocality = normalizeLocality(card.locality) === locality
@@ -80,7 +81,7 @@ export function SimilarListings({ listing }: { listing: Detail }) {
       || Number(Boolean(b.card.thumbnail_key)) - Number(Boolean(a.card.thumbnail_key))
       || a.distance - b.distance)
     .slice(0, 9)
-  if (!similar.length) return null
+  if (!pool.isPending && !similar.length) return null
 
   const sameLocalityCount = similar.filter(({ tier }) => tier < 2).length
   const moreLocal = sameLocalityCount >= 3
@@ -90,14 +91,20 @@ export function SimilarListings({ listing }: { listing: Detail }) {
         <p className="eyebrow">Similar listings</p>
         <h2 id="sim-heading">More homes near {listing.locality}</h2>
       </header>
-      <div className="sim-grid">
-        {similar.map(({ card }) => <SimilarCard key={catalogKey(card)} card={card} />)}
+      {pool.isPending && <LoadingStatus>Loading similar listings…</LoadingStatus>}
+      <div className="sim-grid" aria-busy={pool.isPending || undefined}>
+        {pool.isPending ? <Repeat n={3}><div className="sim-card skel-wave" aria-hidden="true">
+          <div className="sim-ph skel-fill" /><div className="sim-body">
+            <div className="sim-meta"><span><Bone w="84px" /></span><span><Bone w="52px" /></span></div>
+            <p className="sim-price"><Bone w="93px" /></p><h3 className="sim-title"><Bone w="78%" /></h3>
+          </div>
+        </div></Repeat> : similar.map(({ card }) => <SimilarCard key={catalogKey(card)} card={card} />)}
       </div>
-      <div className="sim-foot">
+      {!pool.isPending && <div className="sim-foot">
         <Link className="sim-more" to={moreLocal ? `${explorePath}&q=${encodeURIComponent(listing.locality)}` : explorePath}>
           {moreLocal ? `Explore more in ${listing.locality} →` : `Explore all ${city.name} homes →`}
         </Link>
-      </div>
+      </div>}
     </section>
   )
 }

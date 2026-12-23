@@ -1,3 +1,4 @@
+import { Bone, LoadingStatus } from '../components/Skeleton'
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
@@ -241,7 +242,7 @@ function EditableAccount({ owner, account }: { owner: string; account: Account }
     dirty={dirty}
     saving={save.isPending}
     saved={save.isSuccess && !dirty}
-    saveError={save.isError ? 'Couldn?t save your changes. Try again.' : ''}
+    saveError={save.isError ? 'Couldn’t save your changes. Try again.' : ''}
     onChange={patch => {
       setEdits(current => ({ ...current, ...patch }))
       save.reset()
@@ -252,7 +253,7 @@ function EditableAccount({ owner, account }: { owner: string; account: Account }
       save.reset()
     }}
     deleting={erase.isPending}
-    deleteError={erase.isError ? 'Couldn?t complete account deletion. Try again.' : ''}
+    deleteError={erase.isError ? 'Couldn’t complete account deletion. Try again.' : ''}
     onDelete={() => erase.mutate()}
     onCancelDelete={erase.reset}
   />
@@ -273,9 +274,12 @@ export function AccountPage({ owner }: { owner: string }) {
   return <div className="account-page">
     <div className="astra-workspace">
       <h1>Account &amp; settings</h1>
-      <div className="astra-card astra-body astra-settings">
-        {account.isPending ? <p role="status">Loading your account?</p> : <>
-          <p role="alert">Couldn?t load your profile.</p>
+      {account.isPending && <LoadingStatus>Loading your account…</LoadingStatus>}
+      <div className="astra-card astra-body astra-settings" aria-busy={account.isPending || undefined}>
+        {account.isPending ? <div className="skel-wave" aria-hidden="true">
+          <h2><Bone w="155px" /></h2><p><Bone w="min(280px, 82%)" /></p><p><Bone w="min(220px, 68%)" /></p>
+        </div> : <>
+          <p role="alert">Couldn’t load your profile.</p>
           <button type="button" disabled={account.isFetching} onClick={() => void account.refetch()}>Try again</button>
         </>}
       </div>

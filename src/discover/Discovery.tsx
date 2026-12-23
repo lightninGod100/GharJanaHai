@@ -11,7 +11,8 @@ import { useOffice } from '../commute/Office'
 import { useHubs, useCommutePages, isPoint, type Hub, type Point } from '../commute/data'
 import { catalogKey, fetchCatalog, listingDetailOptions, platforms, type Platform, type Card, type CatalogSort, type Category, type Extent, type Pin } from './catalog'
 import { ExploreControls, normalizeLocation as normalize, readFilters } from './ExploreControls'
-import { ExploreCard, MiniCard } from './ExploreCard'
+import { Bone, LoadingStatus, Repeat } from '../components/Skeleton'
+import { ExploreCard, ExploreCardSkeleton, MiniCard } from './ExploreCard'
 import { Icon } from './ExploreIcon'
 import { ListingDetail } from './ListingDetail'
 import { ListingReviewList, useListingReviews } from './ListingReview'
@@ -232,6 +233,9 @@ function CityDiscovery({city}: {city:CityConfig}) {
   const useServerTotals=!terms.length&&!area&&typeof firstPage?.total_vacancies==='number'&&typeof firstPage?.total_places==='number'
   const totalVacancies=useServerTotals?firstPage.total_vacancies!:matching.filter(p=>p.kind!=='place').length
   const totalPlaces=useServerTotals?firstPage.total_places!:matching.filter(p=>p.kind==='place').length
+  const searching = !matching.length && !result.isFetchNextPageError &&
+    (result.isFetchingNextPage || (needsAll && pageCount < 6 && !!result.hasNextPage))
+  const loadingListings = result.isPending || searching
   const totalCount=totalVacancies+totalPlaces
   const mobileOverlay=mobile&&mapVisible&&!reviewing
   return <><div inert={!!open} className={'explore-page'+(mobileOverlay?' mmap':'')+(!mapVisible||reviewing?' nomap':'')}>
@@ -297,7 +301,8 @@ function CityDiscovery({city}: {city:CityConfig}) {
       </div>
     </aside>}<section className="feed" id="feed" aria-label="Listings" inert={mapExpanded||mobileOverlay}>
       <div className="rbar"><div><p className="eyebrow">{city.name} · all-in cost ledger</p><h1>{result.isPending?'Homes in '+city.name:totalCount+' homes in '+city.name}</h1>
-      <p className="sum"><b>{totalVacancies}</b> vacancies · <b>{totalPlaces}</b> directory PGs</p></div>
+      <p className="sum">{loadingListings ? <span className="skel-wave" aria-hidden="true"><Bone w="164px" /></span> :
+        <><b>{totalVacancies}</b> vacancies · <b>{totalPlaces}</b> directory PGs</>}</p></div>
       <div className="rbar-ctl"><label className="sort">Sort<select aria-label="Sort listings" value={activeSort} onChange={e=>{setSort(e.target.value as ExploreSort);setLimit(24)}}>
         <option value="recommended">Recommended</option>
         <option value="fresh">Freshest first</option>
@@ -311,12 +316,16 @@ function CityDiscovery({city}: {city:CityConfig}) {
       <p className="lede"><b>Compare monthly and move-in costs.</b> Each home shows the charges quoted so far and whether its pin marks the exact society or just the area.</p>
       {office&&<p className="note">Commute to {office} · Locality drive estimates where available, otherwise straight-line distance.</p>}
       {area&&<button className="btn text" onClick={()=>setArea(null)}>Show all of {city.name}</button>}
-      <div className="list" id="list">{shown.map(c=><ExploreCard onOpen={openDetail} key={catalogKey(c)} card={c} isDev={isDev} selected={false} hovered={cardHover===c.id} onPrefetch={prefetchDetail}
-        onHover={setCardHover} onMap={()=>{showMap();setSelected(c);setFocusKey(n=>n+1)}} office={office} commute={commute[catalogKey(c)]}/>)}</div>
-      {result.isPending?<p role="status">Loading {city.name} listings…</p>:result.isError?<div role="alert">Listings could not load. <button className="btn line" onClick={()=>void(result.isFetchNextPageError?next():result.refetch())}>Try again</button></div>:
-        !matching.length&&!result.isFetching&&<div className="empty"><h3>No matching homes</h3><button className="btn line" onClick={clear}>Clear filters</button></div>}
+      {loadingListings && !openId && <LoadingStatus>Loading {city.name} listings…</LoadingStatus>}
+      <div aria-busy={loadingListings || undefined}>
+        <div className="list" id="list">{shown.map(c=><ExploreCard onOpen={openDetail} key={catalogKey(c)} card={c} isDev={isDev} selected={false} hovered={cardHover===c.id} onPrefetch={prefetchDetail}
+          onHover={setCardHover} onMap={()=>{showMap();setSelected(c);setFocusKey(n=>n+1)}} office={office} commute={commute[catalogKey(c)]}/>)}</div>
+        {loadingListings && <div className="list"><Repeat n={8}><ExploreCardSkeleton office={office} /></Repeat></div>}
+      </div>
+      {result.isError?<div role="alert">Listings could not load. <button className="btn line" onClick={()=>void(result.isFetchNextPageError?next():result.refetch())}>Try again</button></div>:
+        !loadingListings&&!matching.length&&!result.isFetching&&<div className="empty"><h3>No matching homes</h3><button className="btn line" onClick={clear}>Clear filters</button></div>}
       {hasMore&&<div ref={loadMoreRef} className="load-more" aria-live="polite">
-        {result.isFetchingNextPage&&<p role="status">Loading more listings…</p>}
+        {result.isFetchingNextPage&&!loadingListings&&<p role="status">Loading more listings…</p>}
         {result.isFetchNextPageError&&<button className="btn line" onClick={()=>void next()}>Try loading more</button>}
       </div>}
       {office&&<p className="fine">Commute baselines powered by <a href="https://www.geoapify.com/">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p>}

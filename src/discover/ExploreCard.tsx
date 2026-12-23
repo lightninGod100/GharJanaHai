@@ -1,3 +1,4 @@
+import { Bone } from '../components/Skeleton'
 import { formatListingTitle } from '../listingLayout'
 import type { MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
@@ -41,6 +42,27 @@ export function MiniCard({card, close,onOpen}: {card:Card; onOpen:(card:Card)=>v
     <span>{cost.signingLabel}<b>{cost.signing !== null ? formatMoney(cost.signing) : 'Unquoted'}</b></span></div>
     <div className="mrow"><Link className="act go" to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}>Details →</Link><Heart card={card}/></div></div></div>
 }
+export function ExploreCardSkeleton({office}: {office: string}) {
+  return <div className="card skel-wave" aria-hidden="true">
+    <div className="ph skel-fill" />
+    <div className="body">
+      <div className="meta"><span className="loc"><Bone w="82px" /></span><span className="fresh"><Bone w="48px" /></span></div>
+      <h3><Bone w="78%" /></h3>
+      <div className="specs"><Bone w="52px" kind="chip" /><Bone w="42px" kind="chip" /></div>
+      <div className="ledger">
+        <div><small><Bone w="82%" /></small><b><Bone w="69%" /></b>
+          <em><span className="skel-t">Rent + monthly charges</span></em></div>
+        <div><small><Bone w="76%" /></small><b><Bone w="64%" /></b>
+          <em><span className="skel-t">Due at signing</span></em></div>
+      </div>
+      {office && <div className="commute"><Bone w="72%" /></div>}
+      <div className="foot"><div className="acts">
+        <span className="act"><Bone w="37px" /></span><span className="act"><Bone w="48px" /></span>
+      </div></div>
+    </div>
+  </div>
+}
+
 export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,onOpen,onPrefetch,isDev}: {
   onOpen:(card:Card)=>void; onPrefetch:(card:Card)=>void; card:Card; selected:boolean; hovered:boolean; onHover:(id:string|null)=>void; onMap:()=>void; office:string; commute?:Commute; isDev:boolean
 }) {

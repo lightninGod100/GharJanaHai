@@ -26,8 +26,8 @@ img{display:block;max-width:100%}
 #scrim{position:fixed;inset:0;background:rgba(27,24,20,.52);backdrop-filter:blur(1.5px);z-index:10;transition:opacity .25s}
 #shell{position:fixed;z-index:20;top:2vh;left:20vw;width:60vw;height:96vh;background:var(--bg);border-radius:20px;box-shadow:var(--sh-sheet);display:flex;flex-direction:column;overflow:hidden;animation:detail-rise .32s cubic-bezier(.2,.8,.2,1)}
 &.detail-page-root #shell{top:0;left:0;width:100%;height:100%;border-radius:0;box-shadow:none;animation:none}
-#scroller{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scroll-behavior:smooth;scroll-padding-top:20px}
-&.detail-page-root #scroller{scroll-padding-top:150px}
+#scroller,.skel-scroller{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scroll-behavior:smooth;scroll-padding-top:20px}
+&.detail-page-root :is(#scroller,.skel-scroller){scroll-padding-top:150px}
 
 /* ---------- Modal top bar ---------- */
 .bar[hidden]{display:none}
@@ -325,8 +325,6 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
 .dock .lbs{display:none}
 .dk-tot .ls,.dk-tot .kn{display:none}
 .dk-tot .kn{color:var(--warn-ink)}
-.fp-main .mosaic.one{height:auto}
-
 /* ---------- Full page ---------- */
 .site{position:sticky;top:0;z-index:5;height:64px;display:flex;align-items:center;gap:14px;padding:0 28px;border-bottom:1px solid var(--line);background:color-mix(in srgb,var(--bg) 92%,transparent);backdrop-filter:blur(8px)}
 .citypill{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 13px;border-radius:999px;border:1px solid var(--line);background:var(--paper);font-weight:650;font-size:13.5px;white-space:nowrap}
@@ -389,7 +387,8 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
 .fp-grid{display:grid;grid-template-columns:minmax(0,1fr) 384px;gap:44px;align-items:start;padding-bottom:30px}
 .rail{position:sticky;top:84px;display:grid;gap:16px;padding-top:22px}
 .rail .tcard{padding-bottom:14px}
-.fp-main .mosaic{height:430px}
+.fp-main .mosaic.one{height:430px}
+.fp-main .mosaic.one .empty{height:100%;min-height:0}
 .fp-main .fresh3{margin-top:24px}
 .fp-main .eng-strip+.fresh3{margin-top:0}
 .fp-main .split50{grid-template-columns:1fr;gap:32px}
@@ -491,7 +490,8 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
   .site{height:56px;padding:0 14px;gap:8px}
   .citypill{display:none}
   .hunt .htxt{display:none}
-  .crumbbar{padding:14px 16px 0}
+  .crumbbar{min-height:100px;padding:14px 16px 0;align-content:start}
+  .fp .pills{min-height:56px;align-content:start}
   .crumbs{display:none}
   .fp{padding:0 16px 36px}
   .fp h1.ttl{font-size:30px}
@@ -505,6 +505,7 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
   .fp-main{display:contents}
   .fp-main>*{order:2}
   .fp-main>.mosaic{order:0;height:auto}
+  .fp-main .mosaic.one{height:220px}
   .fp-main .rgrid{grid-template-columns:1fr}
   .fp .mapbox{height:280px}
   .lb-stage{padding:0 8px}
@@ -523,7 +524,6 @@ h1.ttl .t2{color:var(--sienna);font-weight:560;letter-spacing:-.04em}
   .contact .hunt-actions,.report .hunt-actions{margin:0}
   @media(max-width:760px){
     .fp-main .split50{grid-template-columns:minmax(0,1fr)}
-    .fp-main .mosaic.one:has(.empty){grid-template-rows:auto}
     .bar .brand{font-size:13px;gap:4px}
     .bar .fullbtn{white-space:normal;text-align:center;line-height:1.1}
     .fp-main>.src-link-strip{order:0}

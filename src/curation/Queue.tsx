@@ -1,6 +1,8 @@
+import { LoadingStatus } from '../components/Skeleton'
+import { PendingRows } from './PendingRows'
 import { formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { keepPreviousData, useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, NavLink, useSearchParams } from 'react-router-dom'
 import { platforms, type Platform } from '../discover/catalog'
 import { curationKey, getIncompleteIngest, getQueue, isCurator, reportOptions, resolveReport, type QueueCursor, type QueueItem, type QueueStatus } from './data'
@@ -55,7 +57,6 @@ export function CuratorQueue({ owner }: { owner: string }) {
     initialPageParam: null as QueueCursor | null,
     queryFn: ({ pageParam, signal }) => getQueue(filters, pageParam, signal),
     getNextPageParam: page => page.next_cursor ?? undefined,
-    placeholderData: keepPreviousData,
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
@@ -68,13 +69,13 @@ export function CuratorQueue({ owner }: { owner: string }) {
     retry: false,
   })
   const reports = useQuery(reportOptions(owner, showTest))
-  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, isPlaceholderData } = queue
+  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = queue
   const first = queue.data?.pages[0]
-  const items = isPlaceholderData ? [] : queue.data?.pages.flatMap(page => page.items) ?? []
-  const counts = { ...(isPlaceholderData ? undefined : first?.counts), incomplete: incomplete.data?.length, reports: reports.data?.length }
+  const items = queue.data?.pages.flatMap(page => page.items) ?? []
+  const counts = { ...first?.counts, incomplete: incomplete.data?.length, reports: reports.data?.length }
   const activeFilters = !!(search || q || selectedPlatform || flag || showTest)
-  const availableFlags = isPlaceholderData ? [] : first?.available_flags ?? []
-  const availablePlatforms = isPlaceholderData ? undefined : first?.available_platforms
+  const availableFlags = first?.available_flags ?? []
+  const availablePlatforms = first?.available_platforms
   const platformCounts = new Map(availablePlatforms?.map(({ platform, count }) => [platform, count]))
 
   useEffect(() => {
@@ -90,13 +91,13 @@ export function CuratorQueue({ owner }: { owner: string }) {
   }, [params, q, search, setParams])
 
   useEffect(() => {
-    if (!mainTab || !sentinel.current || !hasNextPage || isFetching || isFetchNextPageError || isPlaceholderData) return
+    if (!mainTab || !sentinel.current || !hasNextPage || isFetching || isFetchNextPageError) return
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) void fetchNextPage({ cancelRefetch: false })
     }, { rootMargin: '400px' })
     observer.observe(sentinel.current)
     return () => observer.disconnect()
-  }, [fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, isPlaceholderData, mainTab])
+  }, [fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, mainTab])
 
   function update(values: Record<string, string>) {
     const next = new URLSearchParams(params)
@@ -142,7 +143,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
           <label>Issue<select aria-label="Issue" value={flag} onChange={event => update({ flag: event.target.value })}>
             <option value="">All issues</option>
             {flag && !availableFlags.some(issue => issue.flag === flag) && <option value={flag}>
-              {flagLabel(flag)}{first && !isPlaceholderData ? ' (0)' : ''}
+              {flagLabel(flag)}{first ? ' (0)' : ''}
             </option>}
             {availableFlags.map(issue => <option key={issue.flag} value={issue.flag}>{flagLabel(issue.flag)} ({issue.count})</option>)}
           </select></label>
@@ -153,20 +154,22 @@ export function CuratorQueue({ owner }: { owner: string }) {
             update({ show_test: event.target.checked ? '1' : '' })
           }}/>Show test data</label>
         {mainTab && activeFilters && <button className="hunt-secondary" type="button" onClick={clear}>Clear</button>}
-        {mainTab && first && !isPlaceholderData && <span className="curation-count" role="status">Showing {items.length} of {first.counts.filtered_total} listings</span>}
+        {mainTab && first && <span className="curation-count" role="status">Showing {items.length} of {first.counts.filtered_total} listings</span>}
       </div>
     </div>
-    {mainTab && <section className="curation-results" aria-label={tabs[tab]}>
-      {(queue.isPending || isPlaceholderData) && <QueueSkeleton/>}
+    {(mainTab && queue.isPending || tab === 'incomplete' && incomplete.isPending) &&
+      <LoadingStatus>Loading listings…</LoadingStatus>}
+    {mainTab && <section className="curation-results" aria-label={tabs[tab]} aria-busy={queue.isPending || undefined}>
+      {queue.isPending && <PendingRows count={6} />}
       {queue.isError && !isFetchNextPageError && <QueueError retry={() => void queue.refetch()}/>}
-      {queue.isSuccess && !isPlaceholderData && items.length === 0 && <EmptyQueue clear={activeFilters ? clear : undefined}/>}
+      {queue.isSuccess && items.length === 0 && <EmptyQueue clear={activeFilters ? clear : undefined}/>}
       {items.map(item => <QueueRow key={item.id} item={item} open={() => setSelection(item)}/>)}
-      {hasNextPage && !isPlaceholderData && <div ref={sentinel} className="curation-sentinel" aria-hidden="true"/>}
+      {hasNextPage && <div ref={sentinel} className="curation-sentinel" aria-hidden="true"/>}
       {queue.isFetchingNextPage && <p role="status">Loading more listings&#8230;</p>}
       {isFetchNextPageError && <QueueError retry={() => void fetchNextPage()}/>}
     </section>}
-    {tab === 'incomplete' && <section className="curation-results" aria-label="Incomplete imports">
-      {incomplete.isPending && <QueueSkeleton/>}
+    {tab === 'incomplete' && <section className="curation-results" aria-label="Incomplete imports" aria-busy={incomplete.isPending || undefined}>
+      {incomplete.isPending && <PendingRows count={6} />}
       {incomplete.isError && <QueueError retry={() => void incomplete.refetch()}/>}
       {incomplete.data?.length === 0 && <EmptyQueue/>}
       {incomplete.data?.map(item => {
@@ -229,13 +232,6 @@ function QueueError({ retry }: { retry: () => void }) {
   </div>
 }
 
-function QueueSkeleton() {
-  return <div className="curation-skeletons" role="status" aria-label="Loading listings">
-    {Array.from({ length: 6 }, (_, index) => <div className="curation-skeleton" aria-hidden="true" key={index}><span/><span/></div>)}
-  </div>
-}
-
-
 export function ListingReports({ owner, showState = false, includeTest }: {
   owner: string; showState?: boolean; includeTest?: boolean
 }) {
@@ -267,7 +263,10 @@ export function ListingReports({ owner, showState = false, includeTest }: {
     handle.mutate({ id, action })
   }
 
-  if (showState && reports.isPending) return <QueueSkeleton/>
+  if (showState && reports.isPending) return <>
+    <LoadingStatus>Loading listing reports…</LoadingStatus>
+    <div className="curation-results" aria-busy="true"><PendingRows count={6} /></div>
+  </>
   if (showState && reports.isError) return <QueueError retry={() => void reports.refetch()}/>
   if (!reports.data?.length) return showState ? <EmptyQueue/> : null
 

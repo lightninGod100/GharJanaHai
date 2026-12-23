@@ -3,6 +3,7 @@ import { formatListingTitle } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { lazyMap } from '../components/lazyMap'
 import { Fragment, useEffect, useRef, useState } from 'react'
+import { Bone, LoadingStatus } from '../components/Skeleton'
 import { Navbar } from '../components/Navbar'
 import { SiteFooter } from '../components/SiteFooter'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
@@ -23,7 +24,12 @@ import { SimilarListings } from './SimilarListings'
 import { isMagicBricksDetailUrl } from '../../supabase/functions/_shared/ingest/magicbricks'
 import './detail.css'
 
-const DetailLocation=lazyMap(()=>import('./DetailLocation'), <p>Loading location…</p>)
+const DetailLocation = lazyMap(() => import('./DetailLocation'),
+  <section className="sec" aria-busy="true">
+    <div aria-hidden="true"><div className="sh"><span className="num"><Bone w="24px" /></span><h2><Bone w="180px" /></h2></div>
+      <div className="mapbox skel-fill skel-wave" />
+    </div>
+  </section>)
 const Brand=()=><Link className="brand" to="/"><I name="home"/>GharJanaHai</Link>
 const external={target:'_blank',rel:'noopener noreferrer'}
 function trackOutbound(listing: Detail) {
@@ -103,18 +109,18 @@ function Gallery({l,modal,photo}:{l:Detail;modal:boolean;photo?:ListingPhoto}){
     return ()=>window.removeEventListener('keydown',key,true)
   },[expanded,gallery.length])
   const empty=<div className="empty empty-backdrop"><NoPhotoBackdrop category={l.category} size="hero"/></div>
-  const img=gallery[active] && <img src={photoURL(gallery[active].detail_key)} alt={'Room photo ? '+formatListingTitle(l.title)}/>
+  const img=gallery[active] && <img src={photoURL(gallery[active].detail_key)} alt={'Room photo · '+formatListingTitle(l.title)}/>
   const count=`${active+1} / ${gallery.length}`
   const thumbs=gallery.map((item,index)=><button key={item.detail_key} type="button" aria-label={`Show room photo ${index+1}`}
     aria-current={index===active ? 'true' : undefined} onClick={()=>setSelected(index)}>
     <img src={photoURL(item.thumbnail_key)} alt=""/>
   </button>)
   const strip=l.source_url&&<a className="src-link-strip" href={l.source_url} {...external} onClick={()=>trackOutbound(l)}><span>Original post may have extra photos, room videos, or live availability.</span><b>Original post ↗</b></a>
-  return <>{modal?<div className="gal">{img?<><div className="stage"><button className="photo-trigger" ref={trigger} onClick={()=>setExpanded(true)}>{img}</button><button className="chip exp" onClick={()=>setExpanded(true)}>Expand ?</button><span className="chip cnt">{count} photos</span></div>
+  return <>{modal?<div className="gal">{img?<><div className="stage"><button className="photo-trigger" ref={trigger} onClick={()=>setExpanded(true)}>{img}</button><button className="chip exp" onClick={()=>setExpanded(true)}>Expand ⤢</button><span className="chip cnt">{count} photos</span></div>
     <div className="thumbs">{thumbs}</div></>:empty}{strip}</div>:
     <><div className="mosaic one">{img?<><button className="ph" ref={trigger} onClick={()=>setExpanded(true)}>{img}</button><button className="chip exp" onClick={()=>setExpanded(true)}><I name="expand"/>{gallery.length>1?'View photos':'View photo'}</button></>:empty}</div>
     {gallery.length>1&&<div className="thumbs">{thumbs}</div>}{strip}</>}
-    {expanded&&img&&<div ref={viewer} id="lb" className="on" role="dialog" aria-modal="true" aria-label="Photo viewer"><div className="lb-top"><span>{formatListingTitle(l.title)} ? {count}</span><button ref={closeBtn} className="lb-x" aria-label="Close photos" onClick={close}>?</button></div><div className="lb-stage">{img}</div><div className="lb-strip">{thumbs}</div></div>}</>
+    {expanded&&img&&<div ref={viewer} id="lb" className="on" role="dialog" aria-modal="true" aria-label="Photo viewer"><div className="lb-top"><span>{formatListingTitle(l.title)} · {count}</span><button ref={closeBtn} className="lb-x" aria-label="Close photos" onClick={close}>×</button></div><div className="lb-stage">{img}</div><div className="lb-strip">{thumbs}</div></div>}</>
 }
 function DetailBody({l,close,confirmed,photo}:{l:Detail;close?:()=>void;confirmed:boolean;photo?:ListingPhoto}){
   const modal=!!close
@@ -164,6 +170,41 @@ function DetailBody({l,close,confirmed,photo}:{l:Detail;close?:()=>void;confirme
     <div id="toast" className={toast?'on':''} role="status">{toast}</div></>
 }
 
+function DetailPending({close}: {close?: () => void}) {
+  const heading = <div className="head skel-wave" aria-hidden="true">
+    <div className="pills"><span className="pill"><Bone w="35px" kind="pill" /></span>
+      <span className="pill"><Bone w="118px" kind="pill" /></span>
+      <span className="pill"><Bone w="105px" kind="pill" /></span>
+      <span className="pill"><Bone w="92px" kind="pill" /></span></div>
+    <h1 className="ttl"><span><Bone w="min(380px, 84%)" /></span><span className="t2"><Bone w="min(230px, 52%)" /></span></h1>
+    <div className="sub"><span><span><Bone w="140px" /></span></span><span><span><Bone w="90px" /></span></span></div>
+  </div>
+  const receipt = <div className="tcard skel-wave" aria-hidden="true">
+    <h2><Bone w="65%" /></h2><p><Bone w="88%" /></p><p><Bone w="72%" /></p>
+  </div>
+  return <>
+    {close && <header className="bar"><Brand /><span className="loc" aria-hidden="true"><Bone w="70px" /></span>
+      <span className="sp" /><button className="xbtn" aria-label="Close property details" onClick={close}>×</button>
+    </header>}
+    <LoadingStatus>Loading listing…</LoadingStatus>
+    <div className="skel-scroller" aria-busy="true">{close ? <div className="wrap">{heading}
+      <div className="hero"><div className="gal"><div className="stage skel-fill skel-wave" aria-hidden="true" /></div>{receipt}</div>
+    </div> : <>
+      <Navbar surface="app" />
+      <div className="crumbbar" aria-hidden="true">
+        <span className="backbtn skel-wave"><Bone w="100px" /></span>
+        <span className="crumbs"><Bone w="145px" /></span><span className="sp" />
+        <span className="fullbtn skel-wave"><Bone w="105px" /></span>
+        <span className="tbtn"><Bone w="17px" /></span><span className="tbtn"><Bone w="17px" /></span>
+      </div>
+      <main className="fp">{heading}<div className="fp-grid">
+        <div className="fp-main"><div className="mosaic one skel-fill skel-wave" aria-hidden="true" /></div>
+        <div className="rail">{receipt}</div>
+      </div></main>
+    </>}</div>
+  </>
+}
+
 export function ListingDetail({kind,modalId,initialCard,onClose}:{kind:CatalogRef['kind'];modalId?:string;initialCard?:Card;onClose?:()=>void}){
   const params=useParams()
   const id=modalId??params.id
@@ -196,7 +237,7 @@ export function ListingDetail({kind,modalId,initialCard,onClose}:{kind:CatalogRe
   },[modalId])
   return <div className={modalId?'detail-modal-root':'detail-page-root'}>{onClose&&<div id="scrim" onClick={onClose}/>}
     <div ref={shell} id="shell" tabIndex={-1} role={modalId?'dialog':undefined} aria-modal={modalId?true:undefined} aria-label={detail.data?.title??'Property details'}>
-    {detail.data?<DetailBody key={detail.data.kind+":"+detail.data.id} l={detail.data} confirmed={!detail.isPlaceholderData} photo={photos.data?.[detail.data.id]} close={onClose}/>:<div className="wrap"><p role="status">
-    {valid&&detail.isPending?'Loading listing…':detail.isError?'Couldn’t load this listing.':'Listing isn’t available'}</p>
+    {detail.data?<DetailBody key={detail.data.kind+":"+detail.data.id} l={detail.data} confirmed={!detail.isPlaceholderData} photo={photos.data?.[detail.data.id]} close={onClose}/>:valid && detail.isPending ? <DetailPending close={onClose} /> : <div className="wrap"><p role="status">
+    {detail.isError?'Couldn’t load this listing.':'Listing isn’t available'}</p>
     {detail.isError&&<button onClick={()=>void detail.refetch()}>Try again</button>}{onClose?<button onClick={onClose}>Close property details</button>:<Link to="/explore">Back to Explore</Link>}</div>}</div></div>
 }

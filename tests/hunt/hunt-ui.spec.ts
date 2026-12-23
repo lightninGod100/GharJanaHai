@@ -279,7 +279,7 @@ for (const width of [1440, 390]) {
         data:{p_query:{extent:[73.45,18.15,74.44,19.14],filters:{}}} })
       expect(result.ok()).toBeTruthy()
       const id = (await result.json()).cards.find((c:{kind:string})=>c.kind==='vacancy').id
-      for (const [path, selector] of [['/','h1'],['/explore','#list .go'],['/listing/'+id,'.fp-grid .rail']] as const) {
+      for (const [path, selector] of [['/','h1'],['/explore','#list .go'],['/listing/'+id,'.fp-grid aside.rail']] as const) {
         await page.goto(path)
         await expect(page.locator(selector).first()).toBeVisible()
         await expect(page.locator('.hunt-page-root')).toHaveCount(0)

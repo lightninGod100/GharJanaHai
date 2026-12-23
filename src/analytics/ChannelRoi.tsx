@@ -1,3 +1,4 @@
+import { Bone, LoadingStatus, Repeat } from '../components/Skeleton'
 import { useId, useState } from 'react'
 import { useAuth } from '../auth/session'
 import { Card } from './Card'
@@ -70,6 +71,12 @@ function ResultRow({ row }: { row: ChannelRoiRow }) {
   </>
 }
 
+export function ChannelRoiSkeleton() {
+  return <div className="skel-wave" aria-hidden="true"><Repeat n={4}>
+    <p className="analytics-note"><Bone w="88%" /></p>
+  </Repeat></div>
+}
+
 function ChannelRoiResults(scope: ChannelRoiScope) {
   const { user } = useAuth()
   const supported = supportedChannelSource(scope.source)
@@ -79,7 +86,10 @@ function ChannelRoiResults(scope: ChannelRoiScope) {
   if (query.isError) return <p className="analytics-note" role="alert">Could not load Channel ROI.{' '}
     <button type="button" className="analytics-button" onClick={() => { void query.refetch() }}>Try again</button>
   </p>
-  if (query.isPending) return <p className="analytics-note" role="status">Loading Channel ROI…</p>
+  if (query.isPending) return <>
+    <LoadingStatus>Loading Channel ROI…</LoadingStatus>
+    <div aria-busy="true"><ChannelRoiSkeleton /></div>
+  </>
   if (!query.data.generated_at) return <p className="analytics-note">The first Channel ROI snapshot is pending.</p>
 
   const { rows, totals } = channelRoi(query.data, scope)

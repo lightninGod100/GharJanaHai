@@ -1,3 +1,4 @@
+import { Bone, LoadingStatus } from '../components/Skeleton'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -9,6 +10,16 @@ import { fetchDetail, formatMoney } from '../discover/catalog'
 import { decideContact, manageRoom, myListings, photoOperation, photoURL, usePhotos, withdrawPhoto, type OwnedListing, type RoomRequest } from './data'
 
 const labels={pending:'Pending',accepted:'Approved',declined:'Declined'}
+function FlatSearchesPending() {
+  return <>
+    <LoadingStatus>Loading your flat searches…</LoadingStatus>
+    <div className="reqs-grid" aria-busy="true"><div className="req-card skel-wave" aria-hidden="true">
+      <div className="req-top"><h3><Bone w="132px" /></h3><span><Bone w="44px" kind="pill" /></span></div>
+      <p><Bone w="72%" /></p><p><Bone w="54%" /></p>
+    </div></div>
+  </>
+}
+
 export function Requests({owner}:{owner:string}) {
   const cache=useQueryClient()
   const key=['hunt',owner,'owned-listings']
@@ -21,7 +32,16 @@ export function Requests({owner}:{owner:string}) {
   const requests=rooms.flatMap(item=>item.requests)
   const pending=requests.filter(r=>r.state==='pending').length
   const active=rooms.filter(item=>item.is_live).length
-  if(query.isPending) return <p role="status">Loading your rooms…</p>
+  if(query.isPending) return <div className="req-layout"><section>
+    <div className="sec-title"><h2>My posted rooms</h2></div>
+    <LoadingStatus>Loading your rooms…</LoadingStatus>
+    <div className="listings-grid" aria-busy="true"><div className="my-listing skel-wave" aria-hidden="true">
+      <div className="ml-thumb skel-fill" /><div className="ml-info">
+        <div className="ml-meta"><Bone w="42px" kind="pill" /></div>
+        <h3><Bone w="min(180px, 80%)" /></h3><p className="ml-costs"><Bone w="min(135px, 72%)" /></p>
+      </div><div className="ml-acts"><span className="btn line sm"><Bone w="90px" /></span></div>
+    </div></div>
+  </section></div>
   if(query.isError) return <p role="alert">{query.error.message} <button className="btn line sm" onClick={()=>void query.refetch()}>Retry</button></p>
   return <div className="req-layout"><section><div className="sec-title"><h2>My posted rooms</h2>
     <span>{active} active {active===1?'room':'rooms'} in Pune · {rooms.length} total</span></div>
@@ -49,7 +69,7 @@ function FlatSearches({owner}: {owner: string}) {
 
   return <section aria-labelledby="my-flat-searches">
     <div className="sec-title"><h2 id="my-flat-searches">My flat searches</h2></div>
-    {query.isPending ? <p role="status">Loading your flat searches…</p> :
+    {query.isPending ? <FlatSearchesPending /> :
       query.isError ? <p role="alert">Flat searches could not be loaded. <button className="btn line sm" onClick={() => void query.refetch()}>Retry</button></p> :
       query.data.length ? <div className="reqs-grid">
         {query.data.map(buddy => <FlatSearch key={buddy.id} buddy={buddy} refresh={refresh}/>)}

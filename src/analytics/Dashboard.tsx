@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react'
+import { Bone, LoadingStatus, Repeat } from '../components/Skeleton'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/session'
@@ -9,7 +10,7 @@ import { ComboBarLineChart, HorizontalStackedBars, MultiLineChart, seriesColor, 
 import { bucketDays, captureSource, captureTime, count, filterRows, groupRows, inBuckets, inventoryTrendPoints, labelFor, nextRefresh, pct, percent, ranges,
   pollDuration, relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, totalPollCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type PollActivity, type PollCounts, type PollRun, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
 import { Card } from './Card'
-import { ChannelRoi } from './ChannelRoi'
+import { ChannelRoi, ChannelRoiSkeleton } from './ChannelRoi'
 import './analytics.css'
 
 type Row = DailyRow | TotalRow
@@ -540,6 +541,29 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
   </>
 }
 
+function DashboardSkeleton({ activity }: { activity: ReactNode }) {
+  return <>
+    <LoadingStatus>Loading hourly snapshot…</LoadingStatus>
+    <div aria-busy="true">
+      <div className="analytics-filters skel-wave" aria-hidden="true"><Bone w="min(410px, 80%)" kind="pill" /></div>
+      <div className="analytics-kpis"><Repeat n={5}><div className="analytics-kpi skel-wave" aria-hidden="true">
+        <span><Bone w="60%" /></span><div className="skel-kpi-value"><Bone w="52%" /></div><small><Bone w="72%" /></small>
+      </div></Repeat></div>
+    </div>
+    {activity}
+    <div aria-busy="true">
+      <div className="analytics-push-card"><div className="analytics-card">
+        <header className="analytics-card-head" aria-hidden="true"><h2><Bone w="110px" /></h2></header>
+        <ChannelRoiSkeleton />
+      </div></div>
+      <div className="analytics-sections"><Repeat n={3}><div className="analytics-card skel-wave" aria-hidden="true">
+        <header className="analytics-card-head"><h2><Bone w="145px" /></h2></header>
+        <div className="skel-chart skel-fill" />
+      </div></Repeat></div>
+    </div>
+  </>
+}
+
 export default function Dashboard() {
   const { user } = useAuth()
   const [tab, setTab] = useState<ActivityTab>('capture')
@@ -561,6 +585,9 @@ export default function Dashboard() {
     refetchOnWindowFocus: true,
     retry: false,
   })
+  const activity = <div className="analytics-push-card">
+    <RecentActivity captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} />
+  </div>
   return <div className="analytics-page">
     <Navbar surface="app" />
     <main className="analytics-rail">
@@ -572,9 +599,8 @@ export default function Dashboard() {
         <div className="analytics-heading">
           <div><p className="analytics-eyebrow">Dev · Analytics</p><h1>Analytics</h1></div>
         </div>}
-      {query.isPending && <p className="analytics-note" role="status">Loading hourly snapshot…</p>}
       {query.isSuccess && !query.data && <p className="analytics-note">The first hourly snapshot is pending.</p>}
-      {!query.data && <div className="analytics-push-card"><RecentActivity captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} /></div>}
+      {query.isPending ? <DashboardSkeleton activity={activity} /> : !query.data && activity}
       {!query.data && !query.isPending && <ChannelRoi
         asOf={new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())} range="30d" city="" source="" />}
     </main>

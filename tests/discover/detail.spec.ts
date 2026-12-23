@@ -27,7 +27,7 @@ test('standalone detail starts photos in parallel and loads one commute context 
   try {
     await page.goto('/listing/' + vacancy.id)
     expect((await photos).postDataJSON()).toEqual({ p_ids: [vacancy.id] })
-    await expect(page.locator('.ttl')).toHaveCount(0)
+    await expect(page.locator('.head:not(.skel-wave) .ttl')).toHaveCount(0)
   } finally {
     release()
   }

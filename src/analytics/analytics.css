@@ -354,3 +354,6 @@
   .channel-roi-scroll .channel-roi-desktop { display: none; }
   .channel-roi-mobile { display: block; }
 }
+
+.analytics-kpi .skel-kpi-value { font-size: 1.7rem; line-height: 1.2 }
+.analytics-card .skel-chart { height: 150px; border-radius: 8px }

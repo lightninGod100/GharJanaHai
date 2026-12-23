@@ -222,7 +222,8 @@ header nav .mobile-only{display:none}
 #explore,#featured-bengaluru{padding:36px 0 84px}
 .carousel-wrap{position:relative}
 .carousel-viewport{overflow-x:clip;overflow-y:visible;padding:72px 16px 72px;margin:-72px -16px -72px}
-#explore .grid.track,#featured-bengaluru .grid.track{display:flex;gap:20px;align-items:stretch;transition:transform .52s cubic-bezier(.22,1,.36,1);will-change:transform}
+#explore .grid.track,#featured-bengaluru .grid.track{display:flex;gap:20px;align-items:stretch}
+#explore .grid.track[id],#featured-bengaluru .grid.track[id]{transition:transform .52s cubic-bezier(.22,1,.36,1);will-change:transform}
 #explore .grid.track .empty,#featured-bengaluru .grid.track .empty{flex:0 0 100%;width:100%}
 #explore .card,#featured-bengaluru .card{flex:0 0 calc((100% - 60px)/4);width:calc((100% - 60px)/4);display:block;position:relative;border:0;background:transparent;border-radius:16px}
 #explore .card.pune-more,#featured-bengaluru .card.pune-more{
@@ -255,6 +256,7 @@ header nav .mobile-only{display:none}
 #explore .card .mini-price,#featured-bengaluru .card .mini-price{margin:3px 0 3px;font-size:14px;color:var(--ink)}
 #explore .card .mini-price strong,#featured-bengaluru .card .mini-price strong{font-size:14.5px;font-weight:750}
 #explore .card .mini-commute,#featured-bengaluru .card .mini-commute{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:#1b6b4a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.skel-wave .mini-commute,.skel-wave .mob-toggle{min-height:1lh}
 #explore .card .mini-commute svg,#featured-bengaluru .card .mini-commute svg{width:14px;height:14px;flex:none}
 #explore .card .mob-toggle,#featured-bengaluru .card .mob-toggle{display:none;margin-top:7px;font-size:12.5px;font-weight:650;color:#995116;text-decoration:underline;text-underline-offset:3px}
 #explore .card .hover-pop,#featured-bengaluru .card .hover-pop{position:absolute;left:50%;top:-8px;z-index:30;width:356px;background:white;border:1px solid #e6e1d6;border-radius:16px;overflow:hidden;box-shadow:0 24px 56px rgba(15,18,24,.22),0 4px 14px rgba(15,18,24,.08);opacity:0;visibility:hidden;pointer-events:none;transform-origin:center top;transform:translateX(-50%) scale(.93);transition:opacity .18s ease,transform .2s cubic-bezier(.22,1,.36,1),visibility .18s}
@@ -427,8 +429,8 @@ header nav .mobile-only{display:none}
 .lower-band .person-name{margin:0 0 3px}
 .lower-band .area-list li{font-size:.79rem;font-weight:640}
 .lower-band .fact-pair{display:grid;grid-template-columns:1.18fr 1fr;gap:14px}
-.lower-band .fact-pair dt{font-size:.72rem;font-weight:540;color:#676052;margin:0 0 3px}
-.lower-band .fact-pair dd{font-size:1.06rem;color:var(--coffee);font-weight:690;letter-spacing:-.035em}
+.lower-band .fact-pair dt,.lower-band .skel-fact>div:first-child{font-size:.72rem;font-weight:540;color:#676052;margin:0 0 3px}
+.lower-band .fact-pair dd,.lower-band .skel-fact>div+div{font-size:1.06rem;color:var(--coffee);font-weight:690;letter-spacing:-.035em}
 .lower-band .person-sheet{min-width:0;overflow-wrap:anywhere}
 .lower-band .person-end{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .lower-band .private-note{color:#655e52;font-size:.75rem}
@@ -472,7 +474,7 @@ header nav .mobile-only{display:none}
 
 /* Split editorial */
 #flatmates.lower-band{padding:0;background:#ffffff}
-#buddies.lower-band{padding:0;background:#ffffff;border-block:1px solid #dfd5c3}
+#buddies.lower-band{scroll-margin-top:62px;padding:0;background:#ffffff;border-block:1px solid #dfd5c3}
 #flatmates .split-layout,#buddies .split-layout{display:grid;grid-template-columns:minmax(0,35fr) minmax(0,65fr);border-top:1px solid #a99c85;padding:clamp(42px,5vw,74px) 0;align-items:start}
 #buddies .split-layout{grid-template-columns:minmax(0,58.5fr) minmax(0,41.5fr);column-gap:clamp(28px,4vw,56px);border-top:0}
 #buddies .buddies-right{grid-column:1;grid-row:1}
@@ -509,7 +511,7 @@ header nav .mobile-only{display:none}
 #import .flip{grid-column:2;grid-row:1;border-radius:4px;border-top:4px solid #b98d50;box-shadow:0 8px 18px #4533200a}
 #import .import-copy{grid-column:1;grid-row:1}
 @media(max-width:1100px){#flatmates .room-sheet{grid-template-columns:minmax(96px,.62fr) minmax(0,1.3fr);gap:9px 13px}#flatmates .room-frame{height:100%;min-height:132px;grid-row:span 2}#flatmates .sheet-terms{display:flex;align-items:center;flex-wrap:wrap;gap:4px 11px;border:0;padding:0}#flatmates .room-action{margin-top:0}#buddies .person-sheet{gap:12px}#buddies .fact-pair{grid-template-columns:1fr;gap:7px}}
-@media(max-width:760px){#flatmates .split-layout,#buddies .split-layout{grid-template-columns:1fr;gap:24px;padding:38px 0}#buddies .editor-rail,#buddies .buddies-right{grid-column:auto;grid-row:auto;justify-self:stretch}.lower-band .editor-rail,#buddies .editor-rail{position:static;padding:0}.lower-band .editor-rail .section-title{max-width:none;font-size:2.55rem}.lower-band .editor-rail #fmPills,.lower-band .editor-rail .main-cta{margin-top:17px}.lower-band .editor-rail .lead-copy{max-width:none}#flatmates .room-sheet{grid-template-columns:92px 1fr;padding:16px 0}#flatmates .room-frame{min-height:128px}#buddies .person-sheet{grid-template-columns:1fr;padding:18px}#buddies .person-sheet>*{grid-column:auto;grid-row:auto}#buddies .fact-pair{grid-template-columns:1fr 1fr}#buddies .person-end{justify-content:space-between}#import .ai-card{grid-template-columns:1fr;gap:24px}#import .import-copy,#import .flip{grid-column:auto;grid-row:auto}}
+@media(max-width:760px){#buddies.lower-band{scroll-margin-top:60px}#flatmates .split-layout,#buddies .split-layout{grid-template-columns:1fr;gap:24px;padding:38px 0}#buddies .editor-rail,#buddies .buddies-right{grid-column:auto;grid-row:auto;justify-self:stretch}.lower-band .editor-rail,#buddies .editor-rail{position:static;padding:0}.lower-band .editor-rail .section-title{max-width:none;font-size:2.55rem}.lower-band .editor-rail #fmPills,.lower-band .editor-rail .main-cta{margin-top:17px}.lower-band .editor-rail .lead-copy{max-width:none}#flatmates .room-sheet{grid-template-columns:92px 1fr;padding:16px 0}#flatmates .room-frame{min-height:128px}#buddies .person-sheet{grid-template-columns:1fr;padding:18px}#buddies .person-sheet>*{grid-column:auto;grid-row:auto}#buddies .fact-pair{grid-template-columns:1fr 1fr}#buddies .person-end{justify-content:space-between}#import .ai-card{grid-template-columns:1fr;gap:24px}#import .import-copy,#import .flip{grid-column:auto;grid-row:auto}}
 
 /* 04 · Host + brokers + Footer (ported from 01-opus-warm-editorial) */
 .ed-band{position:relative;scroll-margin:12px}

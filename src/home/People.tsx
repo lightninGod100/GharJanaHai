@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { Bone, Repeat } from '../components/Skeleton'
 import { useAuth } from '../auth/session'
 import { formatBuddyBudget, listSearchBuddies, requestBuddyConnect, type BuddyCard } from '../buddies/data'
 
@@ -42,19 +43,35 @@ export function BuddyAvatar({buddy, inferGender = true}: {buddy: Pick<BuddyCard,
   return <span className="monogram" aria-hidden="true">{buddy.display_name.split(/\s+/).slice(0,2).map(w => w[0]).join('').toUpperCase()}</span>
 }
 
-export function Buddies({onConnect}: {onConnect: (buddy: BuddyCard) => void}) {
+export function useBuddies() {
   const {user,ready} = useAuth()
-  const [showAll, setShowAll] = useState(false)
-  const query = useQuery({
+  return useQuery({
     queryKey: ['home', 'buddies', user?.id ?? 'public'],
     queryFn: ({ signal }) => listSearchBuddies('pune', signal),
     enabled: ready,
     staleTime: user ? 0 : 60_000,
     refetchOnWindowFocus: !!user,
   })
+}
+
+export function Buddies({query, onConnect}: {query: ReturnType<typeof useBuddies>; onConnect: (buddy: BuddyCard) => void}) {
+  const [showAll, setShowAll] = useState(false)
   const buddies = query.data ?? []
   const visible = showAll ? buddies : buddies.slice(0, 4)
-  return <div className="buddies-right"><div className="people-list" id="buddiesGrid">
+  return <div className="buddies-right" aria-busy={query.isPending || undefined}>
+    {query.isPending ? <div className="people-list">
+      <Repeat n={4}><div className="person-sheet skel-wave" aria-hidden="true">
+        <div className="person-top"><span className="monogram skel-fill" />
+          <div><h3 className="person-name"><Bone w="100px" /></h3><p className="role-line"><Bone w="120px" /></p></div>
+        </div>
+        <div className="area-list"><Bone w="53px" kind="pill" /> <Bone w="62px" kind="pill" /></div>
+        <div className="fact-pair"><Repeat n={2}><div className="skel-fact">
+          <div><Bone w="70px" /></div><div><Bone w="58px" /></div>
+        </div></Repeat></div>
+        <div className="traits"><Bone w="64px" /></div>
+        <div className="person-end"><span className="people-action"><Bone w="51px" /></span></div>
+      </div></Repeat>
+    </div> : <div className="people-list" id="buddiesGrid">
     {visible.map(b => <article className="person-sheet" key={b.id}>
       <div className="person-top"><BuddyAvatar buddy={b}/>
         <div><h3 className="person-name">{b.display_name}</h3><p className="role-line">{b.role_blurb}</p></div></div>
@@ -69,8 +86,8 @@ export function Buddies({onConnect}: {onConnect: (buddy: BuddyCard) => void}) {
           {b.is_owner ? 'Your search' : b.connection_state ?? 'Connect'}</button>
       </>}</div>
     </article>)}
-    {!buddies.length && <p>{query.isPending ? 'Loading search buddies…' : query.isError ? 'Search buddies could not be loaded.' : 'No active searches.'}</p>}
-  </div>
+    {!buddies.length && <p>{query.isError ? 'Search buddies could not be loaded.' : 'No active searches.'}</p>}
+  </div>}
     {buddies.length > 4 && <div className="fm-footline">
       <button type="button" className="fm-see-all" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
         {showAll ? 'Show less ↑' : 'Show more →'}
