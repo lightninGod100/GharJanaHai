@@ -110,7 +110,7 @@
   width: min(88%, 1280px);
 }
 
-.explore-page .ghj-nav-root .o1-inner {
+:is(.explore-page, .skel-explore) .ghj-nav-root .o1-inner {
   width: min(1544px, calc(100% - 56px));
 }
 

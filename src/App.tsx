@@ -4,7 +4,7 @@ import { Route, Routes, useLocation, type Location } from 'react-router-dom'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { useAuth } from './auth/session'
 import { useDevStatus } from './auth/useIsDev'
-import { LoadingStatus, RouteSkeleton } from './components/Skeleton'
+import { ExploreRouteSkeleton, LoadingStatus, RouteSkeleton } from './components/Skeleton'
 import { Navbar } from './components/Navbar'
 import { DisclaimerModal } from './components/DisclaimerModal'
 import { SiteFooter } from './components/SiteFooter'
@@ -61,7 +61,7 @@ function AppRoutes() {
       <Suspense fallback={<RouteSkeleton />}>
         <Routes location={page}>
           <Route path="/" element={<Home />} />
-          <Route path="/explore" element={<Discovery />} />
+          <Route path="/explore" element={<Suspense fallback={<ExploreRouteSkeleton />}><Discovery /></Suspense>} />
           <Route path="/waitlist" element={<Waitlist />} />
           <Route path="/listing/:id" element={<ListingDetail kind="vacancy" />} />
           <Route path="/place/:id" element={<ListingDetail kind="place" />} />

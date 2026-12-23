@@ -24,3 +24,39 @@ export function RouteSkeleton() {
     </main>
   </div>
 }
+
+export function ExploreRouteSkeleton() {
+  return <div className="skel-route skel-explore">
+    <Navbar surface="app" />
+    <LoadingStatus>Loading listings…</LoadingStatus>
+    <div className="skel-explore-strip" aria-hidden="true">
+      <div className="skel-explore-filters skel-wave">
+        <Bone w="230px" kind="pill" />
+        <Repeat n={3}><Bone w="96px" kind="pill" /></Repeat>
+      </div>
+    </div>
+    <main className="skel-explore-content" aria-busy="true">
+      <div className="skel-explore-heading skel-wave" aria-hidden="true">
+        <Bone w="144px" />
+        <Bone w="min(240px, 80%)" />
+        <Bone w="164px" />
+        <Bone w="min(640px, 95%)" />
+      </div>
+      <div className="skel-explore-grid" aria-hidden="true">
+        <Repeat n={8}><div className="skel-explore-card skel-wave" aria-hidden="true">
+          <div className="skel-explore-photo skel-fill" />
+          <div className="skel-explore-body">
+            <Bone w="82px" />
+            <Bone w="78%" />
+            <Bone w="96px" kind="chip" />
+            <div className="skel-explore-ledger">
+              <div><Bone w="68%" /><span className="skel-t">Rent + monthly charges</span></div>
+              <div><Bone w="56%" /><span className="skel-t">Due at signing</span></div>
+            </div>
+            <Bone w="112px" kind="pill" />
+          </div>
+        </div></Repeat>
+      </div>
+    </main>
+  </div>
+}

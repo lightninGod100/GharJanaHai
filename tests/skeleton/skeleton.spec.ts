@@ -17,7 +17,7 @@ async function box(locator: Locator) {
 }
 
 function near(actual: number, expected: number, tolerance = 1) {
-  expect(Math.abs(actual - expected)).toBeLessThanOrEqual(tolerance)
+  expect(Math.abs(actual - expected), `Expected ${actual} to be within ${tolerance}px of ${expected}`).toBeLessThanOrEqual(tolerance)
 }
 
 async function noOverflow(page: Page) {
@@ -51,6 +51,51 @@ test.beforeEach(async ({ page }) => {
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test.describe(viewport.width + 'px', () => {
     test.use({ viewport })
+
+    test('Explore hard load starts with the card grid while Discovery is downloading', async ({ page }) => {
+      const desktop = viewport.width === 1440
+      const releaseListings = await hold(page, 'discover')
+      let releaseChunk!: () => void
+      const chunkGate = new Promise<void>(resolve => { releaseChunk = resolve })
+      const discovery = /\/src\/discover\/Discovery\.tsx(?:\?|$)/
+      await page.route(discovery, async route => {
+        await chunkGate
+        await route.continue()
+      })
+      try {
+        await page.emulateMedia({ reducedMotion: 'reduce' })
+        const requested = page.waitForRequest(discovery)
+        await page.goto('/explore', { waitUntil: 'domcontentloaded' })
+        await requested
+        const grid = page.locator('.skel-explore-grid')
+        const cards = grid.locator('.skel-explore-card')
+        const fallback = page.locator('main.skel-explore-content')
+        await expect(page.locator('.skel-route > .ghj-nav-root header')).toBeVisible()
+        await expect(cards).toHaveCount(8)
+        await expect.poll(() => cards.first().evaluate(el => getComputedStyle(el, '::after').animationName)).toBe('none')
+        await expect(page.locator('.skel-route-block, .explore-page')).toHaveCount(0)
+        await expect(fallback.locator('a[href], button, input, select, textarea, [tabindex], [contenteditable], summary, iframe, audio[controls], video[controls], [id]')).toHaveCount(0)
+        expect(await grid.evaluate(el => getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(desktop ? 4 : 1)
+        const card = await box(cards.first())
+        const photo = await box(cards.first().locator('.skel-explore-photo'))
+        near(photo.width / photo.height, desktop ? 4 / 3 : 16 / 10, 0.01)
+        await noOverflow(page)
+
+        releaseChunk()
+        const pending = page.locator('#list + .list .card').first()
+        const pendingCard = await box(pending)
+        const pendingPhoto = await box(pending.locator('.ph'))
+        await expect(grid).toHaveCount(0)
+        near(card.x, pendingCard.x)
+        near(card.y, pendingCard.y)
+        near(card.height, pendingCard.height)
+        near(photo.width, pendingPhoto.width)
+        near(photo.height, pendingPhoto.height)
+      } finally {
+        releaseChunk()
+        releaseListings()
+      }
+    })
 
     test('Home reserves carousel geometry and preserves the buddies anchor', async ({ page }) => {
       const release = await hold(page, 'discover')
