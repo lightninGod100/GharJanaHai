@@ -7,6 +7,8 @@ const offers = [
   { url: 'https://m.facebook.com/groups/pune/posts/123/', text: '2 BHK flat for rent in Kharadi. Rent 23000' },
   { url: 'https://whatsapp.com/channel/abc/12', text: '2 BHK flat for rent in Kharadi. Rent 24000' },
 ]
+const redditOffer = offers[0]!
+const facebookOffer = offers[1]!
 const now = () => new Date(Date.now() - 60_000).toISOString()
 
 const listingId = '00000000-0000-4000-8000-000000000001'
@@ -248,7 +250,52 @@ describe('chrome push', () => {
     expect((await post(offers.map(offer => ({ ...offer, city: postCity })), undefined, batchCity)).status).toBe(202)
     const { p_items } = JSON.parse(String(backendFetch.mock.calls[0]?.[1]?.body))
     expect(p_items.map((item: { source_handle: string }) => item.source_handle))
-      .toEqual(['PuneClassifieds', 'fb_chrome_' + suffix, 'wa_channel_' + suffix])
+      .toEqual([suffix === 'bengaluru' ? 'reddit_chrome_bengaluru' : 'PuneClassifieds', 'fb_chrome_' + suffix, 'wa_channel_' + suffix])
+  })
+
+  it.each([
+    ['bengaluru', 'BangaloreRentals', 'reddit_chrome_bengaluru', 'HSR Layout', 'hsr-layout'],
+    ['bengaluru', 'flatmatesinbangalore', 'reddit_chrome_bengaluru', 'HSR Layout', 'hsr-layout'],
+    ['bengaluru', 'bengaluru', 'reddit_chrome_bengaluru', 'HSR Layout', 'hsr-layout'],
+    ['bengaluru', 'bangalore', 'reddit_chrome_bengaluru', 'HSR Layout', 'hsr-layout'],
+    ['pune', 'PuneFlat_Flatmates', 'PuneFlat_Flatmates', 'Kharadi', 'kharadi'],
+    ['pune', 'PuneClassifieds', 'PuneClassifieds', 'Kharadi', 'kharadi'],
+    ['pune', 'PuneHousing', 'reddit_chrome_pune', 'Kharadi', 'kharadi'],
+  ])('enqueues and publishes a %s Reddit capture from r/%s', async (city, subreddit, handle, area, localityId) => {
+    const { post, drain, backendFetch } = setup()
+    const channelKey = subreddit.toLowerCase()
+    const canonicalUrl = `https://www.reddit.com/r/${channelKey}/comments/ab12`
+    const rpc = (name: string) => {
+      const call = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/' + name))
+      return JSON.parse(String(call?.[1]?.body))
+    }
+    const response = await post([{
+      city, url: `https://old.reddit.com/r/${subreddit}/comments/AB12/flat/?ref=feed`,
+      group: `r/${subreddit}`, groupLabel: subreddit, postedAt: now(),
+      text: `2 BHK flat for rent in ${area}. Rent 22000`,
+    }])
+    expect(await response.json()).toMatchObject({ enqueued: 1, errors: 0 })
+    expect(rpc('enqueue_chrome_push_batch').p_items).toMatchObject([{
+      source_handle: handle, platform: 'reddit', channel_key: channelKey, channel_label: subreddit,
+      canonical_url: canonicalUrl, external_id: 'ab12',
+    }])
+    expect(await (await drain()).json()).toMatchObject({ published: 1, errors: 0 })
+    expect(rpc('ingest_chrome_source')).toEqual({ p_handle: handle })
+    expect(rpc('ingest_save_item').p_item).toMatchObject({
+      source_id: handle, locality_id: localityId, canonical_url: canonicalUrl, external_id: 'ab12',
+    })
+  })
+
+  it('rejects malformed and missing subreddit names, including an overlong URL subreddit', async () => {
+    const { post, backendFetch } = setup()
+    const boundary = 'x'.repeat(64)
+    const posts = [undefined, '', 'r/', 'two-words', 'r/escape/path', 'Kelvin', boundary + 'x', boundary]
+      .map(group => ({ text: redditOffer.text, platform: 'reddit', postId: 't3_ab12', group }))
+    const response = await post([...posts, { ...offers[0], url: `https://www.reddit.com/r/${boundary}x/comments/ab12` }])
+    expect(await response.json()).toMatchObject({ received: 9, enqueued: 1, errors: 8 })
+    expect(JSON.parse(String(backendFetch.mock.calls[0]?.[1]?.body)).p_items).toMatchObject([{
+      source_handle: 'reddit_chrome_pune', channel_key: boundary, external_id: 'ab12',
+    }])
   })
 
   it('drains a mixed batch against the localities, bounds and labels of each city', async () => {
@@ -284,20 +331,23 @@ describe('chrome push', () => {
   })
 
   it.each([
-    ['pune', '2 BHK flat for rent in BLR. Rent 22000'],
-    ['bengaluru', '2 BHK flat for rent in PCMC. Rent 22000'],
-    ['bengaluru', '2 BHK flat for rent in Kharadi. Rent 22000'],
-    ['pune', 'Moving from Pune to Bangalore. 1 room for rent in HSR Layout. Rent 22000'],
-  ])('rejects a wrong-city post captured as %s before extraction or link healing', async (city, text) => {
+    ['pune', facebookOffer.url, 'fb_chrome_pune', '2 BHK flat for rent in BLR. Rent 22000'],
+    ['bengaluru', facebookOffer.url, 'fb_chrome_bengaluru', '2 BHK flat for rent in PCMC. Rent 22000'],
+    ['bengaluru', facebookOffer.url, 'fb_chrome_bengaluru', '2 BHK flat for rent in Kharadi. Rent 22000'],
+    ['pune', facebookOffer.url, 'fb_chrome_pune', 'Moving from Pune to Bangalore. 1 room for rent in HSR Layout. Rent 22000'],
+    ['bengaluru', redditOffer.url, 'reddit_chrome_bengaluru', '2 BHK flat for rent in Kharadi. Rent 22000'],
+    ['pune', 'https://www.reddit.com/r/bangalorerentals/comments/ab12', 'reddit_chrome_pune',
+      '2 BHK flat for rent in HSR Layout. Rent 22000'],
+  ])('rejects a wrong-city post captured as %s from %s before extraction or link healing', async (city, url, handle, text) => {
     const { post, drain, backendFetch, providerFetch } = setup({
       duplicateCheck: { duplicate: true, phone_clusters_30d: 0, link_heal: { id: 'earlier-item' } },
       healed: { stage: 'published', listing_id: listingId },
     })
-    await post([{ ...offers[1], text, city, postedAt: now() }])
+    await post([{ url, text, city, postedAt: now() }])
     expect(await (await drain()).json()).toMatchObject({ skipped: 1, published: 0, queued: 0, errors: 0 })
     const saved = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/ingest_save_item'))
     expect(JSON.parse(String(saved?.[1]?.body)).p_item).toMatchObject({
-      stage: 'skipped_prefilter', flags: ['wrong_city'], would_auto_publish: false,
+      source_id: handle, stage: 'skipped_prefilter', flags: ['wrong_city'], would_auto_publish: false,
       canonical_url: null, text_hash: null, norm_text: null,
     })
     expect(backendFetch.mock.calls.some(([url]) => /\/(ingest_auto_publish|ingest_heal_chrome_link)$/.test(String(url)))).toBe(false)

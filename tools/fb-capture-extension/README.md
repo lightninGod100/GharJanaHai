@@ -2,7 +2,7 @@
 
 1. Open `chrome://extensions`, enable **Developer mode**, select **Load unpacked**, and choose `tools/fb-capture-extension`. Reload any open source tabs after upgrading.
 2. Open **Options** from the extension icon. Save `https://cbrdkbgfgrricmimeaed.supabase.co/functions/v1/chrome-push` and the ingest secret. **Download JSON** also works without settings.
-3. Open a Facebook group, one of the Pune subreddits (`r/PuneFlat_Flatmates` or `r/PuneClassifieds`), or a channel in the web client. Click the extension icon and select **Start**, choose **Pune** or **Bengaluru**, then scroll through posts. Reddit capture supports only the Pune subreddits. Select **Pause** to stop and **Send to GJH** to submit. The bar shows how many items went live, entered the curator queue, or matched a duplicate.
+3. Open a Facebook group, a subreddit such as `r/bangalorerentals` or `r/PuneFlat_Flatmates`, or a channel in the web client. Click the extension icon and select **Start**, choose **Pune** or **Bengaluru**, then scroll through posts. Select **Pause** to stop and **Send to GJH** to submit. The bar shows how many items went live, entered the curator queue, or matched a duplicate.
 
 If the page title, group or channel heading, or URL indicates a different city, the capture pill waits for you to switch cities, continue with your selection, or cancel. Matching, mixed, or missing city hints let capture start immediately. The server also checks each post's text and localities in both cities before it can enter the curator queue or publish.
 

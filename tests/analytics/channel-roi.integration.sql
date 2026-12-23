@@ -170,6 +170,94 @@ begin
 end
 $$;
 
+do $reddit_city$
+declare
+  fixture record;
+  source uuid;
+  area private.localities;
+  post_time timestamptz := now() - interval '1 day';
+  permalink text;
+  capture jsonb;
+  claimed private.chrome_push_inbox;
+  preview jsonb;
+  saved jsonb;
+  listing jsonb;
+  snapshot jsonb;
+  expected jsonb := '[]';
+begin
+  for fixture in select * from (values
+    ('bengaluru', 'reddit_chrome_bengaluru', 'bangalorerentals', 'roiblr1', 'flatmatesinbangalore', 'roiblr2'),
+    ('pune', 'reddit_chrome_pune', 'punehousingroi', 'roipune1', 'punerentalsroi', 'roipune2')
+  ) f(city, handle, subreddit, post_id, other_subreddit, other_post_id) loop
+    source := public.ingest_chrome_source(fixture.handle);
+    if not exists (select 1 from private.ingest_sources s join private.cities c on c.id = s.city_id
+      where s.id = source and s.kind = 'chrome_push' and not s.enabled and c.slug = fixture.city)
+    then raise exception 'Incorrect Reddit capture source for %', fixture.city; end if;
+
+    select l.* into strict area from private.localities l join private.cities c on c.id = l.city_id
+    where c.slug = fixture.city and extensions.st_covers(c.bounds, l.representative_point) order by l.id limit 1;
+    permalink := 'https://www.reddit.com/r/' || fixture.subreddit || '/comments/' || fixture.post_id;
+    capture := jsonb_build_object('source_handle', fixture.handle, 'platform', 'reddit',
+      'external_id', fixture.post_id, 'canonical_url', permalink, 'raw_text', 'Rental capture ' || fixture.post_id,
+      'posted_at', post_time, 'photos', jsonb_build_array('https://i.redd.it/room.jpg'));
+    if public.enqueue_chrome_push_batch(jsonb_build_array(capture)) is distinct from '{"enqueued":1,"duplicate":0}'::jsonb
+    then raise exception 'Reddit inbox enqueue failed for %', fixture.city; end if;
+    if public.enqueue_chrome_push_batch(jsonb_build_array(capture)) is distinct from '{"enqueued":0,"duplicate":1}'::jsonb
+    then raise exception 'Reddit inbox deduplication failed for %', fixture.city; end if;
+
+    -- Prioritize this fixture over the earlier Facebook test rows.
+    update private.chrome_push_inbox set created_at = now() - interval '1 hour'
+    where source_handle = fixture.handle and external_id = fixture.post_id;
+    select * into strict claimed from public.claim_chrome_push_batch(1);
+    if claimed.source_handle <> fixture.handle or claimed.channel_key is distinct from fixture.subreddit
+      or claimed.external_id <> fixture.post_id or claimed.canonical_url is distinct from permalink
+    then raise exception 'Incorrect claimed Reddit capture for %', fixture.city; end if;
+
+    preview := jsonb_build_object('title', 'Rental in ' || area.name, 'locality_id', area.id,
+      'category', 'flat', 'rent_basis', 'flat', 'precision', 'approx_area', 'source_url', permalink,
+      'point', jsonb_build_array(extensions.st_x(area.representative_point), extensions.st_y(area.representative_point)),
+      'posted_on', private.kolkata_day(post_time),
+      'charges', jsonb_build_array(jsonb_build_object('type', 'rent', 'state', 'amount', 'due', 'monthly', 'amount_inr', 22000,
+        'multiplier_months', null, 'multiplier_basis', null, 'first_payment_at_signing', null)));
+    saved := public.ingest_save_item(jsonb_build_object('source_id', source,
+      'external_id', claimed.external_id, 'canonical_url', claimed.canonical_url, 'posted_at', claimed.posted_at,
+      'raw_text', claimed.raw_text, 'stage', 'queued', 'locality_id', area.id, 'would_auto_publish', true, 'preview', preview));
+    listing := public.ingest_auto_publish((saved->>'id')::uuid);
+    if not exists (select 1 from private.listings where id = (listing->>'listing_id')::uuid and state = 'published')
+      or not public.finish_chrome_push_item(claimed.id, 'done', null, claimed.attempts, claimed.claimed_at)
+    then raise exception 'Reddit publication failed for %: %, %', fixture.city, saved, listing; end if;
+
+    saved := public.ingest_check_item(source, fixture.post_id, permalink, null, null, '{}');
+    if saved->>'reason' is distinct from 'external_id' or saved->>'link_heal' is not null
+    then raise exception 'Incorrect Reddit ingest duplicate outcome: %', saved; end if;
+
+    -- Leave a separate subreddit in the inbox to verify city and channel attribution before ingestion.
+    perform public.enqueue_chrome_push_batch(jsonb_build_array(capture || jsonb_build_object(
+      'external_id', fixture.other_post_id, 'canonical_url', null, 'channel_key', fixture.other_subreddit)));
+    perform public.enqueue_chrome_push_batch(jsonb_build_array(capture || jsonb_build_object(
+      'external_id', fixture.other_post_id || 'held', 'canonical_url', null, 'channel_key', fixture.other_subreddit)));
+    saved := public.ingest_save_item(jsonb_build_object('source_id', source,
+      'external_id', fixture.other_post_id || 'held', 'raw_text', 'Linkless rental capture',
+      'stage', 'queued', 'locality_id', area.id, 'preview', preview - 'source_url'));
+    if not exists (select 1 from private.share_requests where id = (saved->>'share_request_id')::uuid
+      and state = 'held' and reason = 'source_link_missing')
+    then raise exception 'Linkless Reddit capture was not held for %: %', fixture.city, saved; end if;
+    expected := expected || jsonb_build_array(
+      jsonb_build_object('city', fixture.city, 'platform', 'reddit', 'channel_key', fixture.subreddit,
+        'scanned', 1, 'explore', 1, 'live_now', 1, 'with_photos', 1),
+      jsonb_build_object('city', fixture.city, 'platform', 'reddit', 'channel_key', fixture.other_subreddit,
+        'scanned', 2, 'processing', 1, 'needs_review', 1));
+  end loop;
+
+  perform private.refresh_channel_roi();
+  select payload into snapshot from private.channel_roi_snapshot where singleton;
+  if not (snapshot->'rows' @> expected) then
+    raise exception 'Incorrect Reddit city or subreddit ROI outcomes: %',
+      (select jsonb_agg(row) from jsonb_array_elements(snapshot->'rows') row where row->>'platform' = 'reddit');
+  end if;
+end
+$reddit_city$;
+
 set local role authenticated;
 do $$
 declare result jsonb;

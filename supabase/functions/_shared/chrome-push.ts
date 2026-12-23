@@ -85,17 +85,22 @@ function captureIdentity(value: Record<string, unknown>, defaultCity: IngestCity
   const suppliedId = typeof value.postId === 'string' && /^[a-z0-9_.:-]{1,160}$/i.test(value.postId) ? value.postId : ''
   if (platform === 'reddit') {
     const match = reddit ? path.match(/^\/r\/([a-z0-9_]+)\/comments\/([a-z0-9]+)(?:\/([a-z0-9_-]+))?\/?$/i) : null
-    suppliedChannelKey = groupValue.replace(/^\/?r\//i, '').toLowerCase() || null
-    urlChannelKey = reddit ? path.match(/^\/r\/([a-z0-9_]+)(?:\/|$)/i)?.[1]?.toLowerCase() ?? null : null
-    const sub = match?.[1] ?? suppliedChannelKey ?? ''
-    const lower = sub.toLowerCase()
-    if (lower !== 'puneflat_flatmates' && lower !== 'puneclassifieds') return null
-    handle = lower === 'puneclassifieds' ? 'PuneClassifieds' : 'PuneFlat_Flatmates'
+    const suppliedGroup = groupValue.replace(/^\/?r\//i, '')
+    const urlGroup = match?.[1] ?? (reddit ? path.match(/^\/r\/([^/]+)(?:\/|$)/i)?.[1] : undefined)
+    const group = urlGroup ?? suppliedGroup
+    if (!/^[a-z0-9_]{1,64}$/i.test(group)) return null
+    const subreddit = group.toLowerCase()
+    urlChannelKey = urlGroup ? subreddit : null
+    suppliedChannelKey = suppliedGroup.toLowerCase() || null
+    if (city === 'bengaluru') handle = 'reddit_chrome_bengaluru'
+    else if (subreddit === 'puneclassifieds') handle = 'PuneClassifieds'
+    else if (subreddit === 'puneflat_flatmates') handle = 'PuneFlat_Flatmates'
+    else handle = 'reddit_chrome_pune'
     const id = (match?.[2] ?? suppliedId.replace(/^t3_/i, '')).toLowerCase()
     if (/^[a-z0-9]+$/.test(id)) {
       externalId = id
       // Match the Reddit connector's canonical URL so both entry points deduplicate.
-      if (match) canonical = 'https://www.reddit.com/r/' + lower + '/comments/' + id
+      if (match) canonical = 'https://www.reddit.com/r/' + subreddit + '/comments/' + id
     }
   } else if (platform === 'facebook') {
     handle = city === 'bengaluru' ? 'fb_chrome_bengaluru' : 'fb_chrome_pune'

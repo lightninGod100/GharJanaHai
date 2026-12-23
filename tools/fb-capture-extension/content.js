@@ -644,7 +644,8 @@
       .map(value => (value || '').replace(/([a-z])([A-Z])/g, '$1 $2'))
       .join(' ')
     const pune = /(?:^|[^\p{L}\p{N}])(?:pune|pcmc|puneflat_flatmates|puneclassifieds)(?![\p{L}\p{N}])/iu.test(metadata)
-    const bengaluru = /(?:^|[^\p{L}\p{N}])(?:bengaluru|bangalore|blr)(?![\p{L}\p{N}])/iu.test(metadata)
+    const bengaluruSubreddit = platform === 'reddit' && /^(?:bangalorerentals|flatmatesinbangalore)$/i.test(decodedSlug)
+    const bengaluru = bengaluruSubreddit || /(?:^|[^\p{L}\p{N}])(?:bengaluru|bangalore|blr)(?![\p{L}\p{N}])/iu.test(metadata)
     return pune === bengaluru ? null : pune ? 'pune' : 'bengaluru'
   }
 
