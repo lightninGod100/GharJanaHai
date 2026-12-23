@@ -1,4 +1,5 @@
 import { r2PhotoPrefix } from './ingested-photo-url.ts'
+import { classifyListingPhoto, listingPhotoCandidateLimit, moderateImage, scoreRoomPhoto } from './photo-guard.ts'
 import { r2ObjectRequest, sha256Hex, type R2Config } from './r2.ts'
 
 const maxBytes = 380_000
@@ -79,6 +80,59 @@ export async function downloadPhoto(photoUrl: string, fetcher: typeof fetch, all
 
 type Photo = NonNullable<Awaited<ReturnType<typeof downloadPhoto>>>
 
+type PhotoCandidate = {
+  url: string
+  photo: Photo & { hash: string }
+  score: number
+}
+
+const galleryLimit = 3
+
+export async function selectIngestedPhotos(urls: readonly string[], options: {
+  download: (url: string) => Promise<Photo | null>
+  openAIKey: string
+  fetcher: typeof fetch
+  signal: AbortSignal
+  onRejected?: (status: 'flagged_nsfw' | 'rejected_quality', url: string) => void
+  onError?: () => void
+}) {
+  const hashes = new Set<string>()
+  const rooms: PhotoCandidate[] = []
+  const properties: PhotoCandidate[] = []
+  for (const url of urls.slice(0, listingPhotoCandidateLimit)) {
+    if (options.signal.aborted) break
+    try {
+      const photo = await options.download(url)
+      if (!photo) continue
+      const hash = await sha256Hex(photo.bytes)
+      if (hashes.has(hash)) continue
+      hashes.add(hash)
+      const moderation = await moderateImage(photo.bytes, photo.mime, options.openAIKey, options.fetcher)
+      if (moderation.flaggedCategories.includes('moderation_unavailable')) throw new Error('Photo moderation unavailable')
+      if (!moderation.safe) {
+        options.onRejected?.('flagged_nsfw', url)
+        continue
+      }
+      const score = await scoreRoomPhoto(photo.bytes, photo.mime, options.openAIKey, options.fetcher)
+      const kind = classifyListingPhoto(score)
+      const candidate = { url, photo: { ...photo, hash }, score: score.quality_score }
+      if (kind === 'room') {
+        rooms.push(candidate)
+        if (rooms.length === galleryLimit) break
+      } else if (kind === 'property') {
+        properties.push(candidate)
+      } else {
+        options.onRejected?.('rejected_quality', url)
+      }
+    } catch (error) {
+      if (!options.onError) throw error
+      options.onError()
+    }
+  }
+  const highestFirst = (left: PhotoCandidate, right: PhotoCandidate) => right.score - left.score
+  return [...rooms.sort(highestFirst), ...properties.sort(highestFirst)].slice(0, galleryLimit)
+}
+
 export function createIngestedPhotoStorage(
   config: { url: string; serviceKey: string; r2?: R2Config },
   rpc: (name: string, args: Record<string, unknown>) => Promise<unknown>,
@@ -114,8 +168,9 @@ export function createIngestedPhotoStorage(
     return { ok: results.every(result => result.status === 'fulfilled' && result.value) }
   }
 
-  async function attachPhoto(listingId: string, origin: string, url: string, { bytes, mime }: Photo, score: number) {
-    const hash = await sha256Hex(bytes)
+  async function attachPhoto(listingId: string, origin: string, url: string, photo: Photo & { hash?: string }, score: number, position?: number) {
+    const { bytes, mime } = photo
+    const hash = photo.hash ?? await sha256Hex(bytes)
     const path = listingId + '/' + crypto.randomUUID()
     const ext = mime === 'image/webp' ? '.webp' : '.jpg'
     const objectKey = path + '/' + hash + ext
@@ -142,6 +197,7 @@ export function createIngestedPhotoStorage(
         p_listing: listingId, p_source_origin: origin, p_source_image_url: url,
         p_thumbnail_key: thumbKey, p_detail_key: detailKey,
         p_thumbnail_hash: hash, p_detail_hash: hash, p_quality_score: score,
+        ...(position !== undefined && { p_position: position }),
       })
       if ((attached as { attached?: boolean } | null)?.attached !== true) throw new Error('Photo attachment failed')
     } catch (error) {

@@ -1,5 +1,6 @@
 import { type IngestCity } from '../geo-cities.ts'
 import { isRecord } from '../import-gateway.ts'
+import { listingPhotoCandidateLimit } from '../photo-guard.ts'
 import { bhkFromText, normalizeLayoutTitle, sha256Hex } from './normalize.ts'
 import { magicBricksListingCity, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './magicbricks.ts'
 
@@ -376,7 +377,7 @@ function magicBricksHtmlPhotos(html: string) {
     if (!num) continue
     const upgraded = raw.replace('Photo_h180_w240', 'Photo_h300_w450').replace(/_180_240(\.\w+)$/i, '_300_450$1')
     const list = byId.get(num) ?? []
-    if (!list.includes(upgraded) && list.length < 3) {
+    if (!list.includes(upgraded) && list.length < listingPhotoCandidateLimit) {
       list.push(upgraded)
       byId.set(num, list)
     }
@@ -427,7 +428,7 @@ async function parseMagicBricks(html: string, access: string, today: string, cit
     const ldPhotos = (Array.isArray(image) ? image : [image])
       .map(image => decodeEntities(textValue(isRecord(image) ? image.url : image)))
     const photoUrls = numericId ? [...new Set([...(htmlPhotos.get(numericId) ?? []), ...ldPhotos])]
-      .filter(photo => isMagicBricksPropertyPhoto(photo, numericId)).slice(0, 3) : []
+      .filter(photo => isMagicBricksPropertyPhoto(photo, numericId)).slice(0, listingPhotoCandidateLimit) : []
     items.push({
       ...(photoUrls.length && { photo_urls: photoUrls }),
       external_id: externalId, canonical_url: 'https://www.magicbricks.com' + canonicalPath, posted_at: today, access,
@@ -643,7 +644,7 @@ export function parseRentMeUpDetail(html: string, link: RentMeUpLink, access: st
   const candidatePhotos = photoUrls.filter(raw => {
     const url = new URL(raw)
     return url.origin === rentMeUpOrigin && /^\/assets\/images\/uploads\/[a-z0-9_-]+\.(?:jpe?g|webp)$/i.test(url.pathname)
-  }).slice(0, 3)
+  }).slice(0, listingPhotoCandidateLimit)
   return {
     external_id: link.id, canonical_url: link.url, access,
     posted_at: postedAt, source_dated: true,

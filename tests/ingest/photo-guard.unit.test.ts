@@ -201,7 +201,7 @@ it('extracts HTTPS photo URLs from the Telegram message', async () => {
 })
 
 it('only extracts MagicBricks photos with the exact property ID', async () => {
-  const photos = [1, 2, 3, 4].map(index => `https://img.staticmb.com/mbphoto/property/86446337_${index}_room.jpg`)
+  const photos = [1, 2, 3, 4, 5, 6, 7].map(index => `https://img.staticmb.com/mbphoto/property/86446337_${index}_room.jpg`)
   const unrelated = 'https://img.staticmb.com/mbphoto/property/50224535_1_project.jpg'
   const fixture = { '@type': 'ItemList', itemListElement: [
     { url: 'https://www.magicbricks.com/propertyDetails/room?id=4d423836343436333337',
@@ -210,7 +210,7 @@ it('only extracts MagicBricks photos with the exact property ID', async () => {
   ] }
   const result = await fetchPortalSearch('magicbricks_pune', {}, async () =>
     new Response(`<script type="application/ld+json">${JSON.stringify(fixture)}</script>`))
-  expect(result.items.map(item => item.photo_urls)).toEqual([photos.slice(0, 3), undefined])
+  expect(result.items.map(item => item.photo_urls)).toEqual([photos.slice(0, 6), undefined])
 })
 
 it('recognizes rental detail URL formats and rejects project and ambiguous IDs', () => {
@@ -246,14 +246,14 @@ const noBrokerPhotos = `https://images.nobroker.in/images/${noBrokerId}/${noBrok
 
 async function enrichFixture({
   flagged = false, flyer = false, unavailable = false, invalidCover = false, photo = noBrokerPhotos + '1_large.jpg', gallery = [],
-  retry = false, nextFlatHtml, magicBricksCity, magicBricksPage = 1, magicBricksFresh = false, magicBricksBaseFails = false, failedDownload, contentType = 'image/jpg', photoBody, photoScores = [],
+  retry = false, nextFlatHtml, magicBricksCity, magicBricksPage = 1, magicBricksFresh = false, magicBricksBaseFails = false, failedDownload, contentType = 'image/jpg', photoBody, photoScores = [], duplicateUrl,
 }: {
   flagged?: boolean; flyer?: boolean; unavailable?: boolean; invalidCover?: boolean
   photo?: string | null; gallery?: string[]; retry?: boolean
   nextFlatHtml?: string; magicBricksCity?: 'Pune' | 'Bangalore' | 'Hyderabad'; failedDownload?: string
   magicBricksPage?: number; magicBricksFresh?: boolean; magicBricksBaseFails?: boolean
   contentType?: string | null; photoBody?: BodyInit
-  photoScores?: (typeof bedroomScore)[]
+  photoScores?: (typeof bedroomScore)[]; duplicateUrl?: string
 } = {}) {
   const source = magicBricksCity
     ? 'https://www.magicbricks.com/propertyDetails/2-BHK-Flat-FOR-Rent-Example-in-' + magicBricksCity + '&id=4d423836343436333337'
@@ -284,14 +284,16 @@ async function enrichFixture({
       const otherPropertyId = Buffer.from('MB' + (86446337 + page)).toString('hex')
       const filler = source.replace('4d423836343436333337', otherPropertyId)
       return new Response('<script type="application/ld+json">' + JSON.stringify({
-        '@type': 'ItemList', itemListElement: [{ item: { url: match ? source : filler, image: match ? photo : null } }],
+        '@type': 'ItemList', itemListElement: [{ item: { url: match ? source : filler, image: match ? [photo, ...gallery] : null } }],
       }) + '</script>')
     }
     if (url === nextFlatSource) return new Response(nextFlatHtml)
     if (url === failedDownload) return new Response(null, { status: 503 })
     if (url === source) return new Response((photo ? `<meta content="${photo}" property="og:image">` : '') + gallery.map(url => `<img src="${url}">`).join(''))
     if (url === photo || gallery.includes(url)) {
-      const body = url === photo && invalidCover ? bytes : photoBody ?? jpeg
+      const image = jpeg.slice()
+      if (url !== duplicateUrl) image[100] = gallery.indexOf(url) + 1
+      const body = url === photo && invalidCover ? bytes : photoBody ?? image
       return new Response(body, { headers: contentType === null ? {} : { 'Content-Type': contentType } })
     }
     if (url.endsWith('/moderations')) {
@@ -326,6 +328,9 @@ async function enrichFixture({
     moderation: calls.find(([url]) => String(url).endsWith('/moderations')),
     scoring: calls.find(([url]) => String(url).endsWith('/chat/completions')),
     attach: calls.find(([url]) => String(url).endsWith('/attach_ingested_photo')),
+    attachments: calls.filter(([url]) => String(url).endsWith('/attach_ingested_photo'))
+      .map(([, init]) => JSON.parse(String(init?.body))),
+    scored,
     rejection: calls.find(([url]) => String(url).endsWith('/record_photo_rejection')),
     queueRequest: calls.find(([url]) => String(url).endsWith('/listings_needing_photos')),
     listingCalls: calls.map(([url]) => String(url)).filter(url => /\/(listing_detail|listings_needing_photos|claim_expired_photo_cleanup)$/.test(url)),
@@ -333,9 +338,9 @@ async function enrichFixture({
   }
 }
 
-it('requests a batch of 20 listings when no enrichment limit is supplied', async () => {
+it('requests a batch of 15 listings when no enrichment limit is supplied', async () => {
   const { queueRequest } = await enrichFixture()
-  expect(JSON.parse(String(queueRequest?.[1]?.body))).toEqual({ p_limit: 20 })
+  expect(JSON.parse(String(queueRequest?.[1]?.body))).toEqual({ p_limit: 15 })
 })
 
 it.each([
@@ -364,6 +369,17 @@ it('attaches a matched MagicBricks photo when the other search fails', async () 
   })
   expect(summary).toMatchObject({ attached: 1, errors: 1 })
   expect(JSON.parse(String(attach?.[1]?.body))).toMatchObject({ p_source_image_url: photo })
+})
+
+it('enriches a MagicBricks listing with multiple matched photos', async () => {
+  const gallery = [2, 3].map(index => `https://img.staticmb.com/mbphoto/property/example/86446337_${index}_room.jpg`)
+  const { summary, attachments, photo } = await enrichFixture({
+    photo: 'https://img.staticmb.com/mbphoto/property/example/86446337_1_room.jpg',
+    magicBricksCity: 'Hyderabad', gallery, photoScores: [gateScore, bedroomScore, { ...bedroomScore, quality_score: 5 }],
+  })
+  expect(summary).toMatchObject({ attached: 3, errors: 0 })
+  expect(attachments).toEqual([gallery[1], gallery[0], photo].map((url, position) =>
+    expect.objectContaining({ p_source_image_url: url, p_position: position })))
 })
 
 it('records a MagicBricks listing with no photo after both searches succeed', async () => {
@@ -448,29 +464,43 @@ it.each([{ flyer: true }, { invalidCover: true }])('tries the same NoBroker gall
   expect(rejection).toBeUndefined()
 })
 
-it('prefers a NoBroker bedroom to the society gate cover', async () => {
-  const room = noBrokerPhotos + '2_large.jpg'
-  const { summary, attach, requestedUrls } = await enrichFixture({
-    gallery: [room, noBrokerPhotos + '3_large.jpg'], photoScores: [gateScore, bedroomScore],
+it('ranks two NoBroker bedrooms ahead of the society gate cover', async () => {
+  const gallery = [2, 3].map(index => noBrokerPhotos + index + '_large.jpg')
+  const { summary, attachments, photo } = await enrichFixture({
+    gallery, photoScores: [{ ...gateScore, quality_score: 5 }, bedroomScore, { ...bedroomScore, quality_score: 5 }],
   })
-  expect(summary).toMatchObject({ attached: 1, errors: 0 })
-  expect(JSON.parse(String(attach?.[1]?.body)).p_source_image_url).toBe(room)
-  expect(requestedUrls).not.toContain(noBrokerPhotos + '3_large.jpg')
+  expect(summary).toMatchObject({ attached: 3, errors: 0 })
+  expect(attachments).toEqual([gallery[1], gallery[0], photo].map((url, position) =>
+    expect.objectContaining({ p_source_image_url: url, p_position: position })))
+})
+
+it('scores three unique indoor photos and keeps their original order on a tie', async () => {
+  const gallery = [2, 3, 4, 5].map(index => noBrokerPhotos + index + '_large.jpg')
+  const { summary, attachments, requestedUrls, photo, scored } = await enrichFixture({
+    gallery, duplicateUrl: gallery[0], photoScores: [bedroomScore, { ...bedroomScore, quality_score: 5 }, bedroomScore],
+  })
+  expect(summary).toMatchObject({ attached: 3, errors: 0 })
+  expect(scored).toBe(3)
+  expect(requestedUrls).toContain(gallery[0])
+  expect(requestedUrls).not.toContain(gallery[3])
+  expect(attachments).toEqual([gallery[1], photo, gallery[2]].map((url, position) =>
+    expect.objectContaining({ p_source_image_url: url, p_position: position })))
 })
 
 it('uses a safe gate when it is the only photo', async () => {
   const { summary, attach, photo } = await enrichFixture({ photoScores: [gateScore] })
   expect(summary).toMatchObject({ attached: 1, errors: 0 })
-  expect(JSON.parse(String(attach?.[1]?.body))).toMatchObject({ p_source_image_url: photo, p_quality_score: 4 })
+  expect(JSON.parse(String(attach?.[1]?.body))).toMatchObject({ p_source_image_url: photo, p_quality_score: 4, p_position: 0 })
 })
 
-it('keeps the highest-quality exterior within the first six unique photos', async () => {
+it('keeps the three highest-quality exteriors within the first six URLs', async () => {
   const gallery = [2, 3, 4, 5, 6, 7].map(index => noBrokerPhotos + index + '_large.jpg')
-  const { summary, attach, requestedUrls } = await enrichFixture({
+  const { summary, attachments, requestedUrls, photo } = await enrichFixture({
     gallery, photoScores: [...Array(5).fill(gateScore), { ...gateScore, quality_score: 5 }, bedroomScore],
   })
-  expect(summary).toMatchObject({ attached: 1, errors: 0 })
-  expect(JSON.parse(String(attach?.[1]?.body))).toMatchObject({ p_source_image_url: gallery[4], p_quality_score: 5 })
+  expect(summary).toMatchObject({ attached: 3, errors: 0 })
+  expect(attachments).toEqual([gallery[4], photo, gallery[0]].map((url, position) =>
+    expect.objectContaining({ p_source_image_url: url, p_position: position })))
   expect(requestedUrls).not.toContain(gallery[5])
 })
 

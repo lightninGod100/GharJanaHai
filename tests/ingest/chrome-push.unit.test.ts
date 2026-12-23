@@ -15,6 +15,10 @@ const listingId = '00000000-0000-4000-8000-000000000001'
 const photoUrl = 'https://scontent.fbcdn.net/room.jpg?oe=1234&oh=fixture'
 const gateUrl = 'https://scontent.fbcdn.net/gate.jpg'
 const flyerUrl = 'https://scontent.fbcdn.net/flyer.jpg'
+const secondRoomUrl = 'https://scontent.fbcdn.net/second-room.jpg'
+const thirdRoomUrl = 'https://scontent.fbcdn.net/third-room.jpg'
+const duplicateUrl = 'https://scontent.fbcdn.net/duplicate.jpg'
+const roomScores = new Map([[photoUrl, 4], [secondRoomUrl, 5], [thirdRoomUrl, 4]])
 const jpeg = new Uint8Array(6000)
 jpeg.set([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 1, 44, 1, 144, 1, 1, 0x11, 0])
 jpeg.set([0xff, 0xd9], jpeg.length - 2)
@@ -84,9 +88,11 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
   })
   const providerFetch = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input)
-    if ([photoUrl, gateUrl, flyerUrl].includes(url) && photoFailure !== 'download') {
+    if ((roomScores.has(url) || [gateUrl, flyerUrl, duplicateUrl].includes(url)) && photoFailure !== 'download') {
       candidateUrl = url
-      return new Response(jpeg, { headers: { 'Content-Type': 'image/jpeg' } })
+      const image = jpeg.slice()
+      image[100] = [secondRoomUrl, thirdRoomUrl, gateUrl, flyerUrl].indexOf(url) + 1
+      return new Response(image, { headers: { 'Content-Type': 'image/jpeg' } })
     }
     const imageModeration = url.endsWith('/moderations') && Array.isArray(JSON.parse(String(init?.body)).input)
     if (!photoRateLimited && ((rateLimitPhoto === 'moderation' && imageModeration) ||
@@ -96,8 +102,8 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
     }
     if (url.endsWith('/chat/completions')) return Response.json({ choices: [{ message: {
       content: JSON.stringify({
-        is_real_room: candidateUrl === photoUrl, is_property_photo: candidateUrl !== flyerUrl,
-        is_flyer_or_screenshot: candidateUrl === flyerUrl, quality_score: photoFailure === 'quality' ? 2 : 4,
+        is_real_room: roomScores.has(candidateUrl), is_property_photo: candidateUrl !== flyerUrl,
+        is_flyer_or_screenshot: candidateUrl === flyerUrl, quality_score: photoFailure === 'quality' ? 2 : roomScores.get(candidateUrl) ?? 4,
         subject: candidateUrl === gateUrl ? 'society main gate' : 'room',
       }),
     } }] })
@@ -606,14 +612,14 @@ describe('chrome push', () => {
     ])
   })
 
-  it('downloads, moderates, scores and attaches the first passing signed Facebook photo', async () => {
+  it('downloads, moderates, scores and attaches a passing signed Facebook photo', async () => {
     const { post, drain, backendFetch, providerFetch } = setup()
     const missing = 'https://scontent.fbcdn.net/missing.jpg'
     const unused = 'https://scontent.fbcdn.net/unused.jpg'
     await post([{ ...offers[1], postedAt: now(), photos: [missing, photoUrl, unused] }])
     expect(await (await drain()).json()).toMatchObject({ published: 1, photos_attached: 1, errors: 0 })
     const photoCalls = providerFetch.mock.calls.filter(([url]) => new URL(String(url)).hostname !== 'api.openai.com')
-    expect(photoCalls.map(([url]) => url)).toEqual([missing, photoUrl])
+    expect(photoCalls.map(([url]) => url)).toEqual([missing, photoUrl, unused])
     expect(photoCalls[1]?.[1]).toMatchObject({ redirect: 'error', signal: expect.any(AbortSignal) })
     const imageModeration = providerFetch.mock.calls.find(([url, init]) =>
       String(url).endsWith('/moderations') && Array.isArray(JSON.parse(String(init?.body)).input))
@@ -629,20 +635,34 @@ describe('chrome push', () => {
     const attach = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/attach_ingested_photo'))
     expect(JSON.parse(String(attach?.[1]?.body))).toMatchObject({
       p_listing: listingId, p_source_origin: 'facebook', p_source_image_url: photoUrl, p_quality_score: 4,
-      p_thumbnail_key: keys[0], p_detail_key: keys[1],
+      p_thumbnail_key: keys[0], p_detail_key: keys[1], p_position: 0,
     })
   })
 
   it.each([
-    ['prefers the bedroom to the gate', [gateUrl, photoUrl], photoUrl],
-    ['uses a sole gate as the fallback', [gateUrl], gateUrl],
-    ['rejects a sole flyer', [flyerUrl], null],
+    ['ranks two bedrooms before the society gate', [gateUrl, photoUrl, secondRoomUrl], [secondRoomUrl, photoUrl, gateUrl]],
+    ['uses a sole gate as the fallback', [gateUrl], [gateUrl]],
+    ['rejects a sole flyer', [flyerUrl], []],
   ] as const)('%s', async (_description, photos, selected) => {
     const { post, drain, backendFetch } = setup()
     await post([{ ...offers[1], postedAt: now(), photos }])
-    expect(await (await drain()).json()).toMatchObject({ published: 1, photos_attached: selected ? 1 : 0, errors: 0 })
+    expect(await (await drain()).json()).toMatchObject({ published: 1, photos_attached: selected.length, errors: 0 })
     const attachments = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/attach_ingested_photo'))
-    expect(attachments.map(([, init]) => JSON.parse(String(init?.body)).p_source_image_url)).toEqual(selected ? [selected] : [])
+    expect(attachments.map(([, init]) => JSON.parse(String(init?.body)))).toEqual(selected.map((url, position) =>
+      expect.objectContaining({ p_source_image_url: url, p_position: position })))
+  })
+
+  it('skips duplicate bytes and stops scanning after three indoor photos', async () => {
+    const { post, drain, backendFetch, providerFetch } = setup()
+    await post([{ ...offers[1], postedAt: now(), photos: [photoUrl, duplicateUrl, secondRoomUrl, thirdRoomUrl, gateUrl] }])
+    expect(await (await drain()).json()).toMatchObject({ published: 1, photos_attached: 3, errors: 0 })
+    expect(providerFetch.mock.calls.map(([url]) => url)).toContain(duplicateUrl)
+    expect(providerFetch.mock.calls.map(([url]) => url)).not.toContain(gateUrl)
+    expect(providerFetch.mock.calls.filter(([url]) => String(url).endsWith('/chat/completions'))).toHaveLength(3)
+    const attachments = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/attach_ingested_photo'))
+    expect(attachments.map(([, init]) => JSON.parse(String(init?.body)))).toEqual(
+      [secondRoomUrl, photoUrl, thirdRoomUrl].map((url, position) =>
+        expect.objectContaining({ p_source_image_url: url, p_position: position, p_quality_score: roomScores.get(url) })))
   })
 
   it('ignores unapproved photo URLs without fetching them', async () => {

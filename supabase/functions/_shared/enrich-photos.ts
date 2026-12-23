@@ -3,8 +3,8 @@ import { isIngestCity } from './geo-cities.ts'
 import { locations, provider, record, rows } from './commute-matrix.ts'
 import { fetchPortalSearch, magicBricksFreshSearchUrl, parseRentMeUpDetail, rentMeUpListingLink } from './ingest/connectors.ts'
 import { magicBricksListingCity, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './ingest/magicbricks.ts'
-import { createIngestedPhotoStorage, downloadPhoto } from './ingested-photo.ts'
-import { classifyListingPhoto, listingPhotoCandidateLimit, moderateImage, scoreRoomPhoto } from './photo-guard.ts'
+import { createIngestedPhotoStorage, downloadPhoto, selectIngestedPhotos } from './ingested-photo.ts'
+import { listingPhotoCandidateLimit } from './photo-guard.ts'
 import type { R2Config } from './r2.ts'
 
 type Config = {
@@ -133,11 +133,10 @@ function nextFlatPhotos(html: string, url: URL): string[] {
   return [...photos.values()]
 }
 
-async function findPhotos(item: Listing, portalPhotos: Map<string, string>, fetcher: typeof fetch): Promise<string[]> {
+async function findPhotos(item: Listing, portalPhotos: Map<string, string[]>, fetcher: typeof fetch): Promise<string[]> {
   if (item.source_origin === 'magicbricks') {
     const propertyId = magicBricksPropertyId(item.source_url)
-    const photo = propertyId && portalPhotos.get(magicBricksSource(item.source_url) + ':' + propertyId)
-    return photo && propertyId && isMagicBricksPropertyPhoto(photo, propertyId) ? [photo] : []
+    return propertyId ? portalPhotos.get(magicBricksSource(item.source_url) + ':' + propertyId) ?? [] : []
   }
   const url = new URL(item.source_url)
   const telegram = item.source_origin === 'telegram'
@@ -163,12 +162,14 @@ async function findPhotos(item: Listing, portalPhotos: Map<string, string>, fetc
   }
   if (nextflat) return nextFlatPhotos(html, url)
   if (!telegram) return noBrokerPhotos(html, url)
+  const photos = new Set<string>()
   for (const [tag] of html.matchAll(/<[\w-]+\b[^>]*>/gi)) {
     if (!attribute(tag, 'class').split(/\s+/).includes('tgme_widget_message_photo_wrap')) continue
     const photo = attribute(tag, 'style').match(/background-image\s*:\s*url\(\s*(['"]?)(https:\/\/[^\s'"<>]+?)\1\s*\)/i)?.[2]
-    if (photo) return [photo.replaceAll('&amp;', '&')]
+    if (photo) photos.add(photo.replaceAll('&amp;', '&'))
+    if (photos.size === listingPhotoCandidateLimit) break
   }
-  return []
+  return [...photos]
 }
 
 export function createEnrichPhotos(config: Config) {
@@ -250,7 +251,7 @@ export function createEnrichPhotos(config: Config) {
       summary.errors++
     }
 
-    const limit = Number.isFinite(body?.limit) ? Math.min(20, Math.max(1, Math.trunc(body.limit))) : 20
+    const limit = Number.isFinite(body?.limit) ? Math.min(20, Math.max(1, Math.trunc(body.limit))) : 15
     let items: Listing[]
     try {
       if (Array.isArray(retryIds)) {
@@ -271,7 +272,7 @@ export function createEnrichPhotos(config: Config) {
       return Response.json(summary)
     }
 
-    const portalPhotos = new Map<string, string>()
+    const portalPhotos = new Map<string, string[]>()
     const magicBricksSearches = new Set(items.filter(item => item.source_origin === 'magicbricks')
       .map(item => magicBricksSource(item.source_url)))
     const failedSearches = new Set<string>()
@@ -288,10 +289,11 @@ export function createEnrichPhotos(config: Config) {
       for (const search of searches) {
         for (const item of search.items) {
           const propertyId = magicBricksPropertyId(item.canonical_url)
-          const photo = item.photo_urls?.[0]
-          if (propertyId && photo && isMagicBricksPropertyPhoto(photo, propertyId)) {
-            portalPhotos.set(handle + ':' + propertyId, photo)
-          }
+          if (!propertyId || !item.photo_urls) continue
+          const key = handle + ':' + propertyId
+          const photos = item.photo_urls.filter(photo => isMagicBricksPropertyPhoto(photo, propertyId))
+          if (photos.length) portalPhotos.set(key, [...new Set([...(portalPhotos.get(key) ?? []), ...photos])]
+            .slice(0, listingPhotoCandidateLimit))
         }
       }
     }))
@@ -308,36 +310,22 @@ export function createEnrichPhotos(config: Config) {
         let rejection: { status: 'no_photo_found' | 'rejected_quality' | 'flagged_nsfw'; url: string } = {
           status: 'no_photo_found', url: photoUrls[0] ?? '',
         }
-        let approved: { photo: NonNullable<Awaited<ReturnType<typeof downloadPhoto>>>; url: string; score: number } | null = null
         let downloadFailed = false
-        for (const url of photoUrls.slice(0, listingPhotoCandidateLimit)) {
-          const photo = await downloadPhoto(url, photoFetcher, photoHosts).catch(error => {
+        const selected = await selectIngestedPhotos(photoUrls, {
+          download: url => downloadPhoto(url, photoFetcher, photoHosts).catch(error => {
             if (item.source_origin !== 'nobroker' && item.source_origin !== 'nextflat' && item.source_origin !== 'rentmeup') throw error
             downloadFailed = true
             return null
-          })
-          if (!photo) continue
-          const moderation = await moderateImage(photo.bytes, photo.mime, config.openAIKey, photoFetcher)
-          if (moderation.flaggedCategories.includes('moderation_unavailable')) throw new Error('Photo moderation unavailable')
-          if (!moderation.safe) {
-            rejection = { status: 'flagged_nsfw', url }
-            continue
-          }
-          const score = await scoreRoomPhoto(photo.bytes, photo.mime, config.openAIKey, photoFetcher)
-          const kind = classifyListingPhoto(score)
-          if (kind === 'room') {
-            approved = { photo, url, score: score.quality_score }
-            break
-          }
-          if (kind === 'property' && (!approved || score.quality_score > approved.score)) {
-            approved = { photo, url, score: score.quality_score }
-          }
-          if (!kind && rejection.status !== 'flagged_nsfw') {
-            rejection = { status: 'rejected_quality', url }
-          }
-        }
+          }),
+          openAIKey: config.openAIKey,
+          fetcher: photoFetcher,
+          signal: workBudget,
+          onRejected: (status, url) => {
+            if (status === 'flagged_nsfw' || rejection.status !== 'flagged_nsfw') rejection = { status, url }
+          },
+        })
         workBudget.throwIfAborted()
-        if (!approved) {
+        if (!selected.length) {
           if (downloadFailed && rejection.status !== 'flagged_nsfw') {
             summary.errors++
             return
@@ -350,8 +338,11 @@ export function createEnrichPhotos(config: Config) {
           return
         }
 
-        await attachPhoto(item.id, item.source_origin, approved.url, approved.photo, approved.score)
-        summary.attached++
+        for (const [position, { url, photo, score }] of selected.entries()) {
+          workBudget.throwIfAborted()
+          await attachPhoto(item.id, item.source_origin, url, photo, score, position)
+          summary.attached++
+        }
       } catch {
         summary.errors++
       }

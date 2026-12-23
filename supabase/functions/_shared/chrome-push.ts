@@ -1,8 +1,7 @@
 import { isRecord } from './import-gateway.ts'
 import { cities, isIngestCity, type IngestCity } from './geo-cities.ts'
 import { createIngestProcessor, dailyLlmBudgetExhausted, matchesSecret, type IngestConfig } from './ingest/runner.ts'
-import { createIngestedPhotoStorage, downloadPhoto } from './ingested-photo.ts'
-import { classifyListingPhoto, listingPhotoCandidateLimit, moderateImage, scoreRoomPhoto } from './photo-guard.ts'
+import { createIngestedPhotoStorage, downloadPhoto, selectIngestedPhotos } from './ingested-photo.ts'
 import { normText, sha256Hex } from './ingest/normalize.ts'
 import type { R2Config } from './r2.ts'
 
@@ -228,36 +227,22 @@ export function createChromePushHandler(config: IngestConfig & { r2?: R2Config }
     const backendFetch = config.backendFetch ?? fetch
     const { attachPhoto } = createIngestedPhotoStorage(config, (name, args) => rpc(name, args, signal),
       (input, init) => backendFetch(input, init?.method === 'DELETE' ? init : { ...init, signal: withinDrain(init?.signal) }))
+    const photoSignal = AbortSignal.any([signal, llmPause.signal])
 
     async function attachCapturedPhoto(item: InboxItem, listingId: string, openAIKey: string) {
-      let fallback: { photo: NonNullable<Awaited<ReturnType<typeof downloadPhoto>>>; url: string; score: number } | undefined
-      for (const url of item.photos.slice(0, listingPhotoCandidateLimit)) {
-        if (signal.aborted || llmPause.signal.aborted) break
-        try {
-          const photo = await downloadPhoto(url, providerFetch, capturePhotoHosts)
-          if (!photo) continue
-          const moderation = await moderateImage(photo.bytes, photo.mime, openAIKey, photoFetch)
-          if (!moderation.safe) continue
-          const score = await scoreRoomPhoto(photo.bytes, photo.mime, openAIKey, photoFetch)
-          const kind = classifyListingPhoto(score)
-          if (kind === 'room') {
-            await attachPhoto(listingId, item.platform, url, photo, score.quality_score)
-            summary.photos_attached++
-            return
-          }
-          if (kind === 'property' && (!fallback || score.quality_score > fallback.score)) {
-            fallback = { photo, url, score: score.quality_score }
-          }
-        } catch {
-          console.warn('Chrome push photo attempt failed', { listingId, platform: item.platform })
-        }
-      }
-      if (!fallback || signal.aborted || llmPause.signal.aborted) return
+      const warn = () => console.warn('Chrome push photo attempt failed', { listingId, platform: item.platform })
+      const selected = await selectIngestedPhotos(item.photos, {
+        download: url => downloadPhoto(url, providerFetch, capturePhotoHosts),
+        openAIKey, fetcher: photoFetch, signal: photoSignal, onError: warn,
+      })
       try {
-        await attachPhoto(listingId, item.platform, fallback.url, fallback.photo, fallback.score)
-        summary.photos_attached++
+        for (const [position, { url, photo, score }] of selected.entries()) {
+          if (photoSignal.aborted) break
+          await attachPhoto(listingId, item.platform, url, photo, score, position)
+          summary.photos_attached++
+        }
       } catch {
-        console.warn('Chrome push photo attempt failed', { listingId, platform: item.platform })
+        warn()
       }
     }
 
