@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { locations, provider, record, rows } from './commute-matrix.ts'
 import { fetchPortalSearch, parseRentMeUpDetail, rentMeUpListingLink } from './ingest/connectors.ts'
-import { isMagicBricksPropertyPhoto, magicBricksPropertyId } from './ingest/magicbricks.ts'
+import { isMagicBricksBengaluruListing, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './ingest/magicbricks.ts'
 import { createIngestedPhotoStorage, downloadPhoto } from './ingested-photo.ts'
 import { moderateImage, scoreRoomPhoto } from './photo-guard.ts'
 
@@ -17,6 +17,10 @@ type Config = {
 
 type Listing = { id: string; source_url: string; source_origin: 'nobroker' | 'magicbricks' | 'telegram' | 'nextflat' | 'rentmeup' }
 type Cleanup = { lease: string; batch: string[][] }
+
+function magicBricksSource(url: string) {
+  return isMagicBricksBengaluruListing(url) ? 'magicbricks_bengaluru' : 'magicbricks_pune'
+}
 
 const photoHosts = [
   'telesco.pe', 'cdn-telegram.org', 'nobroker.in', 'magicbricks.com',
@@ -129,7 +133,7 @@ function nextFlatPhotos(html: string, url: URL): string[] {
 async function findPhotos(item: Listing, portalPhotos: Map<string, string>, fetcher: typeof fetch): Promise<string[]> {
   if (item.source_origin === 'magicbricks') {
     const propertyId = magicBricksPropertyId(item.source_url)
-    const photo = propertyId && portalPhotos.get('magicbricks:' + propertyId)
+    const photo = propertyId && portalPhotos.get(magicBricksSource(item.source_url) + ':' + propertyId)
     return photo && propertyId && isMagicBricksPropertyPhoto(photo, propertyId) ? [photo] : []
   }
   const url = new URL(item.source_url)
@@ -261,18 +265,22 @@ export function createEnrichPhotos(config: Config) {
     }
 
     const portalPhotos = new Map<string, string>()
-    let magicbricksSearchFailed = false
-    if (items.some(item => item.source_origin === 'magicbricks')) {
-      const search = await fetchPortalSearch('magicbricks_pune', {}, fetcher)
-      magicbricksSearchFailed = search.status !== 'ok'
-      if (magicbricksSearchFailed) summary.errors++
+    const magicBricksSearches = new Set(items.filter(item => item.source_origin === 'magicbricks')
+      .map(item => magicBricksSource(item.source_url)))
+    const failedSearches = new Set<string>()
+    for (const handle of magicBricksSearches) {
+      const search = await fetchPortalSearch(handle, {}, fetcher)
+      if (search.status !== 'ok') {
+        failedSearches.add(handle)
+        summary.errors++
+      }
       for (const item of search.items) {
         const propertyId = magicBricksPropertyId(item.canonical_url)
-        if (propertyId && item.photo_urls?.[0]) portalPhotos.set('magicbricks:' + propertyId, item.photo_urls[0])
+        if (propertyId && item.photo_urls?.[0]) portalPhotos.set(handle + ':' + propertyId, item.photo_urls[0])
       }
     }
     for (const item of items) {
-      if (item.source_origin === 'magicbricks' && magicbricksSearchFailed) continue
+      if (item.source_origin === 'magicbricks' && failedSearches.has(magicBricksSource(item.source_url))) continue
       summary.processed++
       try {
         const photoUrls = await findPhotos(item, portalPhotos, fetcher)

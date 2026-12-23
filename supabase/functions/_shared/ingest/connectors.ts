@@ -1,6 +1,6 @@
 import { isRecord } from '../import-gateway.ts'
 import { bhkFromText, normalizeLayoutTitle, sha256Hex } from './normalize.ts'
-import { isMagicBricksPropertyPhoto, magicBricksPropertyId } from './magicbricks.ts'
+import { isMagicBricksBengaluruListing, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './magicbricks.ts'
 
 export type Category = 'room' | 'pg' | 'flat'
 export type RentBasis = 'room' | 'bed' | 'flat'
@@ -56,6 +56,10 @@ export type ConnectorResult = {
 }
 
 export type NextFlatBackfill = { page: number; postedSince: string }
+
+export function isNextFlatSource(handle: string): handle is 'nextflat_pune' | 'nextflat_bengaluru' {
+  return handle === 'nextflat_pune' || handle === 'nextflat_bengaluru'
+}
 
 export function isNextFlatBackfill(value: unknown): value is NextFlatBackfill {
   return isRecord(value) && typeof value.page === 'number' && Number.isInteger(value.page) && value.page >= 1 && value.page <= 25 &&
@@ -377,7 +381,9 @@ function magicBricksHtmlPhotos(html: string) {
   return byId
 }
 
-async function parseMagicBricks(html: string, access: string, today: string): Promise<RawCandidate[]> {
+const bengaluruName = /^(?:bangalore|bengaluru)$/i
+
+async function parseMagicBricks(html: string, access: string, today: string, bengaluru = false): Promise<RawCandidate[]> {
   const items: RawCandidate[] = []
   const htmlPhotos = magicBricksHtmlPhotos(html)
   const entries = jsonScripts(html, (tag) => attr(tag, 'type').toLowerCase() === 'application/ld+json').flatMap(itemListEntries)
@@ -387,19 +393,31 @@ async function parseMagicBricks(html: string, access: string, today: string): Pr
     const url = decodeEntities(textValue(item.url ?? item['@id'] ?? entry.item))
     const path = url.match(/^https:\/\/(?:www\.)?magicbricks\.com(\/propertyDetails\/[^\s?#]+)/i)?.[1]
     if (!path || path.length > 480) continue
-    const title = textValue(item.name)
-    const address = isRecord(item.address) ? textValue(item.address.addressLocality) : ''
-    const titleLocality = title.match(/\bfor\s+rent\s+(?:in\s+)?(.+?)\s+in\s+pune\b/i)?.[1]
-      ?? title.match(/\bfor\s+rent\s+in\s+([^,]+?)(?:,\s*pune\b|$)/i)?.[1]
-    const slugLocality = path.match(/FOR-Rent-(.+?)-in-Pune\b/i)?.[1]?.replace(/-/g, ' ')
-    const locality = address || titleLocality?.trim() || slugLocality || null
-    const offerPrice = isRecord(item.offers) ? item.offers.price : undefined
-    const rent = rentAmount(offerPrice) ?? rentAmount(item.price)
+    const offer = isRecord(item.offers) ? item.offers : null
+    const property = item.itemOffered ?? offer?.itemOffered
+    const details = isRecord(property) ? property : null
+    const title = textValue(item.name) || textValue(details?.name) || textValue(entry.name)
+    const rawAddress = item.address ?? details?.address
+    const address = isRecord(rawAddress) ? rawAddress : null
+    const region = textValue(address?.addressRegion)
+    if (bengaluru && (!isMagicBricksBengaluruListing(url) ||
+      (region && !bengaluruName.test(region) && !/^(?:KA|Karnataka)$/i.test(region)))) continue
+    const addressLocality = textValue(address?.addressLocality)
+    const citySuffix = /(?:,\s*|\s+(?:in\s+)?|^)(?:bangalore|bengaluru)\s*$/i
+    const titleLocality = bengaluru
+      ? title.match(/\bfor\s+rent\s+(?:in\s+)?(.+)$/i)?.[1]?.replace(citySuffix, '').split(',').at(-1)
+      : title.match(/\bfor\s+rent\s+(?:in\s+)?(.+?)\s+in\s+pune\b/i)?.[1]
+        ?? title.match(/\bfor\s+rent\s+in\s+([^,]+?)(?:,\s*pune\b|$)/i)?.[1]
+    const slugLocality = path.match(/FOR-Rent-(.+)-in-(?:pune|bangalore|bengaluru)(?=&|%26|\/?$)/i)?.[1]?.replace(/-/g, ' ')
+    const locality = (bengaluru ? addressLocality.replace(citySuffix, '').trim() : addressLocality) ||
+      titleLocality?.trim() || slugLocality || null
+    const rent = rentAmount(offer?.price) ?? rentAmount(item.price)
     const hexId = url.split('#', 1)[0]?.match(/(?:[?&]id=|%26id%3d)([a-z0-9]+)(?=&|$)/i)?.[1] ?? ''
     const externalId = hexId || await sha256Hex(path)
     const canonicalPath = hexId && !/(?:&id=|%26id%3d)/i.test(path) ? path + '&id=' + hexId : path
     const numericId = magicBricksPropertyId(url)
-    const ldPhotos = (Array.isArray(item.image) ? item.image : [item.image])
+    const image = item.image ?? details?.image
+    const ldPhotos = (Array.isArray(image) ? image : [image])
       .map(image => decodeEntities(textValue(isRecord(image) ? image.url : image)))
     const photoUrls = numericId ? [...new Set([...(htmlPhotos.get(numericId) ?? []), ...ldPhotos])]
       .filter(photo => isMagicBricksPropertyPhoto(photo, numericId)).slice(0, 3) : []
@@ -461,7 +479,7 @@ function nextFlatPhotoUrl(pic: unknown) {
   return 'https://v1apinffk.svc.nextflat.in/api' + fp
 }
 
-function parseNextFlat(html: string, access: string, today: string, datedRows?: unknown[]): RawCandidate[] {
+function parseNextFlat(html: string, access: string, today: string, datedRows?: unknown[], bengaluru = false): RawCandidate[] {
   const items: RawCandidate[] = []
   for (const row of datedRows ?? extractNextFlatResults(html)) {
     if (!isRecord(row)) continue
@@ -472,6 +490,10 @@ function parseNextFlat(html: string, access: string, today: string, datedRows?: 
     const rentBasis: RentBasis = category === 'pg' ? 'bed' : category
     const config = textValue(row.configuration)
     const locObj = isRecord(row.locality) ? row.locality : null
+    if (bengaluru) {
+      const cities = [textValue(locObj?.city), textValue(row.city)].filter(Boolean)
+      if (!cities.length || !cities.every(city => bengaluruName.test(city))) continue
+    }
     const locality = textValue(locObj?.name) || textValue(row.sublocality) || null
     const sublocality = textValue(row.sublocality) || null
     const rent = rentAmount(row.rent)
@@ -696,12 +718,23 @@ const portal = {
     freshUrl: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Pune&postedSince=1',
     pageParam: 'page', access: 'Public listing on MagicBricks', parse: parseMagicBricks,
   },
+  magicbricks_bengaluru: {
+    url: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Bangalore',
+    freshUrl: 'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=Bangalore&postedSince=1',
+    pageParam: 'page', access: 'Public listing on MagicBricks',
+    parse: (html: string, access: string, today: string) => parseMagicBricks(html, access, today, true),
+  },
   rentmeup_pune: {
     url: rentMeUpOrigin + '/flats-and-rooms-in-pune', access: 'Public listing on RentMeUp', fetchDetails: fetchRentMeUpDetails,
   },
   nextflat_pune: {
     url: 'https://nextflat.in/flats/flats-in-pune',
     pageParam: 'path', access: 'Public listing on NextFlat', parse: parseNextFlat,
+  },
+  nextflat_bengaluru: {
+    url: 'https://nextflat.in/flats/flats-in-bengaluru',
+    pageParam: 'path', access: 'Public listing on NextFlat',
+    parse: (html: string, access: string, today: string, rows?: unknown[]) => parseNextFlat(html, access, today, rows, true),
   },
 }
 
@@ -755,7 +788,8 @@ export async function fetchPortalSearch(
   const source = portal[handle as keyof typeof portal]
   const urls = portalSearchUrls(source, config)
   if (!urls) return failed('Invalid portal search URL')
-  if (backfill && (handle !== 'nextflat_pune' || !isNextFlatBackfill(backfill))) return failed('Invalid NextFlat backfill page')
+  const nextFlatSource = isNextFlatSource(handle) ? portal[handle] : null
+  if (backfill && (!nextFlatSource || !isNextFlatBackfill(backfill))) return failed('Invalid NextFlat backfill page')
   const pageParam = 'pageParam' in source ? source.pageParam : ''
   const cap = config.max_pages
   const maxPages = pageParam && typeof cap === 'number' && Number.isInteger(cap) ? Math.min(10, Math.max(1, cap)) : 1
@@ -790,7 +824,7 @@ export async function fetchPortalSearch(
           const error = 'Portal returned HTTP ' + httpStatus
           return items.size ? partial(error) : failed(error, httpStatus)
         }
-        if (backfill) {
+        if (backfill && nextFlatSource) {
           const rows = extractNextFlatResults(html)
           if (!rows.length) return failed('No NextFlat page data found', httpStatus)
           const cutoff = Date.parse(backfill.postedSince)
@@ -798,7 +832,7 @@ export async function fetchPortalSearch(
           const recent = rows.filter(row => date(row) >= cutoff && date(row) <= Date.parse(today))
           return {
             status: 'ok', httpStatus, olderPage: rows.every(row => date(row) < cutoff),
-            items: parseNextFlat(html, access, today, recent),
+            items: nextFlatSource.parse(html, access, today, recent),
           }
         }
         if ('fetchDetails' in source) return await source.fetchDetails(html, access, httpStatus, fetcher, alreadyIngested)

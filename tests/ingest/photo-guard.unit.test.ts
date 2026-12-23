@@ -95,16 +95,16 @@ const noBrokerPhotos = `https://images.nobroker.in/images/${noBrokerId}/${noBrok
 
 async function enrichFixture({
   flagged = false, flyer = false, unavailable = false, invalidCover = false, photo = noBrokerPhotos + '1_large.jpg', gallery = [],
-  retry = false, nextFlatHtml, failedDownload, contentType = 'image/jpg', photoBody,
+  retry = false, nextFlatHtml, magicBricksCity, failedDownload, contentType = 'image/jpg', photoBody,
 }: {
   flagged?: boolean; flyer?: boolean; unavailable?: boolean; invalidCover?: boolean
   photo?: string | null; gallery?: string[]; retry?: boolean
-  nextFlatHtml?: string; failedDownload?: string
+  nextFlatHtml?: string; magicBricksCity?: 'Pune' | 'Bangalore'; failedDownload?: string
   contentType?: string | null; photoBody?: BodyInit
 } = {}) {
-  const source = nextFlatHtml === undefined
-    ? `https://www.nobroker.in/property/pune/room/${noBrokerId}/detail`
-    : nextFlatSource
+  const source = magicBricksCity
+    ? 'https://www.magicbricks.com/propertyDetails/2-BHK-Flat-FOR-Rent-Example-in-' + magicBricksCity + '&id=4d423836343436333337'
+    : nextFlatHtml === undefined ? `https://www.nobroker.in/property/pune/room/${noBrokerId}/detail` : nextFlatSource
   const listing = '00000000-0000-4000-8000-000000000001'
   const jpeg = new Uint8Array(6000)
   jpeg.set([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 1, 44, 1, 144, 1, 1, 0x11, 0])
@@ -119,7 +119,13 @@ async function enrichFixture({
     }
     if (url.endsWith('/claim_expired_photo_cleanup')) return Response.json({ batch: [] })
     if (url.endsWith('/listings_needing_photos')) {
-      return Response.json([{ id: listing, source_url: source, source_origin: nextFlatHtml === undefined ? 'nobroker' : 'nextflat' }])
+      const origin = magicBricksCity ? 'magicbricks' : nextFlatHtml === undefined ? 'nobroker' : 'nextflat'
+      return Response.json([{ id: listing, source_url: source, source_origin: origin }])
+    }
+    if (magicBricksCity && url.endsWith('?cityName=' + magicBricksCity)) {
+      return new Response('<script type="application/ld+json">' + JSON.stringify({
+        '@type': 'ItemList', itemListElement: [{ item: { url: source, image: photo } }],
+      }) + '</script>')
     }
     if (url === nextFlatSource) return new Response(nextFlatHtml)
     if (url === failedDownload) return new Response(null, { status: 503 })
@@ -165,6 +171,16 @@ async function enrichFixture({
     photo, listing,
   }
 }
+
+it.each(['Pune', 'Bangalore'] as const)('finds the MagicBricks photo in the %s search', async city => {
+  const photo = 'https://img.staticmb.com/mbphoto/property/example/86446337_1_room.jpg'
+  const { summary, requestedUrls, attach } = await enrichFixture({ photo, magicBricksCity: city })
+  expect(requestedUrls.filter(url => url.startsWith('https://www.magicbricks.com/'))).toEqual([
+    'https://www.magicbricks.com/property-for-rent/residential-real-estate?cityName=' + city,
+  ])
+  expect(summary).toMatchObject({ attached: 1, errors: 0 })
+  expect(JSON.parse(String(attach?.[1]?.body))).toMatchObject({ p_source_image_url: photo })
+})
 
 function nextFlatDetail(hero: string, listing?: object, relatedListings: object[] = []) {
   const image = '/_next/image?url=' + encodeURIComponent(hero) + '&amp;w=640&amp;q=75'

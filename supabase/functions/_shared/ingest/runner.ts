@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto'
 import { extractProvider } from '../extract-provider.ts'
 import { isRecord } from '../import-gateway.ts'
 import {
-  parseRentMeUpDetail, rentMeUpListingLink, fetchPortalSearch, fetchRedditOAuth, fetchTelegramChannel, isNextFlatBackfill,
+  parseRentMeUpDetail, rentMeUpListingLink, fetchPortalSearch, fetchRedditOAuth, fetchTelegramChannel, isNextFlatBackfill, isNextFlatSource,
   type ConnectorResult, type Cursor, type Household, type NextFlatBackfill, type RawCandidate, type StructuredExtraction,
 } from './connectors.ts'
 import { resolvePin, type IngestCity, type Rpc } from './geocode.ts'
@@ -77,6 +77,10 @@ const maxItems = 15
 const expandedPortalMaxItems = 40
 const portalCollectionTimeoutMs = 50_000
 const pollWorkTimeoutMs = 100_000
+const bengaluruPortalNames = new Map([
+  ['nobroker_bengaluru', 'NoBroker'], ['nobroker_pg_bengaluru', 'NoBroker'],
+  ['magicbricks_bengaluru', 'MagicBricks'], ['nextflat_bengaluru', 'NextFlat'],
+])
 
 const buddyTagLabels: Record<string, string> = {
   semi_furnished: 'Semi-furnished',
@@ -503,7 +507,7 @@ export function createIngestPollHandler(config: IngestConfig) {
     let cursor: Cursor | null = null
     let olderPage = false
     const stages: Partial<Record<ItemStage, number>> = {}
-    const invalidNoBrokerCity = /^nobroker_(?:pg_)?bengaluru$/.test(source.handle) && source.city !== 'bengaluru'
+    const wrongCityPortal = source.city !== 'bengaluru' ? bengaluruPortalNames.get(source.handle) : undefined
     async function alreadyIngested(ids: string[]) {
       const checks = await Promise.all(ids.map(async id => {
         const result = await rpc('ingest_check_item', {
@@ -515,7 +519,7 @@ export function createIngestPollHandler(config: IngestConfig) {
       return new Set(checks.filter((id): id is string => id !== null))
     }
     try {
-      if (invalidNoBrokerCity) throw new Error('NoBroker Bengaluru source has an invalid city')
+      if (wrongCityPortal) throw new Error(wrongCityPortal + ' Bengaluru source has an invalid city')
       if (!['tg_channel', 'portal_search', 'reddit_api'].includes(source.kind)) {
         throw new Error('Unsupported pull source kind')
       }
@@ -590,7 +594,7 @@ export function createIngestPollHandler(config: IngestConfig) {
       }
     } catch (error) {
       status = budgetSignal.aborted || Object.keys(stages).length ? 'partial' : 'failed'
-      stats.error = invalidNoBrokerCity && error instanceof Error ? error.message
+      stats.error = wrongCityPortal && error instanceof Error ? error.message
         : budgetSignal.aborted ? 'Ingest processing time budget reached' : 'Ingest item processing failed'
     }
 
@@ -632,6 +636,10 @@ export function createIngestPollHandler(config: IngestConfig) {
     }
     const backfill = body.nextflat_backfill
     if (backfill !== undefined && !isNextFlatBackfill(backfill)) return reply({ error: 'Invalid NextFlat backfill request' }, 400)
+    const nextFlatHandles = body.handles ?? ['nextflat_pune']
+    if (backfill && (nextFlatHandles.length !== 1 || !isNextFlatSource(nextFlatHandles[0] ?? ''))) {
+      return reply({ error: 'Invalid NextFlat backfill source' }, 400)
+    }
 
     const withBudget = (budget: AbortSignal): typeof fetch => (input, init) => externalFetch(input, {
       ...init, signal: init?.signal ? AbortSignal.any([init.signal, budget]) : budget,
@@ -695,7 +703,7 @@ export function createIngestPollHandler(config: IngestConfig) {
     try {
       const claims = await rpc('ingest_claim_sources', {
         p_force: backfill || rentMeUpCandidate || promoteBengaluru ? true : body.force ?? false,
-        p_handles: promoteBengaluru ? ['rentmeup_bengaluru'] : rentMeUpCandidate ? ['rentmeup_pune'] : backfill ? ['nextflat_pune'] : body.handles ?? null,
+        p_handles: promoteBengaluru ? ['rentmeup_bengaluru'] : rentMeUpCandidate ? ['rentmeup_pune'] : backfill ? nextFlatHandles : body.handles ?? null,
       })
       if (!Array.isArray(claims) || !claims.every(isSource)) throw new Error('Invalid ingest claims')
       sources = claims
