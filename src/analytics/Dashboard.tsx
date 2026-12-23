@@ -453,7 +453,8 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
   const [params, setParams] = useSearchParams()
   const requestedRange = params.get('range') ?? ''
   const range: Range = ranges.find(value => value === requestedRange) ?? '30d'
-  const city = snapshot.dimensions.cities.find(value => value === params.get('city')) ?? ''
+  const cityOptions = [...new Set([...snapshot.dimensions.cities, 'hyderabad'])].sort()
+  const city = cityOptions.find(value => value === params.get('city')) ?? ''
   const sources = [...new Set([...snapshot.dimensions.sources,
     ...(captureQuery.data?.batches ?? []).map(batch => captureSource(batch.platform))
       .filter(platform => ['facebook', 'reddit', 'channel'].includes(platform)),
@@ -501,7 +502,7 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
         onChange={value => change('range', value)} label="Date range" />
       <label>City<select aria-label="City" value={city} onChange={event => change('city', event.target.value)}>
         <option value="">All cities</option>
-        {snapshot.dimensions.cities.map(key => <option value={key} key={key}>{labelFor(key)}</option>)}
+        {cityOptions.map(key => <option value={key} key={key}>{labelFor(key)}</option>)}
       </select></label>
       <label>Source<select aria-label="Source" value={source} onChange={event => change('source', event.target.value)}>
         <option value="">All sources</option>

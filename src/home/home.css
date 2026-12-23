@@ -49,7 +49,7 @@ input,textarea,select{padding:12px;border:1px solid var(--line);border-radius:10
 .notify div{flex:1 0 100%}
 .notify input{flex:1}
 .link{color:var(--accent);text-decoration:underline;text-underline-offset:3px}
-#explore,#featured-bengaluru{padding:44px 0 64px;scroll-margin:16px}
+.featured-homes{padding:44px 0 64px;scroll-margin:16px;background:var(--paper)}
 .sectionTitle{margin-bottom:24px}
 .broker,.pin,.commute,.privacy{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:550}
 .broker svg,.commute svg{color:var(--accent)}
@@ -123,7 +123,7 @@ h2{font-size:25px}.intro p{font-size:15px;margin:14px 0 20px}
 .query svg,.bar .primary span{display:none}
 .bar .primary{min-width:44px;min-height:44px;padding:10px}
 .grid{grid-template-columns:1fr;gap:28px}
-#explore,#featured-bengaluru{padding:30px 0 40px}
+.featured-homes{padding:30px 0 40px}
 .sectionTitle{gap:10px;flex-wrap:wrap;margin-bottom:17px}
 .broker{font-size:12px}
 footer.wrap{gap:14px;flex-wrap:wrap}
@@ -218,73 +218,73 @@ header nav .mobile-only{display:none}
 .search .primary span{margin-left:6px}
 @media(max-width:960px){.search{grid-template-columns:repeat(2,minmax(0,1fr)) auto;row-gap:10px}.search label:nth-of-type(2){border:0}.search label:nth-of-type(3){grid-column:1}.search .primary{grid-column:3;grid-row:1/3}}
 @media(max-width:660px){.search{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 0;padding:10px;border-radius:14px}.search label{padding:3px 9px;font-size:11px}.search label:nth-of-type(even){border-right:0}.search select,.search input{font-size:13px}.search .primary{grid-column:1/-1;grid-row:auto;min-height:42px;width:100%}}
-/* Amber-style compact square carousel with smooth slide & centered hover popup */
-#explore,#featured-bengaluru{padding:36px 0 84px}
+/* Shared featured carousel with top-anchored previews */
+.featured-homes{padding:36px 0 84px}
 .carousel-wrap{position:relative}
 .carousel-viewport{overflow-x:clip;overflow-y:visible;padding:72px 16px 72px;margin:-72px -16px -72px}
-#explore .grid.track,#featured-bengaluru .grid.track{display:flex;gap:20px;align-items:stretch}
-#explore .grid.track[id],#featured-bengaluru .grid.track[id]{transition:transform .52s cubic-bezier(.22,1,.36,1);will-change:transform}
-#explore .grid.track .empty,#featured-bengaluru .grid.track .empty{flex:0 0 100%;width:100%}
-#explore .card,#featured-bengaluru .card{flex:0 0 calc((100% - 60px)/4);width:calc((100% - 60px)/4);display:block;position:relative;border:0;background:transparent;border-radius:16px}
-#explore .card.pune-more,#featured-bengaluru .card.pune-more{
+.featured-homes .grid.track{display:flex;gap:20px;align-items:stretch}
+.featured-homes .grid.track[id]{transition:transform .52s cubic-bezier(.22,1,.36,1);will-change:transform}
+.featured-homes .grid.track .empty{flex:0 0 100%;width:100%}
+.featured-homes .card{flex:0 0 calc((100% - 60px)/4);width:calc((100% - 60px)/4);display:block;position:relative;border:0;background:transparent;border-radius:16px}
+.featured-homes .card.pune-more{
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
   align-self:flex-start;aspect-ratio:1/0.96;border-radius:15px;padding:24px;border:1px solid #e6e1d6;text-align:center;
   background:#f6f1e6;color:#211f1b;text-decoration:none;
   transition:background .18s ease,box-shadow .18s ease;
 }
-#explore .pune-more:is(:hover,:focus-visible),#featured-bengaluru .pune-more:is(:hover,:focus-visible){background:#fffcf7;opacity:1;box-shadow:0 4px 14px rgba(20,18,16,.10)}
-#explore .pune-more h3,#featured-bengaluru .pune-more h3{margin:0;font-size:clamp(20px,2vw,28px);line-height:1.15}
-#explore .pune-more p,#featured-bengaluru .pune-more p{margin:0;font-size:14px}
-#explore .pune-more span,#featured-bengaluru .pune-more span{margin-top:6px;color:#995116;font-size:14px;font-weight:700}
+.featured-homes .pune-more:is(:hover,:focus-visible){background:#fffcf7;opacity:1;box-shadow:0 4px 14px rgba(20,18,16,.10)}
+.featured-homes .pune-more h3{margin:0;font-size:clamp(20px,2vw,28px);line-height:1.15}
+.featured-homes .pune-more p{margin:0;font-size:14px}
+.featured-homes .pune-more span{margin-top:6px;color:#995116;font-size:14px;font-weight:700}
 .car-arrow{position:absolute;top:50%;transform:translateY(-50%);z-index:45;width:44px;height:44px;border-radius:50%;background:rgba(255,255,255,.78);backdrop-filter:blur(4px);color:var(--ink);border:1px solid #e3ded3;box-shadow:0 4px 14px rgba(15,18,24,.10);opacity:.62;display:inline-flex;align-items:center;justify-content:center;transition:transform .18s ease,box-shadow .18s ease,opacity .18s ease,background .18s ease}
 .car-arrow:hover,.car-arrow:focus-visible,.car-arrow.is-active{background:#ffffff;opacity:1;transform:translateY(-50%) scale(1.07);box-shadow:0 12px 26px rgba(15,18,24,.22)}
 .car-arrow:active{background:#ffffff;opacity:1;transform:translateY(-50%) scale(.97);box-shadow:0 8px 20px rgba(15,18,24,.20)}
 .car-arrow[hidden]{display:none}
 .car-prev{left:-22px}
 .car-next{right:-22px}
-#explore .card-face,#featured-bengaluru .card-face{position:relative;z-index:1;background:transparent}
-#explore .card .photo,#featured-bengaluru .card .photo{position:relative;aspect-ratio:1/0.96;border-radius:15px;overflow:hidden;background:#eae6dd;box-shadow:0 2px 10px rgba(20,18,16,.06)}
-#explore .card .photo img:not(.ghj-nophoto-img),#featured-bengaluru .card .photo img:not(.ghj-nophoto-img){position:static;width:100%;height:100%;object-fit:cover;display:block}
-#explore .card .photo .ghj-nophoto,#featured-bengaluru .card .photo .ghj-nophoto,#explore .card .hp-media .ghj-nophoto,#featured-bengaluru .card .hp-media .ghj-nophoto{position:absolute;inset:0;width:100%;height:100%}
-#explore .card .heart,#featured-bengaluru .card .heart{position:absolute;top:10px;right:10px;width:34px;height:34px;background:rgba(15,15,15,.36);backdrop-filter:blur(6px);color:white;border:1px solid rgba(255,255,255,.35);border-radius:50%;box-shadow:none}
-#explore .card .heart:hover,#featured-bengaluru .card .heart:hover{background:rgba(15,15,15,.58);opacity:1;transform:scale(1.06)}
-#explore .card .heart[aria-pressed=true],#featured-bengaluru .card .heart[aria-pressed=true]{background:white;color:#D9483B;border-color:white}
-#explore .card .pin,#featured-bengaluru .card .pin{position:absolute;bottom:10px;left:10px;background:rgba(255,255,255,.94);color:var(--ink);border-radius:999px;font-size:11px;font-weight:650;padding:4px 9px;gap:4px;box-shadow:0 2px 8px rgba(0,0,0,.1)}
-#explore .card .pin.approx,#featured-bengaluru .card .pin.approx{color:#9a4d09}
-#explore .card .mini-body,#featured-bengaluru .card .mini-body{padding:10px 2px 2px}
-#explore .card .mini-loc,#featured-bengaluru .card .mini-loc{font-size:15px;font-weight:700;letter-spacing:-.015em;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
-#explore .card .mini-price,#featured-bengaluru .card .mini-price{margin:3px 0 3px;font-size:14px;color:var(--ink)}
-#explore .card .mini-price strong,#featured-bengaluru .card .mini-price strong{font-size:14.5px;font-weight:750}
-#explore .card .mini-commute,#featured-bengaluru .card .mini-commute{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:#1b6b4a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.featured-homes .card-face{position:relative;z-index:1;background:transparent}
+.featured-homes .card .photo{position:relative;aspect-ratio:1/0.96;border-radius:15px;overflow:hidden;background:#eae6dd;box-shadow:0 2px 10px rgba(20,18,16,.06)}
+.featured-homes .card .photo img:not(.ghj-nophoto-img){position:static;width:100%;height:100%;object-fit:cover;display:block}
+.featured-homes .card .photo .ghj-nophoto,.featured-homes .card .hp-media .ghj-nophoto{position:absolute;inset:0;width:100%;height:100%}
+.featured-homes .card .heart{position:absolute;top:10px;right:10px;width:34px;height:34px;background:rgba(15,15,15,.36);backdrop-filter:blur(6px);color:white;border:1px solid rgba(255,255,255,.35);border-radius:50%;box-shadow:none}
+.featured-homes .card .heart:hover{background:rgba(15,15,15,.58);opacity:1;transform:scale(1.06)}
+.featured-homes .card .heart[aria-pressed=true]{background:white;color:#D9483B;border-color:white}
+.featured-homes .card .pin{position:absolute;bottom:10px;left:10px;background:rgba(255,255,255,.94);color:var(--ink);border-radius:999px;font-size:11px;font-weight:650;padding:4px 9px;gap:4px;box-shadow:0 2px 8px rgba(0,0,0,.1)}
+.featured-homes .card .pin.approx{color:#9a4d09}
+.featured-homes .card .mini-body{padding:10px 2px 2px}
+.featured-homes .card .mini-loc{font-size:15px;font-weight:700;letter-spacing:-.015em;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin:0}
+.featured-homes .card .mini-price{margin:3px 0 3px;font-size:14px;color:var(--ink)}
+.featured-homes .card .mini-price strong{font-size:14.5px;font-weight:750}
+.featured-homes .card .mini-commute{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:#1b6b4a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .skel-wave .mini-commute,.skel-wave .mob-toggle{min-height:1lh}
-#explore .card .mini-commute svg,#featured-bengaluru .card .mini-commute svg{width:14px;height:14px;flex:none}
-#explore .card .mob-toggle,#featured-bengaluru .card .mob-toggle{display:none;margin-top:7px;font-size:12.5px;font-weight:650;color:#995116;text-decoration:underline;text-underline-offset:3px}
-#explore .card .hover-pop,#featured-bengaluru .card .hover-pop{position:absolute;left:50%;top:-8px;z-index:30;width:356px;background:white;border:1px solid #e6e1d6;border-radius:16px;overflow:hidden;box-shadow:0 24px 56px rgba(15,18,24,.22),0 4px 14px rgba(15,18,24,.08);opacity:0;visibility:hidden;pointer-events:none;transform-origin:center top;transform:translateX(-50%) scale(.93);transition:opacity .18s ease,transform .2s cubic-bezier(.22,1,.36,1),visibility .18s}
-#explore .card[data-edge='left'] .hover-pop,#featured-bengaluru .card[data-edge='left'] .hover-pop{left:-6px;right:auto;transform-origin:left top;transform:translateX(0) scale(.93)}
-#explore .card[data-edge='right'] .hover-pop,#featured-bengaluru .card[data-edge='right'] .hover-pop{left:auto;right:-6px;transform-origin:right top;transform:translateX(0) scale(.93)}
-#explore .card .hp-media,#featured-bengaluru .card .hp-media{position:relative;aspect-ratio:16/9.4;background:#eae6dd;overflow:hidden}
-#explore .card .hp-media img:not(.ghj-nophoto-img),#featured-bengaluru .card .hp-media img:not(.ghj-nophoto-img){width:100%;height:100%;object-fit:cover;display:block}
-#explore .card .hp-badge,#featured-bengaluru .card .hp-badge{position:absolute;top:10px;left:10px;background:rgba(255,255,255,.95);color:var(--ink);font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.1)}
-#explore .card .hp-body,#featured-bengaluru .card .hp-body{padding:13px 15px 12px}
-#explore .card .hp-head,#featured-bengaluru .card .hp-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
-#explore .card .hp-title,#featured-bengaluru .card .hp-title{font-size:15.5px;font-weight:750;letter-spacing:-.02em;color:var(--ink);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#explore .card .hp-pin,#featured-bengaluru .card .hp-pin{flex:none;font-size:11.5px;font-weight:650;color:#1b6b4a}
-#explore .card .hp-pin.approx,#featured-bengaluru .card .hp-pin.approx{color:#9a4d09}
-#explore .card .hp-sub,#featured-bengaluru .card .hp-sub{margin:2px 0 7px;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#explore .card .hp-commute,#featured-bengaluru .card .hp-commute{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:#1b6b4a;margin-bottom:10px}
-#explore .card .hp-commute svg,#featured-bengaluru .card .hp-commute svg{width:14px;height:14px;flex:none}
-#explore .card .hp-chips,#featured-bengaluru .card .hp-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
-#explore .card .hp-chip,#featured-bengaluru .card .hp-chip{background:#f5f3ee;color:#33302a;font-size:11.5px;font-weight:600;padding:4px 9px;border-radius:7px;font-variant-numeric:tabular-nums}
-#explore .card .hp-chip.warn,#featured-bengaluru .card .hp-chip.warn{background:#fef3c7;color:#92400e}
-#explore .card .hp-foot,#featured-bengaluru .card .hp-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #efebe2;padding-top:10px}
-#explore .card .hp-price,#featured-bengaluru .card .hp-price{font-size:13px;color:var(--muted)}
-#explore .card .hp-price strong,#featured-bengaluru .card .hp-price strong{font-size:15px;font-weight:750;color:var(--ink)}
-#explore .card .hp-cta,#featured-bengaluru .card .hp-cta{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:700;color:#c2410c;padding:4px 2px}
-#explore .card .hp-cta:hover,#featured-bengaluru .card .hp-cta:hover{opacity:.78}
-@media(hover:hover) and (min-width:761px){#explore .card:hover,#featured-bengaluru .card:hover,#explore .card:focus-within,#featured-bengaluru .card:focus-within{z-index:35}#explore .card:hover .hover-pop,#featured-bengaluru .card:hover .hover-pop,#explore .card:focus-within .hover-pop,#featured-bengaluru .card:focus-within .hover-pop{opacity:1;visibility:visible;pointer-events:auto;transform:translateX(-50%) scale(1)}#explore .card[data-edge='left']:hover .hover-pop,#featured-bengaluru .card[data-edge='left']:hover .hover-pop,#explore .card[data-edge='left']:focus-within .hover-pop,#featured-bengaluru .card[data-edge='left']:focus-within .hover-pop,#explore .card[data-edge='right']:hover .hover-pop,#featured-bengaluru .card[data-edge='right']:hover .hover-pop,#explore .card[data-edge='right']:focus-within .hover-pop,#featured-bengaluru .card[data-edge='right']:focus-within .hover-pop{transform:translateX(0) scale(1)}}
-@media(max-width:1080px){#explore .card,#featured-bengaluru .card{flex:0 0 calc((100% - 18px)/2);width:calc((100% - 18px)/2)}#explore .grid.track,#featured-bengaluru .grid.track{gap:18px}.car-prev{left:-12px}.car-next{right:-12px}}
-@media(max-width:760px),(hover:none){.carousel-viewport{padding:8px 0 12px;margin:0}#explore .card .mob-toggle,#featured-bengaluru .card .mob-toggle{display:inline-flex}#explore .card .hover-pop,#featured-bengaluru .card .hover-pop{position:static;width:100%;margin-top:10px;opacity:1;visibility:visible;pointer-events:auto;transform:none!important;box-shadow:0 8px 24px rgba(15,18,24,.1);display:none}#explore .card.expanded .hover-pop,#featured-bengaluru .card.expanded .hover-pop{display:block}#explore .card .hp-media,#featured-bengaluru .card .hp-media{display:none}.car-arrow{top:50%;width:38px;height:38px}.car-prev{left:6px}.car-next{right:6px}}
-@media(max-width:580px){#explore .card,#featured-bengaluru .card{flex:0 0 100%;width:100%}#explore .grid.track,#featured-bengaluru .grid.track{gap:14px}}
+.featured-homes .card .mini-commute svg{width:14px;height:14px;flex:none}
+.featured-homes .card .mob-toggle{display:none;margin-top:7px;font-size:12.5px;font-weight:650;color:#995116;text-decoration:underline;text-underline-offset:3px}
+.featured-homes .card .hover-pop{position:absolute;left:50%;top:-8px;z-index:30;width:356px;background:white;border:1px solid #e6e1d6;border-radius:16px;overflow:hidden;box-shadow:0 24px 56px rgba(15,18,24,.22),0 4px 14px rgba(15,18,24,.08);opacity:0;visibility:hidden;pointer-events:none;transform-origin:center top;transform:translateX(-50%) scale(.93);transition:opacity .18s ease,transform .2s cubic-bezier(.22,1,.36,1),visibility .18s}
+.featured-homes .card[data-edge='left'] .hover-pop{left:-6px;right:auto;transform-origin:left top;transform:translateX(0) scale(.93)}
+.featured-homes .card[data-edge='right'] .hover-pop{left:auto;right:-6px;transform-origin:right top;transform:translateX(0) scale(.93)}
+.featured-homes .card .hp-media{position:relative;aspect-ratio:16/9.4;background:#eae6dd;overflow:hidden}
+.featured-homes .card .hp-media img:not(.ghj-nophoto-img){width:100%;height:100%;object-fit:cover;display:block}
+.featured-homes .card .hp-badge{position:absolute;top:10px;left:10px;background:rgba(255,255,255,.95);color:var(--ink);font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.1)}
+.featured-homes .card .hp-body{padding:13px 15px 12px}
+.featured-homes .card .hp-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.featured-homes .card .hp-title{font-size:15.5px;font-weight:750;letter-spacing:-.02em;color:var(--ink);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.featured-homes .card .hp-pin{flex:none;font-size:11.5px;font-weight:650;color:#1b6b4a}
+.featured-homes .card .hp-pin.approx{color:#9a4d09}
+.featured-homes .card .hp-sub{margin:2px 0 7px;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.featured-homes .card .hp-commute{display:flex;align-items:center;gap:5px;font-size:12.5px;font-weight:600;color:#1b6b4a;margin-bottom:10px}
+.featured-homes .card .hp-commute svg{width:14px;height:14px;flex:none}
+.featured-homes .card .hp-chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.featured-homes .card .hp-chip{background:#f5f3ee;color:#33302a;font-size:11.5px;font-weight:600;padding:4px 9px;border-radius:7px;font-variant-numeric:tabular-nums}
+.featured-homes .card .hp-chip.warn{background:#fef3c7;color:#92400e}
+.featured-homes .card .hp-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #efebe2;padding-top:10px}
+.featured-homes .card .hp-price{font-size:13px;color:var(--muted)}
+.featured-homes .card .hp-price strong{font-size:15px;font-weight:750;color:var(--ink)}
+.featured-homes .card .hp-cta{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:700;color:#c2410c;padding:4px 2px}
+.featured-homes .card .hp-cta:hover{opacity:.78}
+@media(hover:hover) and (min-width:761px){.featured-homes .card:hover,.featured-homes .card:focus-within{z-index:35}.featured-homes .card:hover .hover-pop,.featured-homes .card:focus-within .hover-pop{opacity:1;visibility:visible;pointer-events:auto;transform:translateX(-50%) scale(1)}.featured-homes .card[data-edge='left']:hover .hover-pop,.featured-homes .card[data-edge='left']:focus-within .hover-pop,.featured-homes .card[data-edge='right']:hover .hover-pop,.featured-homes .card[data-edge='right']:focus-within .hover-pop{transform:translateX(0) scale(1)}}
+@media(max-width:1080px){.featured-homes .card{flex:0 0 calc((100% - 18px)/2);width:calc((100% - 18px)/2)}.featured-homes .grid.track{gap:18px}.car-prev{left:-12px}.car-next{right:-12px}}
+@media(max-width:760px),(hover:none){.carousel-viewport{padding:8px 0 12px;margin:0}.featured-homes .card .mob-toggle{display:inline-flex}.featured-homes .card .hover-pop{position:static;width:100%;margin-top:10px;opacity:1;visibility:visible;pointer-events:auto;transform:none!important;box-shadow:0 8px 24px rgba(15,18,24,.1);display:none}.featured-homes .card.expanded .hover-pop{display:block}.featured-homes .card .hp-media{display:none}.car-arrow{top:50%;width:38px;height:38px}.car-prev{left:6px}.car-next{right:6px}}
+@media(max-width:580px){.featured-homes .card{flex:0 0 100%;width:100%}.featured-homes .grid.track{gap:14px}}
 /* AI Import section (ported from 02-airbnb-warm-discovery, zero-shift flip stage) */
 #import.ai-section{display:block;padding:0 0 28px;background:transparent;border-radius:0}
 .ai-card{background:white;border:1px solid #e6e1d6;border-radius:24px;display:grid;grid-template-columns:1fr 1fr;gap:48px;padding:48px;align-items:center;box-shadow:0 4px 20px rgba(20,18,16,.04)}
@@ -605,8 +605,8 @@ footer.ed-foot{display:block;padding:120px 0 44px;background:#1e1b17;color:#c4b9
   .linen-plate .plate-drawing { width:52%; height:42%; max-height:86px; opacity:.55; }
   .linen-plate span { margin-top:4px; font-size:14px; font-weight:650; }
   .linen-plate small { font-size:11px; }
-  #explore a.hover-pop ,  #featured-bengaluru a.hover-pop { display:block; }
-  @media(max-width:760px),(hover:none) { #explore .card a.hover-pop , #featured-bengaluru .card a.hover-pop { display:none; } #explore .card.expanded a.hover-pop , #featured-bengaluru .card.expanded a.hover-pop { display:block; } }
+  .featured-homes a.hover-pop { display:block; }
+  @media(max-width:760px),(hover:none) { .featured-homes .card a.hover-pop { display:none; } .featured-homes .card.expanded a.hover-pop { display:block; } }
   .monogram { background:#f5eadc; color:#7c4610; overflow:hidden; }
   .monogram svg { width:100%; height:100%; display:block; }
   .monogram.avatar-female { background:#f4e3d7; color:#863f20; }

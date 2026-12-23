@@ -321,7 +321,7 @@ function PostSearch({ owner }: { owner: string }) {
               </div>
               <div className="city-strip" aria-label="City availability"><div className="city-row"><span className="city-pill live">Pune · Live</span>
                 {['Bengaluru', 'Mumbai', 'Hyderabad', 'Delhi NCR', 'Chennai'].map(city => <span key={city} className="city-pill soon">{city} · Soon</span>)}</div>
-                <p className="city-note">Co-renter searches are live in Pune today. Bengaluru, Mumbai, Hyderabad, Delhi NCR, and Chennai open next.</p>
+                <p className="city-note">Search Buddies is available in Pune only.</p>
               </div>
             </>)}
 

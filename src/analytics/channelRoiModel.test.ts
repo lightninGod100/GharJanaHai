@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { channelRoi, lowChannelData, sortChannels, supportedChannelSource, unattributed,
   type ChannelRoiScope, type ChannelRoiSnapshot } from './channelRoiModel'
-import { percent } from './model'
+import { labelFor, percent } from './model'
 
 const daily: ChannelRoiSnapshot['rows'][number] = {
   day: '2026-12-22', city: 'pune', platform: 'facebook', channel_key: 'housing',
@@ -51,5 +51,15 @@ describe('channel ROI', () => {
       .toEqual([['Housing group', false], ['MixedCase', true], ['Unattributed', true]])
     expect(sortChannels(rows, 'scanned', true).map(row => row.label))
       .toEqual(['Housing group', 'MixedCase', 'Unattributed'])
+  })
+
+  it('filters Hyderabad independently and formats its dashboard label', () => {
+    const withHyderabad = { ...snapshot, rows: [...snapshot.rows,
+      { ...daily, city: 'hyderabad', scanned: 19, explore: 5 },
+    ] }
+    const { rows, totals } = channelRoi(withHyderabad, { ...scope, city: 'hyderabad' })
+    expect(rows.map(row => row.label)).toEqual(['Housing group'])
+    expect(totals).toMatchObject({ scanned: 19, explore: 5 })
+    expect(labelFor('hyderabad')).toBe('Hyderabad')
   })
 })

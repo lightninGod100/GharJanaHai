@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { isIngestCity } from './geo-cities.ts'
 import { locations, provider, record, rows } from './commute-matrix.ts'
-import { fetchPortalSearch, parseRentMeUpDetail, rentMeUpListingLink } from './ingest/connectors.ts'
+import { fetchPortalSearch, magicBricksFreshSearchUrl, parseRentMeUpDetail, rentMeUpListingLink } from './ingest/connectors.ts'
 import { magicBricksListingCity, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './ingest/magicbricks.ts'
 import { createIngestedPhotoStorage, downloadPhoto } from './ingested-photo.ts'
 import { moderateImage, scoreRoomPhoto } from './photo-guard.ts'
@@ -20,7 +20,7 @@ type Listing = { id: string; source_url: string; source_origin: 'nobroker' | 'ma
 type Cleanup = { lease: string; batch: string[][] }
 
 function magicBricksSource(url: string) {
-  return 'magicbricks_' + (magicBricksListingCity(url) ?? 'pune')
+  return `magicbricks_${magicBricksListingCity(url) ?? 'pune'}` as const
 }
 
 const photoHosts = [
@@ -230,6 +230,11 @@ export function createEnrichPhotos(config: Config) {
       }
     }
 
+    // Leave time for a started photo upload and its cleanup before the cron request times out.
+    const workBudget = AbortSignal.timeout(75_000)
+    const photoFetcher: typeof fetch = (input, init) => fetcher(input, {
+      ...init, signal: init?.signal ? AbortSignal.any([init.signal, workBudget]) : workBudget,
+    })
     const summary = { cleaned: 0, processed: 0, attached: 0, flagged_nsfw: 0, rejected_quality: 0, skipped: 0, errors: 0 }
     if (!Array.isArray(retryIds)) try {
       const { lease, batch } = await rpc<Cleanup>('claim_expired_photo_cleanup')
@@ -244,7 +249,7 @@ export function createEnrichPhotos(config: Config) {
       summary.errors++
     }
 
-    const limit = Number.isFinite(body?.limit) ? Math.min(20, Math.max(1, Math.trunc(body.limit))) : 12
+    const limit = Number.isFinite(body?.limit) ? Math.min(20, Math.max(1, Math.trunc(body.limit))) : 20
     let items: Listing[]
     try {
       if (Array.isArray(retryIds)) {
@@ -269,35 +274,49 @@ export function createEnrichPhotos(config: Config) {
     const magicBricksSearches = new Set(items.filter(item => item.source_origin === 'magicbricks')
       .map(item => magicBricksSource(item.source_url)))
     const failedSearches = new Set<string>()
-    for (const handle of magicBricksSearches) {
-      const search = await fetchPortalSearch(handle, {}, fetcher)
-      if (search.status !== 'ok') {
+    const searchBudget = AbortSignal.any([workBudget, AbortSignal.timeout(20_000)])
+    await Promise.all([...magicBricksSearches].map(async handle => {
+      // Page each variant independently so overlapping results don't stop the other search.
+      const searches = await Promise.all([undefined, magicBricksFreshSearchUrl(handle)].map(url =>
+        fetchPortalSearch(handle, { url, max_pages: 5 }, fetcher, undefined, undefined, searchBudget)
+      ))
+      if (searches.some(search => search.status !== 'ok')) {
         failedSearches.add(handle)
         summary.errors++
       }
-      for (const item of search.items) {
-        const propertyId = magicBricksPropertyId(item.canonical_url)
-        if (propertyId && item.photo_urls?.[0]) portalPhotos.set(handle + ':' + propertyId, item.photo_urls[0])
+      for (const search of searches) {
+        for (const item of search.items) {
+          const propertyId = magicBricksPropertyId(item.canonical_url)
+          const photo = item.photo_urls?.[0]
+          if (propertyId && photo && isMagicBricksPropertyPhoto(photo, propertyId)) {
+            portalPhotos.set(handle + ':' + propertyId, photo)
+          }
+        }
       }
-    }
-    for (const item of items) {
-      if (item.source_origin === 'magicbricks' && failedSearches.has(magicBricksSource(item.source_url))) continue
+    }))
+
+    async function enrichListing(item: Listing) {
+      if (item.source_origin === 'magicbricks') {
+        const handle = magicBricksSource(item.source_url)
+        const propertyId = magicBricksPropertyId(item.source_url)
+        if (failedSearches.has(handle) && !portalPhotos.has(handle + ':' + propertyId)) return
+      }
       summary.processed++
       try {
-        const photoUrls = await findPhotos(item, portalPhotos, fetcher)
+        const photoUrls = await findPhotos(item, portalPhotos, photoFetcher)
         let rejection: { status: 'no_photo_found' | 'rejected_quality' | 'flagged_nsfw'; url: string } = {
           status: 'no_photo_found', url: photoUrls[0] ?? '',
         }
         let approved: { photo: NonNullable<Awaited<ReturnType<typeof downloadPhoto>>>; url: string; score: number } | null = null
         let downloadFailed = false
         for (const url of photoUrls) {
-          const photo = await downloadPhoto(url, fetcher, photoHosts).catch(error => {
+          const photo = await downloadPhoto(url, photoFetcher, photoHosts).catch(error => {
             if (item.source_origin !== 'nobroker' && item.source_origin !== 'nextflat' && item.source_origin !== 'rentmeup') throw error
             downloadFailed = true
             return null
           })
           if (!photo) continue
-          const moderation = await moderateImage(photo.bytes, photo.mime, config.openAIKey, fetcher)
+          const moderation = await moderateImage(photo.bytes, photo.mime, config.openAIKey, photoFetcher)
           if (moderation.flaggedCategories.includes('moderation_unavailable')) throw new Error('Photo moderation unavailable')
           if (!moderation.safe) {
             rejection = { status: 'flagged_nsfw', url }
@@ -308,7 +327,7 @@ export function createEnrichPhotos(config: Config) {
             approved = { photo, url, score: 3 }
             break
           }
-          const score = await scoreRoomPhoto(photo.bytes, photo.mime, config.openAIKey, fetcher)
+          const score = await scoreRoomPhoto(photo.bytes, photo.mime, config.openAIKey, photoFetcher)
           if (!score.is_real_room || score.is_flyer_or_screenshot || score.quality_score < 3) {
             rejection = { status: 'rejected_quality', url }
             continue
@@ -316,19 +335,18 @@ export function createEnrichPhotos(config: Config) {
           approved = { photo, url, score: score.quality_score }
           break
         }
+        workBudget.throwIfAborted()
         if (!approved) {
           if (downloadFailed && rejection.status !== 'flagged_nsfw') {
             summary.errors++
-            continue
+            return
           }
-          // Search coverage is partial, and a missing rendition can be temporary.
-          // Missing IDs and matched photos that fail validation can be ruled out without relying on search coverage.
-          if (item.source_origin !== 'magicbricks' || rejection.url || !magicBricksPropertyId(item.source_url)) await rpc('record_photo_rejection', {
+          await rpc('record_photo_rejection', {
             p_listing: item.id, p_source_origin: item.source_origin,
             p_status: rejection.status, p_source_image_url: rejection.url,
           }).catch(() => { summary.errors++ })
           summary[rejection.status === 'no_photo_found' ? 'skipped' : rejection.status]++
-          continue
+          return
         }
 
         await attachPhoto(item.id, item.source_origin, approved.url, approved.photo, approved.score)
@@ -337,6 +355,15 @@ export function createEnrichPhotos(config: Config) {
         summary.errors++
       }
     }
+
+    let next = 0
+    async function worker() {
+      while (!workBudget.aborted && next < items.length) {
+        await enrichListing(items[next++]!)
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(3, items.length) }, worker))
+    if (next < items.length) summary.errors++
 
     return Response.json(summary)
   }

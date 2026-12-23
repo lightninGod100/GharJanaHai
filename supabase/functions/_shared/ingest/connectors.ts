@@ -767,6 +767,10 @@ const portal = {
   },
 }
 
+export function magicBricksFreshSearchUrl(handle: `magicbricks_${'pune' | 'bengaluru' | 'hyderabad'}`) {
+  return portal[handle].freshUrl
+}
+
 type Portal = (typeof portal)[keyof typeof portal]
 
 function portalSearchUrls(source: Portal, config: SourceConfig) {

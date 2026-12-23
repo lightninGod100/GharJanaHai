@@ -1,6 +1,6 @@
 import { Bone, Repeat } from '../components/Skeleton'
 import { formatBhk, formatListingTitle } from '../listingLayout'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type MouseEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ProtectedLink } from '../auth/ProtectedLink'
@@ -38,23 +38,28 @@ function Media({card}: {card: Card}) {
   return <NoPhotoBackdrop category={card.category} size="card" />
 }
 
-function ListingCard({card, edge, visible}: {card: Card; edge?: string; visible: boolean}) {
+function ListingCard({card, edge, visible, onOpen}: {card: Card; edge?: string; visible: boolean; onOpen: (card: Card, trigger: HTMLElement) => void}) {
   const [expanded, setExpanded] = useState(false)
   const path = '/listing/' + card.id
   const price = formatMoney(card.rent_inr!)
   const precision = precisionLabel(card)
+  function open(event: MouseEvent<HTMLAnchorElement>) {
+    if (event.button !== 0 || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return
+    event.preventDefault()
+    onOpen(card, event.currentTarget)
+  }
   return <article className={'card' + (expanded ? ' expanded' : '')} data-edge={edge} inert={!visible}>
     <div className="card-face"><div className="photo shot">
-      <Link className="shot-link" to={path} aria-label={formatListingTitle(card.title)}><Media card={card}/></Link>
+      <Link className="shot-link" to={path} onClick={open} aria-label={formatListingTitle(card.title)}><Media card={card}/></Link>
       <ProtectedLink to="/hunt" className="heart" aria-label="My Hunt">♡</ProtectedLink>
       <span className="pin">{precision}</span>
     </div><div className="mini-body">
-      <h3 className="mini-loc"><Link to={path}>{card.locality}</Link></h3>
+      <h3 className="mini-loc"><Link to={path} onClick={open}>{card.locality}</Link></h3>
       <p className="mini-price">From <strong>{price}</strong>/month</p>
       <div className="mini-commute">{categories[card.category]} · {formatListingTitle(card.title)}</div>
       <button className="mob-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Hide preview' : 'Quick preview'}</button>
     </div></div>
-    <Link className="hover-pop" to={path} aria-label={'View ' + formatListingTitle(card.title)}><div className="hp-media"><Media card={card}/><span className="hp-badge">{categories[card.category]}</span></div>
+    <Link className="hover-pop" to={path} onClick={open} aria-label={'View ' + formatListingTitle(card.title)}><div className="hp-media"><Media card={card}/><span className="hp-badge">{categories[card.category]}</span></div>
       <div className="hp-body"><div className="hp-head"><h4 className="hp-title">{formatListingTitle(card.title)}</h4><span className="hp-pin">{precision}</span></div>
         <p className="hp-sub">{card.locality}</p><div className="hp-chips">{card.charges.filter(c => c.type !== 'rent' && c.amount_inr !== null).map((c, index) => <span className="hp-chip" key={c.type + "-" + index}>{c.type} {formatMoney(c.amount_inr!)}</span>)}</div>
         <div className="hp-foot"><span className="hp-price"><strong>{price}</strong>/mo</span><span className="hp-cta">View home →</span></div>
@@ -71,7 +76,7 @@ export function useFlatmates() {
   return useVacancies(cities.pune, 'room', 12)
 }
 
-export function Featured({city, query}: {city: CityConfig; query: ReturnType<typeof useFeatured>}) {
+export function Featured({city, query, onOpen}: {city: CityConfig; query: ReturnType<typeof useFeatured>; onOpen: (card: Card, trigger: HTMLElement) => void}) {
   const suffix = city.slug === 'pune' ? '' : '-' + city.slug
   const cards = query.data ?? []
   const total = cards.length + (cards.length > 0 ? 1 : 0)
@@ -109,7 +114,7 @@ export function Featured({city, query}: {city: CityConfig; query: ReturnType<typ
   return <div className="carousel-wrap" id={'carouselWrap'+suffix}>
     <button className="car-arrow car-prev" hidden={current <= 0} onClick={() => step(-1)} aria-label="Previous properties">←</button>
     <div className="carousel-viewport" id={'carViewport'+suffix}><div className="grid track" id={'carTrack'+suffix} aria-live="polite" ref={track} style={{ transform: `translateX(-${Math.round(current * layout.stride)}px)` }}>
-      {cards.map((card,i) => <ListingCard key={card.id} card={card} visible={i >= current && i < current + layout.per} edge={i === current ? 'left' : i === current + layout.per - 1 ? 'right' : undefined}/>)}
+      {cards.map((card,i) => <ListingCard key={card.id} card={card} onOpen={onOpen} visible={i >= current && i < current + layout.per} edge={i === current ? 'left' : i === current + layout.per - 1 ? 'right' : undefined}/>)}
       {cards.length > 0 && <Link className="card pune-more" to={'/explore?city='+city.slug} inert={cards.length >= current + layout.per}>
         <h3>{city.slug === 'pune' ? 'See all Pune homes' : 'View all in ' + city.name}</h3>
         <span>Explore {city.name} &rarr;</span>

@@ -4,7 +4,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary'
 import { lazyMap } from '../components/lazyMap'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Bone, LoadingStatus } from '../components/Skeleton'
-import { Navbar } from '../components/Navbar'
+import { Navbar, scrollToTop } from '../components/Navbar'
 import { SiteFooter } from '../components/SiteFooter'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { useQuery } from '@tanstack/react-query'
@@ -30,7 +30,11 @@ const DetailLocation = lazyMap(() => import('./DetailLocation'),
       <div className="mapbox skel-fill skel-wave" />
     </div>
   </section>)
-const Brand=()=><Link className="brand" to="/"><I name="home"/>GharJanaHai</Link>
+const Brand=({close}:{close:()=>void})=><Link className="brand" to="/" onClick={e=>{
+  if(e.defaultPrevented||e.button!==0||e.metaKey||e.ctrlKey||e.shiftKey||e.altKey)return
+  close()
+  if(window.location.pathname==='/')scrollToTop(true)
+}}><I name="home"/>GharJanaHai</Link>
 const external={target:'_blank',rel:'noopener noreferrer'}
 function trackOutbound(listing: Detail) {
   void trackEvent({ eventType: 'contact_click', path: catalogPath(listing), listingKind: listing.kind, listingId: listing.id })
@@ -152,7 +156,7 @@ function DetailBody({l,close,confirmed,photo}:{l:Detail;close?:()=>void;confirme
     {href?<a className="btn gold" href={href} {...external} onClick={()=>trackOutbound(l)}><I name={place?'pin':'ext'}/>{sourceLabel} ↗</a>:l.contact_kind==='tenant_request'?<Contact id={l.id}/>:l.contact_kind==='poster_permission'&&!l.is_demo?<PublicActions id={l.id} thirdParty view="contact"/>:<p>Contact unavailable</p>}
     <p className="guard"><I name="lock"/><span>GharJanaHai never collects tokens or deposits. Pay only after you've seen the home.</span></p></div>
   const sections=<><EngagementStrip l={l} confirmed={confirmed}/><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><ErrorBoundary variant="inline" message="Map couldn't load right now."><DetailLocation listing={l}/></ErrorBoundary></>
-  return <>{modal&&<header className="bar"><Brand/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
+  return <>{modal&&<header className="bar"><Brand close={close}/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
     <div id="scroller">{modal?<div className="wrap"><Head l={l} city={city}/>{devActions}<div className="hero"><Gallery key={l.id} l={l} photo={photo} modal/>{totals}</div>{sections}
     {report&&<div style={{marginTop:24}}>{report}</div>}
     <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for {city.name}</p></div>:
@@ -183,7 +187,7 @@ function DetailPending({close}: {close?: () => void}) {
     <h2><Bone w="65%" /></h2><p><Bone w="88%" /></p><p><Bone w="72%" /></p>
   </div>
   return <>
-    {close && <header className="bar"><Brand /><span className="loc" aria-hidden="true"><Bone w="70px" /></span>
+    {close && <header className="bar"><Brand close={close} /><span className="loc" aria-hidden="true"><Bone w="70px" /></span>
       <span className="sp" /><button className="xbtn" aria-label="Close property details" onClick={close}>×</button>
     </header>}
     <LoadingStatus>Loading listing…</LoadingStatus>
@@ -205,7 +209,7 @@ function DetailPending({close}: {close?: () => void}) {
   </>
 }
 
-export function ListingDetail({kind,modalId,initialCard,onClose}:{kind:CatalogRef['kind'];modalId?:string;initialCard?:Card;onClose?:()=>void}){
+export function ListingDetail({kind,modalId,initialCard,onClose,returnFocus}:{kind:CatalogRef['kind'];modalId?:string;initialCard?:Card;onClose?:()=>void;returnFocus?:HTMLElement}){
   const params=useParams()
   const id=modalId??params.id
   const valid=!!id&&/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
@@ -226,15 +230,33 @@ export function ListingDetail({kind,modalId,initialCard,onClose}:{kind:CatalogRe
   },[modalId,id,kind])
   useEffect(()=>{closeRef.current=onClose},[onClose])
   useEffect(()=>{
-    if(!modalId)return
-    const prior=document.activeElement as HTMLElement|null
-    shell.current?.focus({preventScroll:true})
-    function key(e:KeyboardEvent){
-      if(e.key==='Escape'&&!e.defaultPrevented){e.preventDefault();closeRef.current?.()}
+    const dialog = shell.current
+    if (!modalId || !dialog) return
+    const prior = returnFocus ?? document.activeElement as HTMLElement | null
+    dialog.focus({preventScroll:true})
+    const key = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        closeRef.current?.()
+        return
+      }
+      const active = document.activeElement
+      if (e.key !== 'Tab' || active?.closest('[role="dialog"]') !== dialog) return
+      const controls = [...dialog.querySelectorAll<HTMLElement>('a[href],button,input,select,textarea,summary,[tabindex]')]
+        .filter(element => element.tabIndex >= 0 && !element.matches(':disabled') && !element.closest('[inert]') &&
+          element.getClientRects().length > 0 && getComputedStyle(element).visibility === 'visible')
+      const first = controls[0]
+      const last = controls.at(-1)
+      if (!first || (e.shiftKey ? active === first || active === dialog : active === last)) {
+        e.preventDefault()
+        const next = e.shiftKey ? last : first
+        next?.focus()
+      }
     }
     document.addEventListener('keydown',key)
     return ()=>{document.removeEventListener('keydown',key);prior?.focus({preventScroll:true})}
-  },[modalId])
+  },[modalId,returnFocus])
   return <div className={modalId?'detail-modal-root':'detail-page-root'}>{onClose&&<div id="scrim" onClick={onClose}/>}
     <div ref={shell} id="shell" tabIndex={-1} role={modalId?'dialog':undefined} aria-modal={modalId?true:undefined} aria-label={detail.data?.title??'Property details'}>
     {detail.data?<DetailBody key={detail.data.kind+":"+detail.data.id} l={detail.data} confirmed={!detail.isPlaceholderData} photo={photos.data?.[detail.data.id]} close={onClose}/>:valid && detail.isPending ? <DetailPending close={onClose} /> : <div className="wrap"><p role="status">

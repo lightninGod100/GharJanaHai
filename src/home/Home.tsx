@@ -1,9 +1,9 @@
-import { useEffect, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { LoadingStatus } from '../components/Skeleton'
 import { Navbar } from '../components/Navbar'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { citySummaryOptions } from '../discover/catalog'
+import { citySummaryOptions, type Card } from '../discover/catalog'
 import { prefetchExplore } from '../discover/loadExplore'
 import { useAuth } from '../auth/session'
 import { useSignIn } from '../auth/useSignIn'
@@ -15,13 +15,15 @@ import { useHubs } from '../commute/data'
 import './home.css'
 
 const cityNames = ['Pune','Bengaluru','Mumbai','Hyderabad','Delhi NCR','Chennai']
-function FeaturedSection({city, query}: {city: CityConfig; query: ReturnType<typeof useFeatured>}) {
-  const sectionId = city.slug === 'pune' ? 'explore' : 'featured-bengaluru'
-  return <section className="wrap" id={sectionId} aria-labelledby={sectionId+'-heading'}>
+const ListingDetail = lazy(() => import('../discover/ListingDetail').then(module => ({ default: module.ListingDetail })))
+
+function FeaturedSection({city, query, onOpen}: {city: CityConfig; query: ReturnType<typeof useFeatured>; onOpen: (card: Card, trigger: HTMLElement) => void}) {
+  const sectionId = city.slug === 'pune' ? 'explore' : 'featured-' + city.slug
+  return <section className="wrap featured-homes" id={sectionId} aria-labelledby={sectionId+'-heading'}>
     <div className="between sectionTitle"><h2 id={sectionId+'-heading'}>Featured homes in {city.name}</h2>
       <div className="broker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2l9 4v6q-1 7-9 10-8-3-9-10V6ZM8 12l3 3 5-6"/></svg> Honest cost · Direct first</div>
     </div>
-    <Featured city={city} query={query}/>
+    <Featured city={city} query={query} onOpen={onOpen}/>
   </section>
 }
 
@@ -34,6 +36,7 @@ export function Home() {
   const [heroCity, setHeroCity] = useState('Pune')
   const [near, setNear] = useState('')
   const [nearOpen, setNearOpen] = useState(false)
+  const [openListing, setOpenListing] = useState<{ card: Card; trigger: HTMLElement } | null>(null)
   const [dialog, setDialog] = useState<DialogState | null>(() =>
     cityNames.includes(state?.waitlistCity) ? {kind:'city', city:state.waitlistCity} : null)
   const heroConfig = resolveCity(heroCity)
@@ -45,11 +48,15 @@ export function Home() {
   const isLive = (name: string) => cityInfo(name)?.public_enabled ?? name === 'Pune'
   const bengaluruLive = isLive('Bengaluru')
   const showBengaluru = summary.isPending || bengaluruLive
+  const hyderabadLive = isLive('Hyderabad')
+  const showHyderabad = summary.isPending || hyderabadLive
   const pune = useFeatured(cities.pune)
   const bengaluru = useFeatured(cities.bengaluru, bengaluruLive)
+  const hyderabad = useFeatured(cities.hyderabad, hyderabadLive)
   const flatmates = useFlatmates()
   const buddies = useBuddies()
-  const loadingAboveBuddies = pune.isPending || summary.isPending || bengaluruLive && bengaluru.isPending || flatmates.isPending
+  const loadingAboveBuddies = pune.isPending || summary.isPending || (bengaluruLive && bengaluru.isPending)
+    || (hyderabadLive && hyderabad.isPending) || flatmates.isPending
   const waitingForAnchor = hash === '#buddies' && loadingAboveBuddies
   const cityStatus = (name: string) => isLive(name) ? 'Live' : summary.isPending ? 'Loading…' : 'Coming soon'
   const liveCount = (name: string) => {
@@ -76,6 +83,10 @@ export function Home() {
     return () => cancelAnimationFrame(frame)
   }, [hash, waitingForAnchor])
 
+  function openFeaturedListing(card: Card, trigger: HTMLElement) {
+    setOpenListing({ card, trigger })
+  }
+
   function openCity(city: string) {
     if (isLive(city)) navigate('/explore?city='+resolveCity(city).slug)
     else setDialog({kind: 'city', city})
@@ -97,7 +108,7 @@ export function Home() {
     navigate('/explore?' + params)
   }
 
-  return <div className="home-page">
+  return <><div className="home-page" inert={!!openListing}>
 {(loadingAboveBuddies || buddies.isPending) && <LoadingStatus>Loading homes and flatmate searches…</LoadingStatus>}
 <div className="mast" id="top">
 <picture className="mast-picture">
@@ -136,12 +147,13 @@ export function Home() {
 <div className="pop-grid"><button type="button" className="pop-card" data-popcity="Pune" onClick={() => openCity("Pune")} aria-pressed="true" style={{background: "linear-gradient(145deg,#3b2f24,#1d1916)"}}><img src="/images/cities/pune.webp" alt="Shaniwar Wada landmark in Pune" loading="lazy" decoding="async" /><span className={'pop-badge '+(isLive('Pune')?'pop-live':'pop-soon')}>{cityStatus('Pune')}</span><span className="pop-overlay"><span className="pop-city">PUNE</span><span className="pop-count">{liveCount('Pune')}</span></span></button>
 <button type="button" className="pop-card" data-popcity="Bengaluru" disabled={summary.isPending} onClick={() => openCity("Bengaluru")} aria-pressed="false" style={{background: "linear-gradient(145deg,#2c3e50,#18222d)"}}><img src="/images/cities/bengaluru.webp" alt="Vidhana Soudha landmark in Bengaluru" loading="lazy" decoding="async" /><span className={'pop-badge '+(isLive('Bengaluru')?'pop-live':'pop-soon')}>{cityStatus('Bengaluru')}</span><span className="pop-overlay"><span className="pop-city">BENGALURU</span><span className="pop-count">{liveCount('Bengaluru')}</span></span></button>
 <button type="button" className="pop-card" data-popcity="Mumbai" onClick={() => openCity("Mumbai")} aria-pressed="false" style={{background: "linear-gradient(145deg,#4b382a,#241c17)"}}><img src="/images/cities/mumbai.webp" alt="Gateway of India landmark in Mumbai" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">MUMBAI</span><span className="pop-count">Join waitlist</span></span></button>
-<button type="button" className="pop-card" data-popcity="Hyderabad" onClick={() => openCity("Hyderabad")} aria-pressed="false" style={{background: "linear-gradient(145deg,#3f372c,#1d1a16)"}}><img src="/images/cities/hyderabad.webp" alt="Charminar landmark in Hyderabad" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">HYDERABAD</span><span className="pop-count">Join waitlist</span></span></button>
+<button type="button" className="pop-card" data-popcity="Hyderabad" disabled={summary.isPending} onClick={() => openCity("Hyderabad")} aria-pressed="false" style={{background: "linear-gradient(145deg,#3f372c,#1d1a16)"}}><img src="/images/cities/hyderabad.webp" alt="Charminar landmark in Hyderabad" loading="lazy" decoding="async" /><span className={'pop-badge '+(hyderabadLive?'pop-live':'pop-soon')}>{cityStatus('Hyderabad')}</span><span className="pop-overlay"><span className="pop-city">HYDERABAD</span><span className="pop-count">{liveCount('Hyderabad')}</span></span></button>
 <button type="button" className="pop-card" data-popcity="Delhi NCR" onClick={() => openCity("Delhi NCR")} aria-pressed="false" style={{background: "linear-gradient(145deg,#4f3b28,#221a13)"}}><img src="/images/cities/delhi-ncr.webp" alt="India Gate landmark in Delhi NCR" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">DELHI NCR</span><span className="pop-count">Join waitlist</span></span></button>
 <button type="button" className="pop-card" data-popcity="Chennai" onClick={() => openCity("Chennai")} aria-pressed="false" style={{background: "linear-gradient(145deg,#3d362d,#1e1b18)"}}><img src="/images/cities/chennai.webp" alt="Shore Temple heritage landmark near Chennai" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">CHENNAI</span><span className="pop-count">Join waitlist</span></span></button></div>
 </section>
-<FeaturedSection city={cities.pune} query={pune}/>
-{showBengaluru && <FeaturedSection city={cities.bengaluru} query={bengaluru} />}
+<FeaturedSection city={cities.pune} query={pune} onOpen={openFeaturedListing}/>
+{showBengaluru && <FeaturedSection city={cities.bengaluru} query={bengaluru} onOpen={openFeaturedListing}/>}
+{showHyderabad && <FeaturedSection city={cities.hyderabad} query={hyderabad} onOpen={openFeaturedListing}/>}
 <Flatmates query={flatmates} />
 <section className="lower-band" id="buddies" aria-labelledby="buddiesHeading">
     <div className="inside split-layout"><div className="editor-rail"><div>
@@ -275,4 +287,9 @@ export function Home() {
 </footer>
     {dialog && <HomeDialog state={dialog} close={() => setDialog(null)} />}
   </div>
+    {openListing && <Suspense fallback={<LoadingStatus>Loading property details…</LoadingStatus>}>
+      <ListingDetail kind={openListing.card.kind} modalId={openListing.card.id} initialCard={openListing.card}
+        returnFocus={openListing.trigger} onClose={() => setOpenListing(null)} />
+    </Suspense>}
+  </>
 }

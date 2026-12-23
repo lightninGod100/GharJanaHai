@@ -3,7 +3,7 @@ import type { Extent } from './discover/catalog'
 import { puneLocalities } from './puneLocalities'
 
 type CityConfig = {
-  slug: 'pune' | 'bengaluru'
+  slug: 'pune' | 'bengaluru' | 'hyderabad'
   name: string
   extent: Extent
   center: Point
@@ -30,17 +30,33 @@ export const cities = {
       { label: 'Other IT hubs' },
     ],
   },
-} satisfies Record<string, CityConfig>
+  hyderabad: {
+    slug: 'hyderabad', name: 'Hyderabad', extent: [78.15, 17.20, 78.73, 17.65],
+    center: [78.44, 17.42], zoom: 10.8,
+    localities: ['HITEC City', 'Gachibowli', 'Kondapur', 'Madhapur', 'Jubilee Hills', 'Banjara Hills',
+      'Kukatpally', 'Miyapur', 'Manikonda', 'Financial District', 'Kokapet', 'Narsingi',
+      'Begumpet', 'Ameerpet', 'Secunderabad', 'Uppal', 'LB Nagar', 'Tolichowki', 'Attapur', 'Kompally'],
+    hubGroups: [
+      { label: 'West Hyderabad / IT Corridor', match: /hitec|gachibowli|financial-district|madhapur|kondapur/ },
+      { label: 'Central Hyderabad', match: /jubilee|begumpet|secunderabad/ },
+      { label: 'East & South Hyderabad' },
+    ],
+  },
+} satisfies Record<CityConfig['slug'], CityConfig>
 
 export type CitySlug = keyof typeof cities
 export type { CityConfig }
 
+const cityConfigs = Object.values(cities)
+const nonDefaultCities = cityConfigs.filter(city => city.slug !== 'pune')
+const cityAliases: Readonly<Record<string, CitySlug>> = { bangalore: 'bengaluru', hyd: 'hyderabad' }
+
 export function resolveCity(value: string | null): CityConfig {
-  const slug = value?.trim().toLowerCase()
-  return slug === 'bengaluru' || slug === 'bangalore' ? cities.bengaluru : cities.pune
+  const slug = value?.trim().toLowerCase() ?? ''
+  return cityConfigs.find(city => city.slug === (cityAliases[slug] ?? slug)) ?? cities.pune
 }
 
 export function cityAtPoint([lng, lat]: Point): CityConfig {
-  const [west, south, east, north] = cities.bengaluru.extent
-  return lng >= west && lng <= east && lat >= south && lat <= north ? cities.bengaluru : cities.pune
+  return nonDefaultCities.find(({ extent: [west, south, east, north] }) =>
+    lng >= west && lng <= east && lat >= south && lat <= north) ?? cities.pune
 }

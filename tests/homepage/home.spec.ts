@@ -25,7 +25,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     expect(response.ok()).toBe(true)
     const cities = await response.json() as { slug: string; live_count: number; public_enabled: boolean }[]
     const count = cities.find(city => city.slug === 'pune')!.live_count
-    const bengaluru = cities.find(city => city.slug === 'bengaluru')!
+    const additionalFeatured = cities.filter(city => city.public_enabled && ['bengaluru', 'hyderabad'].includes(city.slug))
+      .map(city => 'featured-' + city.slug)
     const buddyResponse = await request.post(url + '/rest/v1/rpc/list_search_buddies', {
       headers: { apikey: anonKey }, data: { p_city: 'pune' },
     })
@@ -49,7 +50,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(disclaimer).toBeHidden()
     await expect(page.locator('[data-popcity=Pune]')).toContainText(count + ' live listings')
     expect(await page.locator('.home-page > :is(.mast,section,footer)').evaluateAll(nodes => nodes.map(n => n.id || n.className)))
-      .toEqual(['top','popular-cities','explore', ...(bengaluru.public_enabled ? ['featured-bengaluru'] : []),
+      .toEqual(['top','popular-cities','explore', ...additionalFeatured,
         'flatmates','buddies','import','host-broker','ed-foot'])
     await expect(page.locator('#carTrack .mini-price').first()).toContainText('₹')
     await expect(page.locator('#fmGrid .price-line').first()).toContainText('₹')
