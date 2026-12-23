@@ -1,4 +1,3 @@
-import { type IngestCity } from '../geo-cities.ts'
 import { isRecord } from '../import-gateway.ts'
 import { listingPhotoCandidateLimit } from '../photo-guard.ts'
 import { bhkFromText, normalizeLayoutTitle, sha256Hex } from './normalize.ts'
@@ -386,7 +385,7 @@ function magicBricksHtmlPhotos(html: string) {
 }
 
 const portalCityNames = { bengaluru: 'bangalore|bengaluru', hyderabad: 'hyderabad' }
-type ScopedPortalCity = Exclude<IngestCity, 'pune'>
+type ScopedPortalCity = keyof typeof portalCityNames
 const portalRegions: Record<ScopedPortalCity, RegExp> = {
   bengaluru: /^(?:bangalore|bengaluru|KA|Karnataka)$/i,
   hyderabad: /^(?:hyderabad|TG|TS|Telangana)$/i,

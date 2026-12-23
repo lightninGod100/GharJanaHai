@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
-import { cities, cityOptions, type IngestCity } from '../supabase/functions/_shared/geo-cities.ts'
+import { cities, cityOptions, normalizeIngestCity, type IngestCity } from '../supabase/functions/_shared/geo-cities.ts'
 import { cityArgument } from './geo-city.ts'
 
 type Point = { lon: number; lat: number }
@@ -171,7 +171,7 @@ async function main() {
 
   const data: unknown = JSON.parse((await readFile(source, 'utf8')).replace(/^\uFEFF/, ''))
   const elements = readExtract(data)
-  if (typeof data === 'object' && data !== null && 'city' in data && data.city !== city) {
+  if (typeof data === 'object' && data !== null && 'city' in data && normalizeIngestCity(data.city) !== city) {
     throw new Error('Extract city does not match the requested city.')
   }
   const rows = extract(elements, cities[city].bounds)

@@ -339,7 +339,7 @@ describe('chrome push', () => {
 
     const bodies = (name: string) => backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/' + name))
       .map(([, init]) => JSON.parse(String(init?.body)))
-    expect(bodies('ingest_localities').map(body => body.p_city).sort()).toEqual(['bengaluru', 'hyderabad', 'pune'])
+    expect(bodies('ingest_localities').map(body => body.p_city).sort()).toEqual(['bengaluru', 'chennai', 'delhi_ncr', 'hyderabad', 'mumbai', 'pune'])
     const saved = Object.fromEntries(bodies('ingest_save_item').map(({ p_item }) => [p_item.external_id, p_item]))
     expect(saved['123']).toMatchObject({ source_id: 'fb_chrome_pune', locality_id: 'kharadi' })
     expect(saved['777']).toMatchObject({ source_id: 'fb_chrome_bengaluru', locality_id: 'hsr-layout' })

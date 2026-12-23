@@ -64,6 +64,9 @@ const cityMentions: Record<IngestCity, RegExp> = {
   pune: /\b(?:pune|pcmc)\b/,
   bengaluru: /\b(?:bengaluru|bangalore|blr)\b/,
   hyderabad: /\b(?:hyderabad|cyberabad|secunderabad|hyd)\b/,
+  mumbai: /\b(?:mumbai|bombay|navi mumbai|thane)\b/,
+  chennai: /\b(?:chennai|madras)\b/,
+  delhi_ncr: /\b(?:delhi ncr|new delhi|delhi|gurgaon|gurugram|greater noida|noida|faridabad|ghaziabad)\b/,
 }
 const captureCityNames = new RegExp(Object.values(cityMentions).map(pattern => pattern.source).join('|'), 'g')
 const captureCityOrigin = new RegExp('\\bmoving from (?:' + captureCityNames.source + ')', 'g')
@@ -72,7 +75,7 @@ function isWrongCaptureCity(text: string, city: IngestCity, localities: Locality
   // An explicit move origin gives no evidence of the listing's locality or city.
   const listingText = text.replace(captureCityOrigin, ' ')
   const localityText = listingText.replace(captureCityNames, name =>
-    city === 'hyderabad' && name === 'secunderabad' ? name : ' ')
+    cityMentions[city].test(name) && city !== 'pune' && city !== 'bengaluru' ? name : ' ')
   if (matchLocality(localityText, localities)) return false
 
   const ownCityMention = cityMentions[city].test(listingText)

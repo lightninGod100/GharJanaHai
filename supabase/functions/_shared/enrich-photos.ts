@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
-import { isIngestCity } from './geo-cities.ts'
+import { normalizeIngestCity } from './geo-cities.ts'
 import { locations, provider, record, rows } from './commute-matrix.ts'
 import { fetchPortalSearch, magicBricksFreshSearchUrl, parseRentMeUpDetail, rentMeUpListingLink } from './ingest/connectors.ts'
 import { magicBricksListingCity, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './ingest/magicbricks.ts'
@@ -205,8 +205,8 @@ export function createEnrichPhotos(config: Config) {
       !retryIds.every(id => typeof id === 'string' && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))
     )) return Response.json({ error: 'Provide one to three listing IDs' }, { status: 400 })
     if (body?.action === 'refresh_commutes') {
-      const city = body.city === undefined ? 'pune' : body.city
-      if (!isIngestCity(city)) {
+      const city = body.city === undefined ? 'pune' : normalizeIngestCity(body.city)
+      if (!city) {
         return Response.json({ error: 'Unsupported commute city' }, { status: 400 })
       }
       if (!config.geoapifyKey) return Response.json({ error: 'Geoapify is unavailable' }, { status: 503 })

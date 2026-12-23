@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { parseArgs } from 'node:util'
 
 import { locations, provider, record, rows, type Route } from '../supabase/functions/_shared/commute-matrix.ts'
-import { cityOptions } from '../supabase/functions/_shared/geo-cities.ts'
+import { cityOptions, normalizeIngestCity } from '../supabase/functions/_shared/geo-cities.ts'
 import { cityArgument } from './geo-city.ts'
 
 async function main() {
@@ -20,7 +20,7 @@ async function main() {
   if (!record(raw)) throw new Error('Expected an office and locality manifest.')
   const first = Array.isArray(raw.rows) && raw.rows.length === 1 ? raw.rows[0] as unknown : null
   const manifest = record(first) && record(first.manifest) ? first.manifest : raw
-  if ('city' in manifest && manifest.city !== city) {
+  if ('city' in manifest && normalizeIngestCity(manifest.city) !== city) {
     throw new Error('Manifest city does not match the requested city.')
   }
   const origins = locations(manifest.localities, 'localities')

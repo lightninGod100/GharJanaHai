@@ -602,17 +602,24 @@ it.each([null, 'https://cdn.nobroker.in.example/room.jpg'])(
 )
 
 it.each([
-  { city: undefined, complete: true },
-  { city: 'bengaluru', complete: true },
-  { city: 'bengaluru', complete: false },
-])('publishes only a complete commute matrix for $city (complete: $complete)', async ({ city, complete }) => {
+  { city: undefined, expected: 'pune', complete: true },
+  { city: 'bengaluru', expected: 'bengaluru', complete: true },
+  { city: 'bengaluru', expected: 'bengaluru', complete: false },
+  { city: 'mumbai', expected: 'mumbai', complete: true },
+  { city: 'chennai', expected: 'chennai', complete: true },
+  { city: 'delhi-ncr', expected: 'delhi_ncr', complete: true },
+  { city: 'delhi', expected: 'delhi_ncr', complete: true },
+  { city: 'gurgaon', expected: 'delhi_ncr', complete: true },
+  { city: 'gurugram', expected: 'delhi_ncr', complete: true },
+  { city: 'noida', expected: 'delhi_ncr', complete: true },
+])('publishes only a complete commute matrix for $city (complete: $complete)', async ({ city, expected, complete }) => {
   const locality = { id: '00000000-0000-4000-8000-000000000001', point: [73.85, 18.52] }
   const hub = { id: '00000000-0000-4000-8000-000000000002', point: [73.93, 18.55] }
   const cell = { source_index: 0, target_index: 0, time: 1200, distance: 6000 }
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const url = new URL(String(input))
     if (url.pathname.endsWith('/commute_refresh_manifest')) {
-      expect(JSON.parse(String(init?.body))).toEqual({ p_city: city ?? 'pune' })
+      expect(JSON.parse(String(init?.body))).toEqual({ p_city: expected })
       return Response.json({ localities: [locality], hubs: [hub] })
     }
     if (url.hostname === 'api.geoapify.com') {
@@ -647,7 +654,7 @@ it.each([
   const result = await response.json()
   expect(result).toMatchObject({ refreshed: true, version: expect.any(String), cells: 2 })
   expect(JSON.parse(String(publish?.[1]?.body))).toEqual({
-    p_version: result.version, p_source: 'geoapify', p_city: city ?? 'pune',
+    p_version: result.version, p_source: 'geoapify', p_city: expected,
     p_routes: ['car', 'motorbike'].map(mode => ({
       locality_id: locality.id, hub_id: hub.id, direction: 'home_to_office', mode,
       seconds: cell.time, distance_m: cell.distance,
@@ -662,7 +669,7 @@ it('rejects an unsupported commute city before issuing any requests', async () =
   })
   const response = await handler(new Request('https://edge.example', {
     method: 'POST', headers: { 'x-ingest-secret': ingestSecret },
-    body: JSON.stringify({ action: 'refresh_commutes', city: 'mumbai' }),
+    body: JSON.stringify({ action: 'refresh_commutes', city: 'kolkata' }),
   }))
   expect(response.status).toBe(400)
   expect(fetcher).not.toHaveBeenCalled()
