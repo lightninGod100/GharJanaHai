@@ -33,12 +33,14 @@ export type QueueStatus = 'pending' | 'needs_changes' | 'approved' | 'dismissed'
 export type QueueCursor = { created_at: string; id: string }
 export type QueueFilters = { status: QueueStatus; q?: string; platform?: Platform; city?: CitySlug; flag?: string; show_test?: boolean }
 type CityCount = { city: CitySlug; count: number }
+type FlagCount = { flag: string; count: number }
 type CityQueue<T> = { items: T[]; filtered_total: number; available_cities: CityCount[] }
+type IncompleteQueue = CityQueue<IncompleteIngest> & { available_flags: FlagCount[] }
 export type QueuePage = {
   items: QueueItem[]
   next_cursor: QueueCursor | null
   counts: Record<Exclude<QueueStatus, 'dismissed' | 'expired'> | 'filtered_total', number> & { dismissed?: number; expired?: number }
-  available_flags: { flag: string; count: number }[]
+  available_flags: FlagCount[]
   available_platforms?: { platform: Platform; count: number }[]
   available_cities?: CityCount[]
 }
@@ -64,8 +66,10 @@ export const getQueue = (filters: QueueFilters, cursor: QueueCursor | null, sign
   call<QueuePage>('list_curation_v2', { p_query: { ...filters, cursor } }, signal)
 export const getCurationDetail = (id: string, signal?: AbortSignal) =>
   call<CurationDetail | null>('get_curation_detail', { p_request_id: id }, signal)
-export const getIncompleteIngest = (includeTest: boolean, city: CitySlug | undefined, signal?: AbortSignal) =>
-  call<CityQueue<IncompleteIngest>>('curator_incomplete_ingest', { p_include_test: includeTest, p_city: city ?? null }, signal)
+export const getIncompleteIngest = (includeTest: boolean, city: CitySlug | undefined, flag: string | undefined, signal?: AbortSignal) =>
+  call<IncompleteQueue>('curator_incomplete_ingest', {
+    p_include_test: includeTest, p_city: city ?? null, p_flag: flag,
+  }, signal)
 export const getShare=(lead:string,signal?:AbortSignal)=>call<ShareStatus|null>('share_status',{p_lead:lead},signal)
 export const curationLocalities=(signal?:AbortSignal)=>call<Location[]>('tenant_localities',{},signal)
 export const pgPlaces=(locality:string,signal?:AbortSignal)=>call<PgPlace[]>('curation_pg_places',{p_locality:locality},signal)

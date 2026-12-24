@@ -40,6 +40,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
   const requested = params.get('status') ?? ''
   const tab = Object.hasOwn(tabs, requested) ? requested as Tab : 'pending'
   const mainTab = tab !== 'incomplete' && tab !== 'reports'
+  const issueTab = mainTab || tab === 'incomplete'
   const status: QueueStatus = mainTab ? tab : 'pending'
   const q = params.get('q') ?? ''
   const selectedPlatform = params.get('platform') ?? ''
@@ -47,6 +48,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
   const selectedCity = params.get('city')
   const city = findCity(selectedCity)?.slug
   const flag = params.get('flag') ?? ''
+  const incompleteFlag = tab === 'incomplete' && flag ? flag : undefined
   const showTest = params.get('show_test') === '1'
   const [input, setInput] = useState({ urlValue: q, value: q })
   if (input.urlValue !== q) setInput({ urlValue: q, value: q })
@@ -54,7 +56,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
   const [selection, setSelection] = useState<QueueItem | null>(null)
   const fallbackFocus = useRef<HTMLHeadingElement>(null)
   const sentinel = useRef<HTMLDivElement>(null)
-  const filters = { status, q: q || undefined, platform, city, flag: flag || undefined, show_test: showTest || undefined }
+  const filters = { status, q: q || undefined, platform, city, flag: mainTab && flag ? flag : undefined, show_test: showTest || undefined }
   const queue = useInfiniteQuery({
     queryKey: [...curationKey(owner), filters],
     initialPageParam: null as QueueCursor | null,
@@ -65,8 +67,8 @@ export function CuratorQueue({ owner }: { owner: string }) {
     retry: false,
   })
   const incomplete = useQuery({
-    queryKey: ['hunt', owner, 'incomplete-ingest', showTest, city],
-    queryFn: ({ signal }) => getIncompleteIngest(showTest, city, signal),
+    queryKey: ['hunt', owner, 'incomplete-ingest', showTest, city, incompleteFlag],
+    queryFn: ({ signal }) => getIncompleteIngest(showTest, city, incompleteFlag, signal),
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
@@ -75,9 +77,12 @@ export function CuratorQueue({ owner }: { owner: string }) {
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = queue
   const first = queue.data?.pages[0]
   const items = queue.data?.pages.flatMap(page => page.items) ?? []
-  const counts = { ...first?.counts, incomplete: incomplete.data?.filtered_total, reports: reports.data?.filtered_total }
-  const activeFilters = !!(selectedCity || showTest || (mainTab && (search || q || selectedPlatform || flag)))
-  const availableFlags = first?.available_flags ?? []
+  const incompleteTotal = incomplete.data?.available_cities.reduce(
+    (total, entry) => total + (!city || entry.city === city ? entry.count : 0), 0,
+  )
+  const counts = { ...first?.counts, incomplete: incompleteTotal, reports: reports.data?.filtered_total }
+  const activeFilters = !!(selectedCity || showTest || (issueTab && flag) || (mainTab && (search || q || selectedPlatform)))
+  const availableFlags = mainTab ? first?.available_flags : incomplete.data?.available_flags
   const availablePlatforms = first?.available_platforms
   const platformCounts = new Map(availablePlatforms?.map(({ platform, count }) => [platform, count]))
   const availableCities = mainTab ? first?.available_cities
@@ -153,12 +158,12 @@ export function CuratorQueue({ owner }: { owner: string }) {
             {availableCities ? `${name} (${cityCounts.get(slug) ?? 0})` : name}
           </option>)}
         </select></label>
-        {mainTab && <label>Issue<select aria-label="Issue" value={flag} onChange={event => update({ flag: event.target.value })}>
+        {issueTab && <label>Issue<select aria-label="Issue" value={flag} onChange={event => update({ flag: event.target.value })}>
           <option value="">All issues</option>
-          {flag && !availableFlags.some(issue => issue.flag === flag) && <option value={flag}>
-            {flagLabel(flag)}{first ? ' (0)' : ''}
+          {flag && !availableFlags?.some(issue => issue.flag === flag) && <option value={flag}>
+            {flagLabel(flag)}{availableFlags ? ' (0)' : ''}
           </option>}
-          {availableFlags.map(issue => <option key={issue.flag} value={issue.flag}>{flagLabel(issue.flag)} ({issue.count})</option>)}
+          {availableFlags?.map(issue => <option key={issue.flag} value={issue.flag}>{flagLabel(issue.flag)} ({issue.count})</option>)}
         </select></label>}
         <label className="curation-check"><input type="checkbox" checked={showTest}
           onChange={event => {
