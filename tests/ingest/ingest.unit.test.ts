@@ -3,11 +3,80 @@ import { describe, expect, it, vi } from 'vitest'
 import { cities, ingestCityFromHandle } from '../../supabase/functions/_shared/geo-cities.ts'
 import { fetchPortalSearch, fetchTelegramChannel } from '../../supabase/functions/_shared/ingest/connectors.ts'
 import { createIngestPollHandler } from '../../supabase/functions/_shared/ingest/runner.ts'
-import { runLiveListingChecks } from '../../supabase/functions/_shared/ingest/listing-quality.ts'
-import { resolvePin } from '../../supabase/functions/_shared/ingest/geocode.ts'
+import { runLiveListingChecks, saleEvidence } from '../../supabase/functions/_shared/ingest/listing-quality.ts'
+import { resolveIngestLocality, resolvePin } from '../../supabase/functions/_shared/ingest/geocode.ts'
 import {
   bhkFromText, extractIndianPhones, hmacHex, isFlatmateOffer, isRentalRelevant, matchLocality, redactPhones, safetyFlags,
 } from '../../supabase/functions/_shared/ingest/normalize.ts'
+
+describe('six-city rental screening', () => {
+  it.each([
+    'Flat for rent behind Audi showroom',
+    'Room available. Rent 36k. Also selling my 1 year old Cooler',
+    '2BHK available at ₹14,667/mo. Buy | Sell | Rent | Resale',
+    '1RK STUDIO FLAT AVAILABLE FOR RENT Juhu, also suitable for commercial office use',
+    '1RK STUDIO FLAT AVAILABLE FOR RENT Juhu… also suitable for commercial office use',
+    '2BHK flat near Infosys office, for rent 25k',
+    'Furnished room near my office available for rent. Rent 12000',
+    '2bhk fully furnish flat at baner behind audi showroom… Rent 36k',
+    '₹41,000/month - 2 BHK Apartment',
+    'Furnished bedroom available in Kharadi',
+  ])('keeps the residential rental %s', text => {
+    expect(isRentalRelevant(text)).toBe(true)
+    expect(saleEvidence(text)).toBe(false)
+  })
+
+  it.each([
+    'Office space for rent at ₹41,000/month',
+    'Shop for rent, near a residential apartment complex',
+    'Warehouse for rent with a furnished staff room',
+    '5000 sq ft warehouse with staff room, rent 80000',
+    'Showroom with 2 rooms. Rent Rs 90000',
+    'Commercial space with 2 rooms available on lease, rent 60000',
+    '2 BHK flat for sale. Buy | Sell | Rent | Resale',
+    'Plot for sale in Gurgaon',
+    '2 BHK flat for sale, currently generating rent 36k',
+  ])('rejects %s in the prefilter', text => {
+    expect(isRentalRelevant(text)).toBe(false)
+  })
+
+  it.each([
+    'Selling my 2BHK in Kharadi, furnished, 85 lakh',
+    'Selling 2 BHK in Baner. Immediate possession. 90 lakh',
+    'Resale 2BHK flat 85 lakh, rent 25000/month potential',
+  ])('detects a property sale in %s', text => {
+    expect(saleEvidence(text)).toBe(true)
+    expect(isRentalRelevant(text)).toBe(false)
+  })
+})
+
+describe('Delhi NCR ingest sector resolution', () => {
+  const localities = [
+    { id: '62', name: 'Sector 62 Noida', aliases: ['Noida Sector 62', 'sector62'], lng: 77.36, lat: 28.62 },
+    { id: '52', name: 'Sector 52 Gurgaon', aliases: ['Gurugram Sector 52'], lng: 77.07, lat: 28.43 },
+    { id: 'gurgaon', name: 'Gurgaon', aliases: ['Gurugram'], lng: 77.02, lat: 28.46 },
+    { id: 'noida', name: 'Noida', aliases: [], lng: 77.38, lat: 28.57 },
+    { id: 'greater-noida', name: 'Greater Noida', aliases: [], lng: 77.51, lat: 28.47 },
+    { id: 'golf-extension', name: 'Golf Course Extension Road', aliases: ['Golf Course Extension Gurgaon'], lng: 77.07, lat: 28.41 },
+  ]
+
+  it.each([
+    ['sector62', 'Rental in sector62', null],
+    ['Sector 62 Noida', 'Flat in Sector 62', null],
+    ['Sector 62 Noida', 'Flat in Sector 62 near Golf Course Extension', null],
+    ['Sector 62 Noida', 'Greater Noida Sector 62', 'greater-noida'],
+    ['sector62', 'Rental in sector62 noida', '62'],
+    ['Gurgaon', 'Room for rent in Sector52, Gurgaon', '52'],
+    ['Sector 91', 'Rental in Sector 91, Gurugram', 'gurgaon'],
+    [null, 'Rental in Noida Sector98', 'noida'],
+    ['Sector 12', 'Room available in Sector 12, Greater Noida', 'greater-noida'],
+    [null, 'Flat for rent in Sector 99', null],
+    ['Noida', 'Flat in Sector 99. Also considering Gurgaon or Noida', null],
+    ['sector62', 'Flat for rent in Sector62 Gurgaon', 'gurgaon'],
+  ])('resolves %s in %s', (extracted, text, expected) => {
+    expect(resolveIngestLocality(extracted, text, localities, 'delhi_ncr')?.id ?? null).toBe(expected)
+  })
+})
 
 describe('flatmate offer intent', () => {
   it.each([

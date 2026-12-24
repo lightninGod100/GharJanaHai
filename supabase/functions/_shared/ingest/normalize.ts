@@ -34,7 +34,13 @@ export function normText(text: string) {
     .replace(/https?:\/\/\S+/g, ' ').replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
 }
 
-const forSale = /\b(?:for\s+sale|sale\s+only|resale|selling\s+(?:my|our|a|the|[1-9]\s*bhk)\b|flats?\s+to\s+sell)\b/i
+const propertySale = /\b(?:for\s+sale|sale\s+only|flats?\s+to\s+sell|(?:selling\s+(?:(?:my|our|this|the|a)\s+)?|resale[ \t]+)(?:(?:furnished|unfurnished)\s+)*(?:\d+(?:\.\d+)?\s*(?:bhk|rk)|flat|apartment|house|villa|plot|land|property|studio|office|shop|warehouse)|(?:asking|sale) price\s*[:\u20b9\s]*\d[^,;\n]{0,12}\b(?:lakhs?|crores?|cr))\b/i
+const resale = /\bresale\b/i
+
+export function saleEvidence(text: string) {
+  const value = text.replace(/[-_]/g, ' ').replace(/\bnot\s+for\s+sale\b/gi, '')
+  return propertySale.test(value) || (resale.test(value) && !hasResidentialRentalEvidence(text))
+}
 const commercial = /\b(?:office\s+space|commercial\s+(?:office|space|property)|it\s+park\s+sez|showroom|warehouse|godown|industrial\s+shed|shop\s+for\s+rent)\b/i
 // normText turns the separators in "co-living", "2 & 3 sharing" and "2/3 sharing" into spaces.
 const rental = /\b(?:rent(?:al|ing)?|flat\s*shares?|flat\s*mates?|room\s*mates?|paying\s+guest|pg|sublet|lease|vacan(?:t|cy)|occupancy|move[ -]in|co\s*living|(?:single|double|triple|twin|[1-9]\d?(?:\s+(?:and\s+)?[1-9]\d?)?)\s+sharing)\b/i
@@ -42,8 +48,11 @@ export const marathiRent = /(?<![\p{L}\p{M}])(?:भाडे|भाड्या�
 
 const commercialType = String.raw`(?:commercial (?:space|property)|(?:commercial )?(?:office(?: space)?|(?:retail )?shop|showroom|warehouse|godown|industrial shed|co ?working space))`
 const commercialTitle = new RegExp(String.raw`^(?:(?:fully |semi )?furnished |unfurnished |ready to move |\d+ sq ft )*` + commercialType +
-  String.raw`(?: (?:for (?:rent|lease|sale)|on rent|available|in|at)\b|$)`, 'i')
+  String.raw`(?: (?:for (?:rent|lease|sale)|on (?:rent|lease)|rent|lease|available|in|at|with)\b|$)`, 'i')
 const commercialSlug = new RegExp(String.raw`^(?:\d+ sq ft )?` + commercialType + String.raw` for (?:rent|lease|sale)\b`, 'i')
+
+const commercialOffer = new RegExp('\\b' + commercialType + ' (?:available )?(?:for (?:rent|lease|sale)|on (?:rent|lease)|to let)\\b', 'gi')
+const landmarkPrefix = /\b(?:near|close to|opposite|behind|next to|beside|across from)(?: \S+){0,6} $/i
 
 export function isCommercialPortalListing(text: string, url: string) {
   const title = normText(text.split('\n', 1)[0] ?? '')
@@ -51,19 +60,28 @@ export function isCommercialPortalListing(text: string, url: string) {
   return commercialTitle.test(title) || Boolean(slug && commercialSlug.test(normText(slug)))
 }
 
-const housing = /\b(?:flat|room|apartment|studio|[0-9]\s*b(?:h)?k)\b/i
+const housing = /\b(?:flats?|rooms?|bedrooms?|apartments?|studio|[0-9]+\s*(?:bhk|rk))\b/i
 const available = /\b(?:available|availability|deposit|furnished|replacement|immediate|sharing)\b/i
 
 export function isRentalRelevant(text: string) {
   const value = normText(text)
-  return !forSale.test(value) && !commercial.test(value) && (rental.test(value) || marathiRent.test(value) || (housing.test(value) && available.test(value)))
+  if (saleEvidence(text) || commercialTitle.test(normText(text.split('\n', 1)[0] ?? ''))) return false
+  for (const offer of value.matchAll(commercialOffer)) {
+    if (!landmarkPrefix.test(value.slice(0, offer.index))) return false
+  }
+  if (hasResidentialRentalEvidence(text)) return true
+  return !commercial.test(value) &&
+    (rental.test(value) || marathiRent.test(value) || (housing.test(value) && available.test(value)))
 }
 
-// Keep this conservative rental-signal check aligned with the Wave 3 sale cleanup.
+// Preserve review for listings that explicitly offer a rental alongside a sale.
 const rentalIntentMention = /\b(?:rent(?:s|al|als|ed|ing)?|leas(?:e|es|ed|ing)|pgs?|p g|paying guests?|flat\s*shares?|flat\s*mates?|room\s*mates?|sublet(?:ting)?|to let)\b/i
 
-export function mentionsRentalIntent(text: string) {
-  return rentalIntentMention.test(normText(text)) || marathiRent.test(text.normalize('NFKC'))
+export function explicitlyOffersRentalAlongsideSale(text: string) {
+  const value = normText(text)
+  if (explicitRent.test(value)) return true
+  return /\bfor sale (?:or|and)\b/.test(value) &&
+    (rentalIntentMention.test(value) || marathiRent.test(value))
 }
 
 const scam = /\b(?:army|crpf|transferred|courier|token\s+amount|before\s+(?:the\s+)?visit|verification\s+fee|advance\s+fee)\b/i
@@ -98,6 +116,17 @@ const flatmateSeeker = /\b(?:budget|together)\b|\b(?:looking for|seek(?:ing)?|ne
 const offeredSpace = /\bin\s+(?:(?:my|our)\s+(?:(?:furnished|shared|[1-9]\s*bhk)\s+)*(?:flat|apartment|room)\b|(?:a\s+)?[1-9]\s*bhk\b)|\bvacating\s+(?:my|our)\s+room\b|\b(?:my|our)\s+replacement\b/i
 const monthlyRent = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + price +
   String.raw`\s*(?:/\s*(?:mo(?:nth)?|mth)|per\s+month|monthly)\b`, 'gi')
+
+const explicitRent = /\b(?:for rent|on rent|to let)\b/i
+
+function hasResidentialRentalEvidence(text: string) {
+  const value = normText(text)
+  if (!housing.test(value)) return false
+  if (explicitRent.test(value) || marathiRent.test(value)) return true
+  return [labelledRent, monthlyRent].some(pattern => Array.from(phoneText(text).matchAll(pattern)).some(
+    ([, amount, thousands]) => rentAmount(amount!, thousands) >= 1000,
+  ))
+}
 
 export function isFlatmateOffer(text: string, rent: number | null) {
   const normalized = normText(text)

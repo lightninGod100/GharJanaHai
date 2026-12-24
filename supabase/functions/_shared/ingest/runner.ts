@@ -6,14 +6,14 @@ import {
   parseRentMeUpDetail, rentMeUpListingLink, fetchPortalSearch, fetchRedditOAuth, fetchTelegramChannel, isNextFlatBackfill, isNextFlatSource,
   type ConnectorResult, type Cursor, type Household, type NextFlatBackfill, type RawCandidate, type StructuredExtraction,
 } from './connectors.ts'
-import { resolvePin, type IngestCity, type Rpc } from './geocode.ts'
+import { resolveIngestLocality, resolvePin, type IngestCity, type Rpc } from './geocode.ts'
 import { checkListingText, probeListing, recheckPendingIngest, runLiveListingChecks, saleEvidence } from './listing-quality.ts'
 import { fetchRentMeUpBackfillDetail, inPublishWindow } from './rentmeup-backfill.ts'
 import { collectRentMeUpBangalore, type RentMeUpArchiveStore } from './rentmeup-bangalore.ts'
 import { scoreRentRichness } from './richness.ts'
 import {
-  bhkFromText, extractIndianPhones, hmacHex, isCommercialPortalListing, isFlatmateOffer, isRentalRelevant, layoutLabel,
-  matchLocality, mentionsRentalIntent, normText, redactPhones, rentInSource,
+  bhkFromText, explicitlyOffersRentalAlongsideSale, extractIndianPhones, hmacHex, isCommercialPortalListing, isFlatmateOffer, isRentalRelevant, layoutLabel,
+  matchLocality, normText, redactPhones, rentInSource,
   safetyFlags, sha256Hex, type Locality,
 } from './normalize.ts'
 
@@ -342,7 +342,7 @@ export function createIngestProcessor(config: IngestConfig) {
     }
     if (candidate.structured && isCommercialPortalListing(text, candidate.canonical_url)) return save('skipped_prefilter')
     const hasSaleEvidence = saleEvidence(text)
-    if (hasSaleEvidence && !mentionsRentalIntent(text)) return save('rejected_intent', { flags: ['sale_candidate'] })
+    if (hasSaleEvidence && !explicitlyOffersRentalAlongsideSale(text)) return save('rejected_intent', { flags: ['sale_candidate'] })
     if (!candidate.structured && !isRentalRelevant(text)) {
       return hasSaleEvidence ? save('extracted', { flags: ['sale_candidate'] }) : save('skipped_prefilter')
     }
@@ -423,7 +423,7 @@ export function createIngestProcessor(config: IngestConfig) {
       return save('rejected_intent', extracted)
     }
 
-    const locality = matchLocality(extraction.locality ?? '', localities) ?? matchLocality(text, localities)
+    const locality = resolveIngestLocality(extraction.locality, text, localities, source.city ?? 'pune')
     const category = extraction.category
     if (!locality || !category) {
       flags.push(!locality ? 'locality_unmatched' : 'category_unknown')

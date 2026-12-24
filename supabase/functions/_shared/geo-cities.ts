@@ -4,7 +4,7 @@ export const cities = {
   hyderabad: { name: 'Hyderabad', bounds: [78.15, 17.20, 78.73, 17.65] },
   mumbai: { name: 'Mumbai', bounds: [72.75, 18.88, 73.25, 19.35] },
   chennai: { name: 'Chennai', bounds: [80.02, 12.78, 80.35, 13.25] },
-  delhi_ncr: { name: 'Delhi NCR', bounds: [76.85, 28.35, 77.60, 28.88] },
+  delhi_ncr: { name: 'Delhi NCR', bounds: [76.85, 28.23, 77.60, 28.88] },
 } as const
 
 export type IngestCity = keyof typeof cities

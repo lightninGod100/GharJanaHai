@@ -1,12 +1,53 @@
 import { cities, type IngestCity } from '../geo-cities.ts'
 import { isRecord } from '../import-gateway.ts'
-import { normSocietyName, sha256Hex, type Locality } from './normalize.ts'
+import { matchLocality, normSocietyName, normText, sha256Hex, type Locality } from './normalize.ts'
 
 export type Rpc = (name: string, params?: object) => Promise<unknown>
 type Point = [number, number]
 type Pin = { point: Point; precision: 'approx_area' | 'exact_society'; society_id: string | null }
 
 export type { IngestCity } from '../geo-cities.ts'
+
+const sector = /\bsector\s*(\d+)\b/
+const gurgaon = /\b(?:gurgaon|gurugram)\b/
+const noida = /\bnoida\b/
+const greaterNoida = /\bgreater noida\b/g
+
+function normalizeSector(text: string) {
+  return normText(text).replace(/\bsector\s*(\d+)\b/g, 'sector $1')
+}
+
+export function resolveIngestLocality(
+  extracted: string | null, text: string, localities: readonly Locality[], city: IngestCity,
+) {
+  const ordinaryMatch = () => matchLocality(extracted ?? '', localities) ?? matchLocality(text, localities)
+  if (city !== 'delhi_ncr') return ordinaryMatch()
+
+  const source = normalizeSector(text)
+  const sectorLabel = sector.exec(source)?.[0]
+  if (!sectorLabel) return ordinaryMatch()
+
+  const isGenericSuburb = (area: Locality) => /^(?:gurgaon|noida|greater noida)$/i.test(area.name)
+  const mentionsGurgaon = gurgaon.test(source)
+  const outsideGreaterNoida = source.replace(greaterNoida, ' ')
+  const mentionsGreaterNoida = outsideGreaterNoida !== source
+  const mentionsNoida = noida.test(outsideGreaterNoida)
+  const padded = ' ' + source + ' '
+  const specific = localities.filter(area => !isGenericSuburb(area))
+  const qualified = specific.find(area => [area.name, ...area.aliases].some(alias => {
+    const name = normalizeSector(alias)
+    const sourceWithQualifier = noida.test(name.replace(greaterNoida, ' ')) ? ' ' + outsideGreaterNoida + ' ' : padded
+    return sector.exec(name)?.[0] === sectorLabel && name !== sectorLabel && sourceWithQualifier.includes(' ' + name + ' ')
+  }))
+  if (qualified) return qualified
+
+  const ordinaryArea = matchLocality(text, specific.filter(area => !sector.test(normalizeSector(area.name))))
+  if (mentionsGurgaon && (mentionsGreaterNoida || mentionsNoida)) return ordinaryArea
+  const suburb = mentionsGurgaon ? 'gurgaon' : mentionsGreaterNoida ? 'greater noida' : mentionsNoida ? 'noida' : null
+  if (!suburb) return ordinaryArea
+  return localities.find(area => normalizeSector(area.name) === sectorLabel + ' ' + suburb) ??
+    ordinaryArea ?? localities.find(area => normalizeSector(area.name) === suburb) ?? null
+}
 
 function isNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)

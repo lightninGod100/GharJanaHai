@@ -2,16 +2,13 @@ import { isRecord } from '../import-gateway.ts'
 import { r2PhotoURL } from '../ingested-photo-url.ts'
 import { moderateImage, moderateListingText } from '../photo-guard.ts'
 import { parseRentMeUpDetail, rentMeUpListingLink, telegramMessage } from './connectors.ts'
-import { marathiRent, redactPhones, rentInSource, safetyFlags } from './normalize.ts'
+import { marathiRent, redactPhones, rentInSource, saleEvidence, safetyFlags } from './normalize.ts'
 
-const sale = /\b(?:for sale|sale only|resale|selling (?:my|our|this|the) (?:flat|apartment|property)|(?:asking|sale) price\s*[:₹\s]*\d[^,;\n]{0,12}\b(?:lakhs?|crores?|cr))\b/i
+export { saleEvidence } from './normalize.ts'
+
 const unavailable = /\b(?:already (?:rented(?: out)?|let out|occupied|taken|booked)|rented out|let out to (?:a )?(?:tenant|family)|no longer available|(?:property|listing|ad) (?:not found|unavailable|(?:is |has been )?removed|(?:has )?expired)|(?:room|flat|property) (?:is |now )?occupied)\b/i
 const rental = /\b(?:for rent|rental (?:flat|room|property)|rent per month|monthly rent|paying guest|pg hostel|room for rent|to let)\b/i
 const challenge = /\b(?:access denied|captcha|just a moment|verify that you are human|login to continue|sign in to continue)\b/i
-
-export function saleEvidence(text: string) {
-  return sale.test(text.replace(/\bnot for sale\b/gi, '').replace(/[-_]/g, ' '))
-}
 
 const noBrokerHost = /^(?:(?:www|old|new)\.)?nobroker\.in$/
 const noBrokerPg = /\bpg\s+(?:for|in)\s+\S/i

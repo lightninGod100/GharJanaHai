@@ -154,6 +154,26 @@ describe('sale-only ingest', () => {
     }
   })
 
+  it.each([
+    'Flat for rent in Kharadi behind Audi showroom',
+    'Room in Kharadi available. Rent 20k. Also selling my 1 year old Cooler',
+    '2BHK in Kharadi at \u20b920,000/mo. Buy | Sell | Rent | Resale',
+    '1RK studio flat available for rent in Kharadi, also suitable for commercial office use',
+  ])('queues a structured rental with incidental sale or commercial terms in %s', async text => {
+    const item = await capture(text, false, portalRental)
+    expect(item.stage).toBe('queued')
+    expect(item.flags).not.toContain('sale_candidate')
+  })
+
+  it.each([
+    '2 BHK flat for sale. Buy | Sell | Rent | Resale',
+    '2 BHK flat for sale, currently generating rent 36k',
+    'Plot for sale in Kharadi',
+  ])('rejects %s as a sale-only listing', async text => {
+    const item = await capture(text, false)
+    expect(item).toMatchObject({ stage: 'rejected_intent', flags: ['sale_candidate'] })
+  })
+
   it('rejects a sale-only post even if the portal structured it as a rental', async () => {
     const item = await capture('2 BHK flat for sale in Kharadi', true, portalRental)
     expect(item).toMatchObject({ stage: 'rejected_intent', flags: ['sale_candidate'] })
