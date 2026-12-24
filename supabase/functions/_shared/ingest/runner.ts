@@ -12,8 +12,8 @@ import { fetchRentMeUpBackfillDetail, inPublishWindow } from './rentmeup-backfil
 import { collectRentMeUpBangalore, type RentMeUpArchiveStore } from './rentmeup-bangalore.ts'
 import { scoreRentRichness } from './richness.ts'
 import {
-  bhkFromText, explicitlyOffersRentalAlongsideSale, extractIndianPhones, hmacHex, isCommercialPortalListing, isFlatmateOffer, isRentalRelevant, layoutLabel,
-  matchLocality, normText, redactPhones, rentInSource,
+  bhkFromText, explicitlyOffersRentalAlongsideSale, extractIndianPhones, hmacHex, isCommercialPortalListing, isFlatmateOffer, isPublishableRent, isRentalRelevant, layoutLabel,
+  matchLocality, normText, parseSourceRent, redactPhones, sourceRentEvidence,
   safetyFlags, sha256Hex, type Locality,
 } from './normalize.ts'
 
@@ -118,6 +118,9 @@ const portalCollectionTimeoutMs = 50_000
 const pollWorkTimeoutMs = 100_000
 const maxGeocodeCalls = 30
 const rematchLimit = 50
+const pendingRecheckLimit = 25
+const supportsPortalDating = (kind: string, handle: string) =>
+  kind === 'portal_search' && /^(nobroker|magicbricks|nextflat|flatmate)_/.test(handle)
 const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const portalNames = new Map([
   ['nobroker', 'NoBroker'], ['nobroker_pg', 'NoBroker'], ['magicbricks', 'MagicBricks'], ['nextflat', 'NextFlat'],
@@ -352,7 +355,7 @@ export function createIngestProcessor(config: IngestConfig) {
       if (ready) {
         if (typeof match.text !== 'string' || !match.text.trim()) moderationFlag = 'moderation_unavailable'
         else if (match.needs_rent_check === true && !flags?.includes('rent_on_request') &&
-          (typeof match.rent !== 'number' || !rentInSource(match.text, match.rent))) moderationFlag = 'rent_unconfirmed'
+          (!isPublishableRent(match.rent) || parseSourceRent(match.text, match.rent) !== match.rent)) moderationFlag = 'rent_unconfirmed'
         else {
           llmPauseSignal?.throwIfAborted()
           const screened = await checkListingText(match.text, config.openAIKey ?? '', providerFetch)
@@ -382,7 +385,11 @@ export function createIngestProcessor(config: IngestConfig) {
         if (healed) return healed
       }
       if (ready && saved.stage === 'queued' && typeof saved.id === 'string') {
-        const published = await rpc('ingest_auto_publish', { p_item: saved.id }).catch(() => null)
+        const published = await rpc('ingest_auto_publish', { p_item: saved.id }).catch((error: unknown) => {
+          // callRpc supplies only the RPC name and transport status.
+          console.warn('Ingest auto-publish failed', { itemId: saved.id, diagnostic: error instanceof Error ? error.message : 'RPC error' })
+          return null
+        })
         if (isRecord(published) && published.state === 'approved') {
           return typeof published.listing_id === 'string'
             ? { stage: 'published', listingId: published.listing_id, rematched: Boolean(rematch) }
@@ -407,7 +414,8 @@ export function createIngestProcessor(config: IngestConfig) {
 
     const flags = [...new Set([
       ...safetyFlags(text, check.phone_clusters_30d),
-      ...(rematch?.flags.filter(flag => flag !== 'locality_unmatched') ?? []),
+      ...(rematch?.flags.filter(flag => flag !== 'locality_unmatched' &&
+        !(candidate.allowDateEstimate && (flag === 'date_unconfirmed' || flag === 'date_estimated'))) ?? []),
     ])]
     let extraction = candidate.structured
     let usage: object | null = null
@@ -494,6 +502,17 @@ export function createIngestProcessor(config: IngestConfig) {
     const { locality } = located
     const pin = located.pin ??
       await resolvePin(locality, extraction.society, trackGeoBudget, key, providerFetch, candidate.external_id, candidate.source_point, city)
+    const extractedRent = getRent(extraction.charges)
+    // Keep unstructured captures with a missed extraction in curator review.
+    const rentEvidence = structuredSource || config.autoPublish ? sourceRentEvidence(text, extractedRent) : null
+    const parsedRent = rentEvidence?.amount ?? null
+    if (structuredSource && !flags.includes('multi_listing') && extractedRent !== 0 &&
+      isPublishableRent(parsedRent) && parsedRent !== extractedRent) {
+      extraction.charges = [
+        { type: 'rent', state: 'amount', amount_inr: parsedRent, due: 'monthly', first_payment_at_signing: false },
+        ...extraction.charges.filter(charge => !isRecord(charge) || charge.type !== 'rent'),
+      ]
+    }
     const rent = getRent(extraction.charges)
     const richness = rent === null ? scoreRentRichness(extraction, text, rawText, {
       precision: pin.precision, hasPhotos: Boolean(candidate.photo_urls?.length),
@@ -515,8 +534,9 @@ export function createIngestProcessor(config: IngestConfig) {
     const shadowEligible = flags.length === 0 && rent !== null && rent > 0 && pin.precision === 'exact_society' &&
       candidate.access.startsWith('Public') && Boolean(candidate.canonical_url)
     if (config.autoPublish) {
-      if (rent === null) flags.push(richness?.qualifies ? 'rent_on_request' : 'rent_unconfirmed')
-      else if (!rentInSource(text, rent)) flags.push('rent_unconfirmed')
+      if (rentEvidence?.ambiguous) flags.push('rent_unconfirmed')
+      else if (rent === null) flags.push(richness?.qualifies ? 'rent_on_request' : 'rent_unconfirmed')
+      else if (!isPublishableRent(rent) || parsedRent !== rent) flags.push('rent_unconfirmed')
       const verificationUrl = candidate.verification_url ?? candidate.canonical_url
       if (!verificationUrl && !chromeLinkHeal) flags.push(skipSourceFetch ? 'source_link_missing' : 'source_unverified')
       if (hasOnlyPublishableFlags() && !skipSourceFetch) {
@@ -610,6 +630,8 @@ export function createIngestPollHandler(config: IngestConfig) {
         if (item.raw_text?.trim() && item.extraction) {
           const chrome = item.source_kind === 'chrome_push'
           const portal = item.source_kind === 'portal_search'
+          const supportedPortal = supportsPortalDating(item.source_kind, item.source_handle)
+          const sourceDated = item.posted_at !== null && (!portal || isNextFlatSource(item.source_handle))
           const [localities, otherAreas] = await Promise.all([
             areasFor(item.city_slug),
             chrome ? Promise.all((Object.keys(cities) as IngestCity[]).filter(city => city !== item.city_slug).map(areasFor)) : [],
@@ -622,8 +644,9 @@ export function createIngestPollHandler(config: IngestConfig) {
           const outcome = await processCandidate({
             source_id: item.source_id, run_id: item.run_id, city: item.city_slug,
           }, {
-            external_id: item.external_id, canonical_url: canonical, posted_at: item.posted_at,
-            source_dated: item.posted_at !== null && !portal,
+            external_id: item.external_id, canonical_url: canonical,
+            posted_at: supportedPortal && !sourceDated ? null : item.posted_at,
+            source_dated: sourceDated, allowDateEstimate: supportedPortal,
             seenAt: item.seen_at, raw_text: item.raw_text, access: item.access, structured,
             verification_url: item.source_handle.startsWith('wa_channel_') && !/\/\d+$/.test(canonical) ? '' : undefined,
           }, localities, stats, fetcher, {
@@ -717,8 +740,7 @@ export function createIngestPollHandler(config: IngestConfig) {
         throw new Error('Unsupported pull source kind')
       }
       const localities = await localitiesFor(source.city)
-      const supportedPortal = source.kind === 'portal_search' &&
-        /^(nobroker|magicbricks|nextflat|flatmate)_/.test(source.handle)
+      const supportedPortal = supportsPortalDating(source.kind, source.handle)
       const hasExtraPortalSearches = Array.isArray(source.config.urls) && source.config.urls.length > 0
       const expandedPortal = supportedPortal && (
         (typeof source.config.max_pages === 'number' && source.config.max_pages > 1) || hasExtraPortalSearches
@@ -870,15 +892,20 @@ export function createIngestPollHandler(config: IngestConfig) {
       catch { return reply({ error: 'Live listing scan could not start' }, 503) }
     }
     if (body.action === 'recheck_pending_ingest') {
-      const handle = body.handle
+      const handle = body.handle ?? 'all'
+      const limit = body.limit ?? pendingRecheckLimit
       const after = body.after ?? null
       if (typeof handle !== 'string' || !/^[a-z0-9_]{1,80}$/i.test(handle) ||
+        typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 ||
         (after !== null && (typeof after !== 'string' || !uuid.test(after)))) {
         return reply({ error: 'Invalid pending ingest request' }, 400)
       }
       if (!config.autoPublish || !config.openAIKey) return reply({ error: 'Publication checks are unavailable' }, 503)
-      try { return reply(await recheckPendingIngest(rpc, handle, after, config.openAIKey, providerFetch), 200) }
-      catch { return reply({ error: 'Pending ingest check failed' }, 503) }
+      const signal = AbortSignal.timeout(pollWorkTimeoutMs)
+      try {
+        const options = { limit: Math.min(limit, pendingRecheckLimit), signal }
+        return reply(await recheckPendingIngest(rpc, handle, after, config.openAIKey, withBudget(signal), options), 200)
+      } catch { return reply({ error: 'Pending ingest check failed' }, 503) }
     }
     const promoteBengaluru = body.action === 'rentmeup_bengaluru_promote'
     if (promoteBengaluru && backfill !== undefined) return reply({ error: 'Invalid Bengaluru promotion request' }, 400)

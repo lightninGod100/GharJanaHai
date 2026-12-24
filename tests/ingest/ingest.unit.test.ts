@@ -1162,7 +1162,7 @@ describe('unmatched locality rematch action', () => {
 
   it('reuses the normal rent, date, source, dedup and moderation gates before allowing the ordinary publish RPC', async () => {
     const rows = [
-      item(1), { ...item(2), raw_text: 'Room in Fixture Landmark, for rent 15000' },
+      item(1), { ...item(2), raw_text: 'Room in Fixture Landmark, for rent. Call for price' },
       { ...item(3), posted_at: '2020-01-01T00:00:00Z' },
       { ...item(4), flags: ['locality_unmatched', 'intent_overridden'] },
       { ...item(5), canonical_url: null }, item(6),
@@ -1170,7 +1170,9 @@ describe('unmatched locality rematch action', () => {
       { ...item(8), extraction: { ...item(8).extraction, locality: 'Kharadi' } },
       { ...item(9), raw_text: null },
       { ...item(10), source_kind: 'portal_search', source_handle: 'nobroker_pune', run_id: id(98),
-        canonical_url: 'https://www.nobroker.in/fixture' },
+        canonical_url: 'https://www.nobroker.in/fixture', posted_at: now.slice(0, 10) + 'T00:00:00Z' },
+      { ...item(11), source_kind: 'portal_search', source_handle: 'nextflat_pune', run_id: id(98),
+        canonical_url: 'https://nextflat.in/fixture', posted_at: now },
     ]
     const saves = new Map<string, Record<string, unknown>>()
     const published: string[] = []
@@ -1199,7 +1201,9 @@ describe('unmatched locality rematch action', () => {
       throw new Error('Unexpected RPC: ' + rpc)
     })
     const providerFetch = vi.fn<typeof fetch>(async (input, init) => {
-      if (String(input).includes('nobroker.in')) return new Response(null, { status: 404 })
+      if (/nobroker\.in|nextflat\.in/.test(String(input))) return new Response('<h1>Room for rent</h1>', {
+        headers: { 'content-type': 'text/html' },
+      })
       expect(String(input)).toBe('https://api.openai.com/v1/moderations')
       const flagged = String(init?.body).includes('Moderation fixture')
       return Response.json({ results: [{ flagged, categories: flagged ? { sexual: true } : {} }] })
@@ -1211,10 +1215,10 @@ describe('unmatched locality rematch action', () => {
     const result = await handle(request({ limit: rows.length }))
     expect(result.status).toBe(200)
     expect(await result.json()).toEqual({
-      scanned: 10, matched: 9, queued: 6, published: 2, failed: 0,
+      scanned: 11, matched: 10, queued: 5, published: 4, failed: 0,
       remaining_unmatched: 1, geocoded: 0, next_after: null, done: true,
     })
-    expect(published).toEqual([id(1), id(8)])
+    expect(published).toEqual([id(1), id(8), id(10), id(11)])
     expect(saves.get('1')).toMatchObject({
       locality_id: locality.id, preview: { precision: 'approx_area', point: [73.943, 18.551] },
     })
@@ -1224,8 +1228,11 @@ describe('unmatched locality rematch action', () => {
     expect(saves.get('5')).toMatchObject({ flags: ['source_link_missing'], would_auto_publish: false })
     expect(saves.get('6')).toMatchObject({ stage: 'duplicate' })
     expect(saves.get('7')).toMatchObject({ flags: ['nsfw_candidate'], would_auto_publish: false })
-    expect(saves.get('10')?.would_auto_publish).toBe(false)
-    expect(backendFetch.mock.calls.filter(([url]) => String(url).endsWith('ingest_resolve_place_fallback'))).toHaveLength(8)
+    expect(saves.get('10')).toMatchObject({ posted_at: null, flags: ['date_estimated'], preview: { posted_on: null } })
+    expect(saves.get('11')).toMatchObject({ posted_at: now, flags: [], preview: {
+      posted_on: new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', dateStyle: 'short' }).format(new Date(now)),
+    } })
+    expect(backendFetch.mock.calls.filter(([url]) => String(url).endsWith('ingest_resolve_place_fallback'))).toHaveLength(9)
   })
 
   it('advances past a failed row and reports whether more rows follow the cursor', async () => {

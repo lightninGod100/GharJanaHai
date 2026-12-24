@@ -2,11 +2,12 @@ import { isRecord } from '../import-gateway.ts'
 import { r2PhotoURL } from '../ingested-photo-url.ts'
 import { moderateImage, moderateListingText } from '../photo-guard.ts'
 import { parseRentMeUpDetail, rentMeUpListingLink, telegramMessage } from './connectors.ts'
-import { marathiRent, redactPhones, rentInSource, saleEvidence, safetyFlags } from './normalize.ts'
+import { hasResidentialFlatOffer, isCommercialPortalListing, isPublishableRent, marathiRent, noBrokerJunk, parseSourceRent, redactPhones, saleEvidence, safetyFlags } from './normalize.ts'
 
 export { saleEvidence } from './normalize.ts'
 
 const unavailable = /\b(?:already (?:rented(?: out)?|let out|occupied|taken|booked)|rented out|let out to (?:a )?(?:tenant|family)|no longer available|(?:property|listing|ad) (?:not found|unavailable|(?:is |has been )?removed|(?:has )?expired)|(?:room|flat|property) (?:is |now )?occupied)\b/i
+const pageRemoval = /^(?:(?:404\s+)?(?:page|listing|property|ad)?\s*(?:not found|unavailable|no longer available)|(?:this\s+)?(?:listing|property|ad|flat)\s+(?:(?:has been|is)\s+)?(?:removed|deleted|expired|(?:already\s+)?(?:rented(?: out)?|let out|occupied|booked))|expired|occupied|rented out)(?:[.!]|\s*[|–—-]\s*[^.!?]+)?$/i
 const rental = /\b(?:for rent|rental (?:flat|room|property)|rent per month|monthly rent|paying guest|pg hostel|room for rent|to let)\b/i
 const challenge = /\b(?:access denied|captcha|just a moment|verify that you are human|login to continue|sign in to continue)\b/i
 
@@ -44,7 +45,7 @@ async function readBounded(response: Response, maxBytes: number) {
 
 type Signal = 'sale_candidate' | 'removed_candidate' | 'different_destination' | 'nsfw_candidate' |
   'suspicious_content' | 'unusual_rent' | 'duplicate_source'
-type Probe = { reason: Signal | null; verifiedRental: boolean; retry: boolean; destination: string | null; postedAt?: string; blocked?: boolean }
+type Probe = { reason: Signal | null; verifiedRental: boolean; retry: boolean; destination: string | null; postedAt?: string; blocked?: boolean; confirmedRemoval?: boolean }
 
 function explicitPostingDate(html: string, url: URL) {
   for (const [, data] of html.matchAll(/<script\b[^>]*\btype\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi)) {
@@ -77,7 +78,7 @@ export async function probeListing(value: string, fetcher: typeof fetch = fetch,
     }
     if ([404, 410].includes(response.status)) {
       await response.body?.cancel()
-      return { ...unknown, reason: 'removed_candidate', retry: false }
+      return { ...unknown, reason: 'removed_candidate', retry: false, confirmedRemoval: true }
     }
     if ([301,302,303,307,308].includes(response.status)) {
       await response.body?.cancel()
@@ -105,15 +106,17 @@ export async function probeListing(value: string, fetcher: typeof fetch = fetch,
     const tags = telegram ? text : (noBroker ? markup.replace(reportControl, ' ') : markup)
       .replace(/<[^>]+>/g, ' ').replace(/&nbsp;|&#160;/gi, ' ').replace(/\s+/g, ' ')
     const removalText = noBroker ? tags.replace(reportOption, '$1') : tags
-    if (unavailable.test(telegram ? removalText : removalText.slice(0, 3000)) || unavailable.test(text) ||
-      headings.some(heading => /^(?:expired|occupied)\W*$/i.test(heading))) return { ...unknown, reason: 'removed_candidate', retry: false }
+    if (headings.some(heading => pageRemoval.test(heading))) return { ...unknown, reason: 'removed_candidate', retry: false, confirmedRemoval: true }
+    if (unavailable.test(telegram ? removalText : removalText.slice(0, 3000))) {
+      return { ...unknown, reason: 'removed_candidate' }
+    }
     if (saleEvidence(text) || (telegram && text && saleEvidence(storedText))) return { ...unknown, reason: 'sale_candidate', retry: false }
     const rentMeUpLink = rentMeUpListingLink(url.href)
     if (rentMeUpLink) {
       const listing = parseRentMeUpDetail(html, rentMeUpLink, '')
       if (!listing) return unknown
       if (saleEvidence(listing.raw_text)) return { ...unknown, reason: 'sale_candidate', retry: false }
-      if (unavailable.test(listing.raw_text)) return { ...unknown, reason: 'removed_candidate', retry: false }
+      if (unavailable.test(listing.raw_text)) return { ...unknown, reason: 'removed_candidate' }
       return { reason: null, verifiedRental: true, retry: false, destination: null, postedAt: listing.posted_at }
     }
     const telegramText = text ? text + '\n' + storedText : ''
@@ -142,44 +145,88 @@ export async function checkListingText(text: string, key: string, fetcher: typeo
 
 type Rpc = (name: string, params?: object) => Promise<unknown>
 
-export async function recheckPendingIngest(rpc: Rpc, handle: string, after: string | null, key: string, fetcher: typeof fetch) {
-  const rows = await rpc('ingest_pending_rechecks', { p_handle: handle, p_after: after })
-  if (!Array.isArray(rows) || !rows.every(isRecord)) throw new Error('Invalid pending ingest batch')
+const recheckableFlags = new Set([
+  'broker', 'date_estimated', 'date_unconfirmed', 'removed_candidate', 'source_unverified',
+  'different_destination', 'rent_unconfirmed', 'rent_on_request', 'moderation_unavailable',
+])
+
+export async function recheckPendingIngest(
+  rpc: Rpc, handle: string, after: string | null, key: string, fetcher: typeof fetch,
+  { limit = 25, signal, probeDelay = 300 }: { limit?: number; signal?: AbortSignal; probeDelay?: number } = {},
+) {
+  const rows = await rpc('ingest_pending_recheck_batch', { p_handle: handle, p_after: after, p_limit: limit })
+  if (!Array.isArray(rows)) throw new Error('Invalid pending ingest batch')
+  const counts = { scanned: 0, published: 0, dismissed: 0, kept_pending: 0, failed: 0 }
   let cursor = after
-  let checked = 0
-  let published = 0
-  let cleared = 0
-  let stopped = false
-  const held: Record<string, number> = {}
-  const hold = (reason: string) => { held[reason] = (held[reason] ?? 0) + 1 }
-  for (const row of rows) {
-    if (typeof row.id !== 'string' || typeof row.canonical_url !== 'string' || typeof row.raw_text !== 'string' ||
-      (typeof row.posted_at !== 'string' && !(row.review_removal === true && row.posted_at === null))) throw new Error('Unexpected pending ingest record')
-    cursor = row.id
-    if (checked++) await new Promise(resolve => setTimeout(resolve, 900))
-    if (row.review_removal !== true) {
-      if (typeof row.rent !== 'number' || !rentInSource(row.raw_text, row.rent)) { hold('rent_unconfirmed'); continue }
-      if (saleEvidence(row.raw_text) || safetyFlags(row.raw_text).length) { hold('content_needs_review'); continue }
+  let probed = false
+  const blockedHosts = new Set<string>()
+
+  async function recheck(row: Record<string, unknown>): Promise<'published' | 'dismissed' | 'kept_pending'> {
+    const { id, version, canonical_url: url, raw_text: text, flags, rent, source_kind: kind, source_handle: sourceHandle } = row
+    if (typeof version !== 'string' || !Array.isArray(flags) || !flags.every(flag => typeof flag === 'string')) {
+      throw new Error('Invalid pending ingest item')
     }
-    const source = await probeListing(row.canonical_url, fetcher, row.raw_text)
-    if (source.blocked) { hold('source_access_blocked'); stopped = true; break }
-    if (source.retry) { hold('source_unavailable'); continue }
-    if (!source.verifiedRental) { hold(source.reason ?? 'rental_unconfirmed'); continue }
-    if (row.review_removal === true) {
-      if (await rpc('ingest_clear_nobroker_removal', { p_item: row.id, p_source_url: row.canonical_url }) === true) cleared++
-      else hold('request_changed')
-      continue
+    if (typeof url !== 'string' || !sourceUrl(url) || typeof text !== 'string' || !text.trim() ||
+      flags.some(flag => !recheckableFlags.has(flag)) ||
+      safetyFlags(text).some(flag => flag !== 'broker')) return 'kept_pending'
+
+    const apply = async (decision: object) => {
+      const result = await rpc('ingest_apply_pending_recheck', { p_item: id, p_version: version, ...decision })
+      return result === 'published' || result === 'dismissed' ? result : 'kept_pending'
     }
-    const postedAt = row.date_from_connector === true ? row.posted_at : source.postedAt
-    if (!postedAt) { hold('posted_date_unconfirmed'); continue }
-    const result = await checkListingText(row.raw_text, key, fetcher)
-    if (result.retry) { hold('moderation_unavailable'); stopped = true; break }
-    if (result.reason) { hold(result.reason); continue }
-    const publication = await rpc('ingest_publish_rechecked', { p_item: row.id, p_seen_posted_at: postedAt })
-    if (isRecord(publication) && publication.state === 'approved') published++
-    else hold('publication_gate')
+    const knownRent = typeof rent === 'number' ? rent : null
+    const host = new URL(url).hostname
+    if (noBrokerHost.test(host) && noBrokerJunk(text, url, knownRent)) return apply({ p_dismiss_reason: 'recheck_nobroker_junk' })
+    if (isCommercialPortalListing(text, url) && !hasResidentialFlatOffer(text)) return apply({ p_dismiss_reason: 'recheck_commercial' })
+    if (saleEvidence(text)) return 'kept_pending'
+
+    const parsedRent = parseSourceRent(text, knownRent)
+    if ((knownRent !== null && knownRent > 500000) || !isPublishableRent(parsedRent)) return 'kept_pending'
+    const storedDate = row.date_from_connector === true && typeof row.posted_at === 'string' ? row.posted_at : null
+    if (/^(?:www\.)?facebook\.com$/.test(host) && !storedDate) return 'kept_pending'
+    if (flags.includes('source_unverified') && kind !== 'tg_channel' && kind !== 'portal_search') return 'kept_pending'
+
+    if (blockedHosts.has(host)) return 'kept_pending'
+    if (probed) await new Promise(resolve => setTimeout(resolve, probeDelay))
+    signal?.throwIfAborted()
+    probed = true
+    const source = await probeListing(url, fetcher, text)
+    signal?.throwIfAborted()
+    if (source.blocked) blockedHosts.add(host)
+    if (source.confirmedRemoval) {
+      return apply({ p_dismiss_reason: 'recheck_source_gone' })
+    }
+    if (!source.verifiedRental || source.retry) return 'kept_pending'
+
+    const date = typeof sourceHandle === 'string' && sourceHandle.startsWith('nextflat_')
+      ? storedDate ?? source.postedAt : source.postedAt ?? storedDate
+    const now = Date.now()
+    const seen = Date.parse(typeof row.seen_at === 'string' ? row.seen_at : '')
+    const posted = Date.parse(date ?? '')
+    if (date ? !(posted <= now && posted >= now - 29 * 86_400_000)
+      : !(row.allow_date_estimate === true && seen <= now && seen >= now - 7 * 86_400_000)) return 'kept_pending'
+
+    const moderation = await checkListingText(text, key, fetcher)
+    signal?.throwIfAborted()
+    if (moderation.reason || moderation.retry) return 'kept_pending'
+    return apply({ p_posted_at: date ?? null, p_rent: parsedRent })
   }
-  return { checked, published, cleared, held, stopped, next: !stopped && rows.length === 8 ? cursor : null }
+
+  for (const row of rows.slice(0, limit)) {
+    if (signal?.aborted) break
+    if (!isRecord(row) || typeof row.id !== 'string') throw new Error('Invalid pending ingest cursor')
+    try {
+      counts[await recheck(row)]++
+    } catch {
+      if (signal?.aborted) break
+      counts.failed++
+      console.warn('Pending ingest recheck item failed', { itemId: row.id })
+    }
+    counts.scanned++
+    cursor = row.id
+  }
+  const done = !signal?.aborted && counts.scanned === rows.length
+  return { ...counts, next_after: done ? null : cursor, done }
 }
 
 export async function runLiveListingChecks(rpc: Rpc, backend: string, key: string, fetcher: typeof fetch) {

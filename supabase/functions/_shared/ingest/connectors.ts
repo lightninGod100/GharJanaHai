@@ -1,6 +1,6 @@
 import { isRecord } from '../import-gateway.ts'
 import { listingPhotoCandidateLimit } from '../photo-guard.ts'
-import { bhkFromText, normalizeLayoutTitle, sha256Hex } from './normalize.ts'
+import { bhkFromText, noBrokerJunk, normalizeLayoutTitle, sha256Hex } from './normalize.ts'
 import { magicBricksListingCity, magicBricksListingMarketSlug, magicBricksSlugLocality, isMagicBricksPropertyPhoto, magicBricksPropertyId } from './magicbricks.ts'
 
 export type Category = 'room' | 'pg' | 'flat'
@@ -304,6 +304,7 @@ function parseNoBroker(
   html: string, access: string, today: string, defaultCategory: Category = 'flat', listingPath?: RegExp, city?: 'delhi_ncr',
 ): RawCandidate[] {
   const items: RawCandidate[] = []
+  const rejectedPaths = new Set<string>()
   const brokerage = {
     type: 'brokerage', state: 'zero', amount_inr: null, due: null,
     multiplier_months: null, multiplier_basis: null, first_payment_at_signing: null,
@@ -325,6 +326,14 @@ function parseNoBroker(
     const listingSlug = path.split('/').at(-3) ?? ''
     const slug = decodeEntities(listingSlug.replace(/-+/g, ' '))
     const rent = rentAmount(path.match(/-for-rs-(\d+)(?=\/|[-_]|$)/i)?.[1])
+    const offerPrice = isRecord(item.offers) ? rentAmount(item.offers.price) : null
+    const quotedPrice = rent ?? offerPrice
+    // A portal price above the monthly range may be a lease amount.
+    const monthlyPrice = quotedPrice !== null && quotedPrice <= 500000 ? quotedPrice : null
+    if (noBrokerJunk(title + '\n' + description, path, monthlyPrice)) {
+      rejectedPaths.add(path)
+      continue
+    }
     const scope = title.match(/\bin\s+(.+?)\s+for\s+rent\s+in\s+(.+)$/i)
     const locality = (scope?.[2] ?? title.match(/\bfor\s+rent\s+in\s+(.+)$/i)?.[1])
       ?.replace(noBrokerTitleCitySuffix, '').trim() || noBrokerSlugLocality(listingSlug) || slug
@@ -348,7 +357,7 @@ function parseNoBroker(
 
   const seen = new Set<string>()
   for (const [path] of html.matchAll(/\/property\/[^\s"'<>?#]+\/detail\b/g)) {
-    if (path.length > 480 || seen.has(path) || (listingPath && !listingPath.test(path))) continue
+    if (path.length > 480 || rejectedPaths.has(path) || seen.has(path) || (listingPath && !listingPath.test(path))) continue
     seen.add(path)
     const parts = path.split('/')
     const externalId = parts.at(-2) ?? path
@@ -360,6 +369,7 @@ function parseNoBroker(
       ? 'PG / Hostel in ' + locality
       : decodeEntities(slug.replace(/-+/g, ' '))
     const rent = rentAmount(path.match(/-for-rs-(\d+)(?=\/|[-_]|$)/i)?.[1])
+    if (noBrokerJunk(title, path, rent !== null && rent <= 500000 ? rent : null)) continue
     items.push({
       external_id: externalId, canonical_url: 'https://www.nobroker.in' + path, posted_at: today, access,
       raw_text: [normalizeLayoutTitle(title, bhkFromText(title)), rent === null ? '' : 'Rent: \u20b9' + rent].filter(Boolean).join('\n'),

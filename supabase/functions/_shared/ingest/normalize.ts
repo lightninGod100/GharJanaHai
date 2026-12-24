@@ -46,7 +46,7 @@ const commercial = /\b(?:office\s+space|commercial\s+(?:office|space|property)|i
 const rental = /\b(?:rent(?:al|ing)?|flat\s*shares?|flat\s*mates?|room\s*mates?|paying\s+guest|pg|sublet|lease|vacan(?:t|cy)|occupancy|move[ -]in|co\s*living|(?:single|double|triple|twin|[1-9]\d?(?:\s+(?:and\s+)?[1-9]\d?)?)\s+sharing)\b/i
 export const marathiRent = /(?<![\p{L}\p{M}])(?:भाडे|भाड्याने|भाड्यासाठी)(?![\p{L}\p{M}])/u
 
-const commercialType = String.raw`(?:commercial (?:space|property)|(?:commercial )?(?:office(?: space)?|(?:retail )?shop|showroom|warehouse|godown|industrial shed|co ?working space))`
+const commercialType = String.raw`(?:commercial (?:space|property|land)|(?:commercial )?(?:office(?: space)?|(?:retail )?shop|showroom|warehouse(?: godown)?|godown|industrial (?:shed|building)|co ?working space))`
 const commercialTitle = new RegExp(String.raw`^(?:(?:fully |semi )?furnished |unfurnished |ready to move |\d+ sq ft )*` + commercialType +
   String.raw`(?: (?:for (?:rent|lease|sale)|on (?:rent|lease)|rent|lease|available|in|at|with)\b|$)`, 'i')
 const commercialSlug = new RegExp(String.raw`^(?:\d+ sq ft )?` + commercialType + String.raw` for (?:rent|lease|sale)\b`, 'i')
@@ -55,12 +55,19 @@ const commercialOffer = new RegExp('\\b' + commercialType + ' (?:available )?(?:
 const landmarkPrefix = /\b(?:near|close to|opposite|behind|next to|beside|across from)(?: \S+){0,6} $/i
 
 export function isCommercialPortalListing(text: string, url: string) {
-  const title = normText(text.split('\n', 1)[0] ?? '')
+  const title = normText(text.split('\n', 1)[0] ?? '').replace(/^property type /, '')
   const slug = url.match(/^https:\/\/(?:www\.)?magicbricks\.com\/propertyDetails\/([^/?#&]+)/i)?.[1]
+  // The MagicBricks type slug can disambiguate its generic title.
+  if (hasResidentialFlatOffer(text) && (!slug || title !== 'flat for rent')) return false
   return commercialTitle.test(title) || Boolean(slug && commercialSlug.test(normText(slug)))
 }
 
 const housing = /\b(?:flats?|rooms?|bedrooms?|apartments?|studio|[0-9]+\s*(?:bhk|rk))\b/i
+const residentialOffer = /\b(?:flats?|apartments?|(?:\d+(?:\.\d+)?\s*(?:bhk|rk))(?:\s+(?:flats?|apartments?))?)\s+(?:(?:is\s+)?available|(?:for|on)\s+rent|to\s+let)\b/i
+export function hasResidentialFlatOffer(text: string) {
+  return residentialOffer.test(normText(text))
+}
+
 const available = /\b(?:available|availability|deposit|furnished|replacement|immediate|sharing)\b/i
 
 export function isRentalRelevant(text: string) {
@@ -93,18 +100,38 @@ const discriminatory = new RegExp(String.raw`\b(?:`+ exclusion + String.raw`\s+(
   '|' + identity + String.raw`\s+(?:tenants?\s+)?` + exclusion + String.raw`)\b`, 'i')
 
 const currency = String.raw`(?:\u20b9|\brs\.?|\binr)\s*`
-const price = String.raw`(\d+(?:,\d+)*(?:\.\d+)*)(?:\s*(k|thousand)\b)?(?![\d.,]\d)(?!\d|\s*(?:bhk|rk)\b)`
-const labelledRent = new RegExp(String.raw`\brent\s*(?:is\s+)?[:=-]?\s*(?:` + currency + ')?' + price, 'gi')
+const price = String.raw`(\d{1,2}[ \t]\d(?=[ \t]*k\b)|\d+(?:[ \t]*,[ \t]*\d{2,3})*(?:\.\d+)*)(?:[ \t]*(k|thousand|lacs?|lakhs?|l)\b)?(?![ \t]*,\s*\d)(?![.\d]\d|\s*(?:bhk|rk)\b)(?:(?=(?:rs|inr|pm|only)\b)|(?!\w))`
+const labelledRent = new RegExp(String.raw`\brent[ \t]*(?:is[ \t]+)?[:=-]?[ \t]*(?:` + currency + ')?' + price, 'gi')
 const sourceAmount = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + price, 'gi')
 
-function rentAmount(value: string, thousands?: string) {
-  const number = value.replaceAll(',', '')
-  const grouped = !thousands && /^\d{1,3}(?:\.\d{3})+$/.test(number)
-  return Number(grouped ? number.replaceAll('.', '') : number) * (thousands ? 1000 : 1)
+function rentAmount(value: string, unit?: string) {
+  const compact = value.replace(/[, \t]/g, '')
+  const grouped = !unit && /^\d{1,3}(?:\.\d{3})+$/.test(compact)
+  const amount = Number(grouped ? compact.replaceAll('.', '') : compact)
+  if (unit?.toLowerCase().startsWith('l')) return Math.round(amount * 100_000)
+  // Some scraped amounts append K to a full five-digit rupee value.
+  if (!unit || (/^k$/i.test(unit) && Number.isInteger(amount) && amount >= 10_000)) return amount
+  return amount * (/^\d{1,2}[ \t]\d$/.test(value) ? 100 : 1000)
+}
+
+export function noBrokerJunk(text: string, url: string, rent?: number | null) {
+  if (/(?:\/|-)for-lease(?=[/?#-]|$)/i.test(url)) return true
+  if (rent === 0 || /-for-rs-0(?=[/_?#-]|$)/i.test(url)) return true
+  if (rent != null && rent > 0) return false
+  if (parseSourceRent(text) === 0) return true
+  if (!/\b(?:lease\s+(?:deposit|amount)|(?:lump[- ]sum|one[- ]time)\s+(?:deposit|lease)|deposit\s+for\s+(?:the\s+)?lease|for\s+lease|lease\s+for)\b/i.test(text)) return false
+  return Array.from(phoneText(text).matchAll(sourceAmount)).some(([, amount, unit]) => {
+    const value = rentAmount(amount!, unit)
+    return value >= 1_100_000 && value <= 5_500_000
+  })
+}
+
+export function isPublishableRent(rent: unknown): rent is number {
+  return typeof rent === 'number' && Number.isInteger(rent) && rent >= 1000 && rent <= 500000
 }
 
 export function rentInSource(text: string, rent: number) {
-  if (!Number.isInteger(rent) || rent < 1000 || rent > 500000) return false
+  if (!isPublishableRent(rent)) return false
   for (const [, value, thousands] of phoneText(text).matchAll(sourceAmount)) {
     if (rentAmount(value!, thousands) === rent) return true
   }
@@ -116,6 +143,59 @@ const flatmateSeeker = /\b(?:budget|together)\b|\b(?:looking for|seek(?:ing)?|ne
 const offeredSpace = /\bin\s+(?:(?:my|our)\s+(?:(?:furnished|shared|[1-9]\s*bhk)\s+)*(?:flat|apartment|room)\b|(?:a\s+)?[1-9]\s*bhk\b)|\bvacating\s+(?:my|our)\s+room\b|\b(?:my|our)\s+replacement\b/i
 const monthlyRent = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + price +
   String.raw`\s*(?:/\s*(?:mo(?:nth)?|mth)|per\s+month|monthly)\b`, 'gi')
+
+const rentRange = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + price +
+  String.raw`[ \t]*(?:[-\u2013\u2014/]|\bor\b|\bto\b)[ \t]*(?:` + currency + ')?' + price, 'gi')
+
+const rentLabel = /\brent[ \t]*(?:is[ \t]+)?[:=-]?[ \t]*$/i
+const monthlySuffix = /^[ \t]*(?:\/\s*(?:mo(?:nth)?|mth)|per\s+month|monthly|pm)\b/i
+const sharingSuffix = /^[ \t]*\(?[ \t]*(?:(?:for|per)\s+)?(?:single|double|triple|twin)(?:\s+(?:sharing|occupancy))?[ \t]*(?=$|[),;./\-–—]|\band\b)/i
+const sharingLabel = /\b(?:single|double|triple|twin)(?:\s+(?:sharing|occupancy))?[ \t]*[:=-]?[ \t]*$/i
+const charge = String.raw`(?:maintenance|token|security|deposit|electricity|brokerage|commission|advance|sale price|pin[ -]?code)`
+const chargeLabel = new RegExp(String.raw`\b` + charge + String.raw`(?:[ \t]+(?:amount|charges?|fees?|bill|is|of|about|around|approx(?:imately)?|costs?|monthly)){0,3}[ \t]*[:=-]?[ \t]*$`, 'i')
+const chargeSuffix = new RegExp(String.raw`^[ \t]*(?:[%:-]\s*)?(?:for\s+)?` + charge +
+  String.raw`\b(?![ \t]+(?:applies|extra|included|separate)\b)(?![ \t]*[:=]?[ \t]*(?:₹|rs\.?|inr)?[ \t]*\d)`, 'i')
+const currencyMarker = new RegExp('^' + currency, 'i')
+const currencySuffix = /^[ \t]*(?:rs|inr)\b/i
+
+export function sourceRentEvidence(text: string, knownRent: number | null = null) {
+  const ambiguous = { amount: null, ambiguous: true }
+  const explicit = new Set<number>()
+  const quoted = new Set<number>()
+  for (const line of phoneText(text).replace(indianPhone, ' ').replace(/https?:\/\/\S+/g, ' ').split('\n')) {
+    for (const range of line.matchAll(rentRange)) {
+      const [quote, low, lowUnit, high, highUnit] = range
+      const prefix = line.slice(0, range.index)
+      const suffix = line.slice(range.index + quote.length)
+      if (chargeLabel.test(prefix) || chargeSuffix.test(suffix)) continue
+      if (!lowUnit && !highUnit && !/[\u20b9]|\b(?:rs|inr)/i.test(quote) &&
+        !rentLabel.test(prefix) && !monthlySuffix.test(suffix) && !currencySuffix.test(suffix) && !sharingSuffix.test(suffix)) continue
+      const left = rentAmount(low!, lowUnit ?? (Number(low) < 100 ? highUnit : undefined))
+      const right = rentAmount(high!, highUnit)
+      if (left >= 1000 && right >= 1000 && left !== right) return ambiguous
+    }
+    for (const match of line.matchAll(sourceAmount)) {
+      const [quote, amount, unit] = match
+      const prefix = line.slice(0, match.index)
+      const suffix = line.slice(match.index + quote.length)
+      if (chargeLabel.test(prefix) || chargeSuffix.test(suffix)) continue
+      const rent = rentAmount(amount!, unit)
+      if (rentLabel.test(prefix) || monthlySuffix.test(suffix) || sharingSuffix.test(suffix) || sharingLabel.test(prefix)) {
+        explicit.add(rent)
+      } else if (unit || currencyMarker.test(quote) || currencySuffix.test(suffix)) {
+        quoted.add(rent)
+      }
+    }
+  }
+  if (explicit.size > 1 || quoted.size > 1) return ambiguous
+  if (knownRent !== null && quoted.has(knownRent) && explicit.size && !explicit.has(knownRent)) return ambiguous
+  const amounts = explicit.size ? explicit : quoted
+  return { amount: amounts.values().next().value ?? null, ambiguous: false }
+}
+
+export function parseSourceRent(text: string, knownRent: number | null = null) {
+  return sourceRentEvidence(text, knownRent).amount
+}
 
 const explicitRent = /\b(?:for rent|on rent|to let)\b/i
 

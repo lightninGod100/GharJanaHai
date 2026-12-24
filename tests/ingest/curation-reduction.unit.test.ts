@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs'
 import { runInNewContext } from 'node:vm'
 import { describe, expect, it, vi } from 'vitest'
 import { fetchPortalSearch, type StructuredExtraction } from '../../supabase/functions/_shared/ingest/connectors.ts'
-import { createIngestProcessor } from '../../supabase/functions/_shared/ingest/runner.ts'
+import { createIngestPollHandler, createIngestProcessor } from '../../supabase/functions/_shared/ingest/runner.ts'
 import { probeListing, recheckPendingIngest } from '../../supabase/functions/_shared/ingest/listing-quality.ts'
-import { isCommercialPortalListing, isRentalRelevant, rentInSource, safetyFlags } from '../../supabase/functions/_shared/ingest/normalize.ts'
+import { isCommercialPortalListing, isRentalRelevant, noBrokerJunk, parseSourceRent, rentInSource, safetyFlags } from '../../supabase/functions/_shared/ingest/normalize.ts'
 
 const noBroker = 'https://www.nobroker.in/property/pg/detail'
 const telegram = 'https://t.me/pune_rentals/42'
@@ -20,10 +20,10 @@ describe('curation verification signals', () => {
 
   it('retains actual NoBroker removal evidence', async () => {
     const report = '<button>Report: Rented Out</button>'
-    expect(await probeListing(noBroker, response('<h1>PG in Kharadi</h1>' + report + '<p>This property is already rented out.</p>')))
+    expect(await probeListing(noBroker, response('<h1>This property is already rented out.</h1>' + report)))
       .toMatchObject({ verifiedRental: false, reason: 'removed_candidate' })
     expect(await probeListing(noBroker, response('<h1>PG in Kharadi</h1><span>Rented Out</span>')))
-      .toMatchObject({ reason: 'removed_candidate' })
+      .toMatchObject({ reason: 'removed_candidate', retry: true })
     expect(await probeListing(noBroker, response('', 410))).toMatchObject({ reason: 'removed_candidate' })
   })
 
@@ -45,6 +45,74 @@ describe('rent and property type evidence', () => {
   it.each([['𝟏𝟓𝟎𝟎𝟎', 15000], ['𝟭𝟱,𝟬𝟬𝟬', 15000], ['Rs30k', 30000], ['Rs.30k', 30000], ['₹30k', 30000], ['₹36.000', 36000], ['₹30.5k', 30500]])('confirms %s as %i', (text, rent) => {
     expect(rentInSource(text, rent)).toBe(true)
   })
+  it.each([
+    ['\u20b942 ,000', 42000], ['Rent: 23, 000', 23000], ['1.5lac', 150000], ['1.2 lakh', 120000],
+    ['27 5k', 27500], ['30000K', 30000],
+  ])('parses and verifies %s', (text, amount) => {
+    expect(parseSourceRent(text)).toBe(amount)
+    expect(rentInSource(text, amount)).toBe(true)
+  })
+
+  it.each([
+    ['25000rs', 25000], ['25000pm', 25000], ['30000inr', 30000], ['Rs.18000only', 18000],
+  ])('recognizes the suffix in %s', (text, rent) => {
+    expect(rentInSource(text, rent)).toBe(true)
+  })
+
+  it.each([
+    ['2BHK flat in Baner ₹25,000. Maintenance ₹3,000 per month', 25000, 25000],
+    ['Rent on request. Maintenance ₹3000 per month', null, null],
+    ['flat for rent\nToken ₹2000\nDM for rent', null, null],
+    ['flat for rent\nSecurity ₹50000', null, null],
+    ['Flat for rent\n411014', null, null],
+    ['25000-30000 per month', null, null],
+    ['Rent 12000 single, 8000 double', null, null],
+    ['Rent 12000 single, 8000 double', 12000, null],
+    ['Rent 12000 (single), 8000 (double)', null, null],
+    ['Maintenance around ₹3000 per month', 3000, null],
+    ['Flat for rent\n411014', 411014, null],
+    ['Rent 25000, deposit ₹50000, electricity ₹2000 pm', 2000, 25000],
+    ['Pay ₹0 commission', null, null],
+    ['0 brokerage', null, null],
+  ])('finds only a supported monthly rent in %s with stored rent %s', (text, stored, expected) => {
+    expect(parseSourceRent(text, stored)).toBe(expected)
+  })
+
+  it.each([
+    ['2 BHK flat for rent 0 brokerage', 25000],
+    ['Pay ₹0 commission', 25000],
+    ['3 BHK available for lease\nDeposit 12 lakh', 120000],
+    ['Pay ₹0 commission', null],
+    ['2 BHK flat for rent 0 brokerage', null],
+  ])('keeps a NoBroker listing with %s and stored rent %s', (text, rent) => {
+    expect(noBrokerJunk(text, noBroker, rent)).toBe(false)
+  })
+
+  it.each([
+    'Commercial property for rent and 2BHK flat available',
+    'Office in Baner? 2BHK flat for rent nearby',
+  ])('keeps a residential offer in a mixed title: %s', text => {
+    expect(isCommercialPortalListing(text, noBroker)).toBe(false)
+  })
+
+  it('keeps distinct quoted rents and deposit-only amounts ambiguous', () => {
+    expect(parseSourceRent('Rent 20k or rent 25k')).toBeNull()
+    expect(parseSourceRent('Rent 20-25k')).toBeNull()
+    expect(parseSourceRent('Rent 1000k')).toBe(1_000_000)
+    expect(parseSourceRent('Deposit: \u20b950,000')).toBeNull()
+  })
+
+  it.each(['Commercial Land', 'Industrial Building', 'Warehouse/ Godown'])('filters %s as a property type', type => {
+    expect(isCommercialPortalListing(type, '')).toBe(true)
+    expect(isRentalRelevant(type + ' for rent')).toBe(false)
+  })
+
+  it('keeps a residential flat in an industrial estate', () => {
+    const text = '2BHK flat for rent in Ambattur Industrial Estate, \u20b918,000'
+    expect(isCommercialPortalListing(text, '')).toBe(false)
+    expect(isRentalRelevant(text)).toBe(true)
+  })
+
   it('distinguishes layout counts and actual multi-rent offers', () => {
     expect(safetyFlags('FOR RENT 1BHK in Kharadi. Rent: ₹15,000')).not.toContain('multi_listing')
     expect(safetyFlags('FOR RENT 1 RK. Rent: ₹15,000')).not.toContain('multi_listing')
@@ -83,20 +151,128 @@ describe('Facebook metadata text keys', () => {
   })
 })
 
-it('clears NoBroker removal flags after a positive probe without auto-publishing the undated request', async () => {
-  const rpc = vi.fn(async (name: string) => {
-    if (name === 'ingest_pending_rechecks') {
-      return [{ id: 'request-item', raw_text: 'PG in Kharadi', canonical_url: noBroker, posted_at: null, review_removal: true }]
-    }
-    if (name === 'ingest_clear_nobroker_removal') return true
-    throw new Error(name)
+it('skips NoBroker lease deposits and zero PG results in JSON-LD and link fallback', async () => {
+  const base = 'https://www.nobroker.in/property/'
+  const entries = [
+    { url: base + 'pg-for-girls-in-kharadi-pune-for-rs-5500000/for-lease/a/detail', name: 'PG in Kharadi' },
+    { url: base + 'pg-for-girls-in-kharadi-pune-for-rs-1100000/b/detail', name: 'PG in Kharadi', description: 'Lease deposit \u20b911L' },
+    { url: base + 'pg-for-girls-in-kharadi-pune-for-rs-0/c/detail', name: 'PG in Kharadi' },
+  ]
+  const json = '<script type="application/ld+json">' + JSON.stringify({
+    '@type': 'ItemList', itemListElement: entries.map(item => ({ item })),
+  }) + '</script>'
+  const links = entries.map(item => '<a href="' + item.url + '"></a>').join('')
+  const good = '<a href="' + base + 'pg-for-girls-in-kharadi-pune-for-rs-8000/valid/detail"></a>'
+  const result = await fetchPortalSearch('nobroker_pg_pune', { max_pages: 1 }, response(json + links + good))
+  expect(result.items.map(item => item.external_id)).toEqual(['valid'])
+})
+
+it.each([
+  [{}, 'all', 25],
+  [{ handle: 'all', limit: 80 }, 'all', 25],
+  [{ handle: 'nobroker_pune', limit: 2, after: '00000000-0000-4000-8000-000000000001' }, 'nobroker_pune', 2],
+] as const)('bounds the pending recheck request %j', async (options, source, limit) => {
+  const secret = 'test-secret-for-ingest-poll-only'
+  const backendFetch = vi.fn<typeof fetch>(async () => Response.json([]))
+  const handler = createIngestPollHandler({
+    url: 'https://backend.invalid', serviceKey: 'fixture', invocationSecret: secret, phonePepper: 'fixture',
+    autoPublish: true, openAIKey: 'fixture', backendFetch,
   })
-  expect(await recheckPendingIngest(rpc, 'nobroker_pg_pune', null, '', response('<h1>PG in Kharadi</h1>')))
-    .toMatchObject({ checked: 1, cleared: 1, published: 0 })
-  expect(rpc.mock.calls).toEqual([
-    ['ingest_pending_rechecks', { p_handle: 'nobroker_pg_pune', p_after: null }],
-    ['ingest_clear_nobroker_removal', { p_item: 'request-item', p_source_url: noBroker }],
-  ])
+  const response = await handler(new Request('https://fixture.invalid', {
+    method: 'POST', headers: { 'x-ingest-secret': secret },
+    body: JSON.stringify({ action: 'recheck_pending_ingest', ...options }),
+  }))
+  expect(response.status).toBe(200)
+  expect(await response.json()).toMatchObject({ done: true, scanned: 0, next_after: null })
+  const [url, init] = backendFetch.mock.calls[0]!
+  expect(url).toBe('https://backend.invalid/rest/v1/rpc/ingest_pending_recheck_batch')
+  expect(JSON.parse(String(init?.body))).toEqual({
+    p_handle: source, p_limit: limit, p_after: 'after' in options ? options.after : null,
+  })
+})
+
+it('screens, dismisses, preserves human review and isolates errors across a pending page', async () => {
+  const defaults = {
+    version: '1:1', raw_text: 'Flat for rent, \u20b942 ,000', posted_at: null, seen_at: new Date().toISOString(),
+    rent: null, source_kind: 'portal_search', source_handle: 'nobroker_pune', allow_date_estimate: true,
+  }
+  const row = (id: string, flags: string[] = [], fields: object = {}) => ({
+    ...defaults, id, flags, canonical_url: noBroker + '/' + id, ...fields,
+  })
+  const rows = [
+    row('estimate', ['date_unconfirmed', 'rent_unconfirmed']),
+    row('restored', ['removed_candidate', 'date_estimated']),
+    row('stuck'),
+    row('telegram', ['source_unverified'], {
+      source_kind: 'tg_channel', source_handle: 'pune_rentals', allow_date_estimate: false,
+      canonical_url: telegram, date_from_connector: true, posted_at: defaults.seen_at,
+    }),
+    row('dated', ['date_unconfirmed'], {
+      source_handle: 'nextflat_pune', canonical_url: 'https://nextflat.in/dated',
+      date_from_connector: true, posted_at: defaults.seen_at,
+    }),
+    row('commercial', [], { raw_text: 'Industrial Building' }),
+    row('zero', [], { rent: 0 }),
+    row('gone'),
+    row('redirect', ['different_destination'], {
+      canonical_url: 'https://www.facebook.com/groups/a/posts/redirect',
+      date_from_connector: true, posted_at: defaults.seen_at,
+    }),
+    row('occupied-body'),
+    row('multi', ['multi_listing']),
+    row('scam', [], { raw_text: 'Flat for rent 20000. Advance fee before visit.' }),
+    row('no-link', ['source_link_missing'], { canonical_url: null }),
+    row('facebook', ['date_unconfirmed'], {
+      source_kind: 'chrome_push', source_handle: 'fb_chrome_pune', canonical_url: 'https://www.facebook.com/groups/a/posts/b',
+    }),
+    row('missing', [], { raw_text: 'Flat for rent. Deposit \u20b942,000' }),
+    row('luxury', [], { raw_text: 'Rent 6 lakh' }),
+    row('unsafe', [], { raw_text: 'Flat for rent \u20b942,000. Unsafe fixture.' }),
+    row('provider-down', [], { raw_text: 'Flat for rent \u20b942,000. Provider down fixture.' }),
+    row('rpc-error'),
+    row('after-error'),
+    row('next-page'),
+  ]
+  let moderated = false
+  const rpc = vi.fn(async (name: string, params?: object) => {
+    if (name === 'ingest_pending_recheck_batch') return rows
+    expect(name).toBe('ingest_apply_pending_recheck')
+    if (params && 'p_dismiss_reason' in params) return 'dismissed'
+    expect(moderated).toBe(true)
+    moderated = false
+    if (params && 'p_item' in params && params.p_item === 'rpc-error') throw new Error('Fixture failure')
+    return 'published'
+  })
+  const fetcher: typeof fetch = async (input, init) => {
+    const url = String(input)
+    const body = String(init?.body)
+    if (url.endsWith('/moderations')) {
+      if (body.includes('Provider down fixture')) return new Response(null, { status: 503 })
+      const flagged = body.includes('Unsafe fixture')
+      moderated = !flagged
+      return Response.json({ results: [{ flagged, categories: flagged ? { sexual: true } : {} }] })
+    }
+    if (url.endsWith('/gone')) return new Response(null, { status: 404 })
+    if (url.endsWith('/redirect')) return new Response(null, { status: 302, headers: { location: '/unsupportedbrowser' } })
+    if (url.endsWith('/occupied-body')) return response(
+      '<h1>Flat for rent</h1><p>Flatmate needed… One room is occupied by me, other room is available</p>',
+    )(input)
+    if (url.includes('t.me')) return response('<div class="tgme_widget_message_text js-message_text">Flat for rent</div>')(input)
+    return response('<h1>Flat for rent</h1>')(input)
+  }
+  const log = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const result = await recheckPendingIngest(rpc, 'all', null, 'key', fetcher, { limit: 20, probeDelay: 0 })
+    const decisions = rpc.mock.calls.filter(([name]) => name === 'ingest_apply_pending_recheck').map(([, params]) => params && 'p_item' in params ? params.p_item : undefined)
+    expect(decisions).toEqual(['estimate', 'restored', 'stuck', 'telegram', 'dated', 'commercial', 'zero', 'gone', 'rpc-error', 'after-error'])
+    expect(result).toEqual({ scanned: 20, published: 6, dismissed: 3, kept_pending: 10, failed: 1, next_after: 'after-error', done: false })
+    expect(rpc).toHaveBeenCalledWith('ingest_pending_recheck_batch', { p_handle: 'all', p_after: null, p_limit: 20 })
+    expect(rpc).toHaveBeenCalledWith('ingest_apply_pending_recheck', { p_item: 'estimate', p_version: '1:1', p_posted_at: null, p_rent: 42000 })
+    expect(rpc).toHaveBeenCalledWith('ingest_apply_pending_recheck', { p_item: 'dated', p_version: '1:1', p_posted_at: defaults.seen_at, p_rent: 42000 })
+    expect(log).toHaveBeenCalledWith('Pending ingest recheck item failed', { itemId: 'rpc-error' })
+  } finally {
+    log.mockRestore()
+  }
 })
 
 it('rejects a structured commercial result before geocoding or creating a curator request', async () => {
@@ -178,6 +354,29 @@ describe('sale-only ingest', () => {
     const item = await capture('2 BHK flat for sale in Kharadi', true, portalRental)
     expect(item).toMatchObject({ stage: 'rejected_intent', flags: ['sale_candidate'] })
     expect(item).not.toHaveProperty('preview')
+  })
+
+  it.each([
+    ['25000-30000 per month', 30000],
+    ['Rent 12000 single, 8000 double', 12000],
+    ['Maintenance ₹3000 per month', 3000],
+    ['411014', 411014],
+    ['Rent ₹999', 999],
+  ])('holds fresh structured ingest when %s was extracted as rent', async (suffix, rent) => {
+    const item = await capture('2 BHK flat for rent in Kharadi\n' + suffix, true, {
+      ...portalRental, charges: [{ type: 'rent', state: 'amount', amount_inr: rent }],
+    })
+    expect(item).toMatchObject({ stage: 'queued', would_auto_publish: false })
+    expect(item.flags).toContain('rent_unconfirmed')
+  })
+
+  it('keeps a detailed ambiguous offer pending when extraction omitted the rent', async () => {
+    const item = await capture(
+      '2 BHK flat for rent in Kharadi. Furnished, AC, WiFi, parking, lift, gym, balcony and available immediately.\n25000-30000 per month',
+      true, { ...portalRental, charges: [], household: { ...portalRental.household, furnishing: 'furnished' } },
+    )
+    expect(item).toMatchObject({ stage: 'queued', rent_inr: null, would_auto_publish: false })
+    expect(item.flags).toContain('rent_unconfirmed')
   })
 
   it('flags a structured sale-or-rent post for manual review', async () => {
