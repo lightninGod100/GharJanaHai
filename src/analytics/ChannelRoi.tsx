@@ -31,6 +31,7 @@ function Stats({ row }: { row: ChannelRoiRow }) {
       <div className="channel-roi-mobile"><dt>Duplicate %</dt><dd>{percentage(row.duplicate, row.scanned)}</dd></div>
       <div className="channel-roi-mobile"><dt>Last captured</dt><dd>{captureDate(row.last_captured_at)}</dd></div>
       <div><dt>Processing</dt><dd>{count(row.processing)}</dd></div>
+      <div><dt>Failed / retryable</dt><dd>{count(row.failed)}</dd></div>
       <div><dt>No longer live</dt><dd>{count(row.explore - row.live_now)}</dd></div>
       <div><dt>Linkless</dt><dd>{percentage(row.linkless, row.scanned)}</dd></div>
       <div><dt>With photos</dt><dd>{percentage(row.with_photos, row.photo_eligible)}</dd></div>

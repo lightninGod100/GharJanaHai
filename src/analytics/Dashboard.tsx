@@ -8,7 +8,7 @@ import { Navbar } from '../components/Navbar'
 import { cityConfigs, findCity } from '../cities'
 import { supabase } from '../supabase'
 import { ComboBarLineChart, HorizontalStackedBars, MultiLineChart, seriesColor, StackedBarChart } from './charts'
-import { bucketDays, captureSource, captureTime, count, filterRows, groupRows, inBuckets, inventoryTrendPoints, labelFor, nextRefresh, pct, percent, ranges,
+import { bucketDays, captureSource, dailyMetric, snapshotMetric, captureTime, count, filterRows, groupRows, inBuckets, inventoryTrendPoints, labelFor, nextRefresh, pct, percent, ranges,
   pollDuration, relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, totalPollCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type PollActivity, type PollCounts, type PollRun, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
 import { Card } from './Card'
 import { ChannelRoi, ChannelRoiSkeleton } from './ChannelRoi'
@@ -186,19 +186,19 @@ function Waste({ rows, published, review, held }: { rows: Row[]; published: Row[
   const reasons = groupRows(rows, 'reason')
   const legend = useLegend(reasons)
   const terminal = successes + waste
-  const failedByGroup = groupRows(rows, group)
+  const wastedByGroup = groupRows(rows, group)
   const passedByGroup = groupRows(published, group)
   const comparison = groupRows([...rows, ...published], group)
   const index = group === 'source' ? 1 : 2
   const points = ordered(comparison).map(key => {
     const grouping = groupRows(rows.filter(row => row[index] === key), 'reason')
-    const outcomes = (failedByGroup[key] ?? 0) + (passedByGroup[key] ?? 0)
+    const outcomes = (wastedByGroup[key] ?? 0) + (passedByGroup[key] ?? 0)
     const values = unit === 'count' ? grouping :
       Object.fromEntries(Object.entries(grouping).map(([reason, value]) => [reason, percent(value, outcomes)]))
     return { key, label: labelFor(key), values }
   })
   if (unit === 'rate') points.sort((a, b) => {
-    const wasteRate = (key: string) => percent(failedByGroup[key] ?? 0, comparison[key] ?? 0)
+    const wasteRate = (key: string) => percent(wastedByGroup[key] ?? 0, comparison[key] ?? 0)
     return wasteRate(b.key) - wasteRate(a.key)
   })
   return <div className="analytics-grid">
@@ -221,7 +221,7 @@ function Waste({ rows, published, review, held }: { rows: Row[]; published: Row[
         {missing > 0 && ` · ${count(missing)} missing a source link`}
         {held > 0 && <> · <b>On hold</b> {count(held)} awaiting a Facebook source link</>}</p>
     </Card>
-    <Card title="Waste by Source or City" total={`${count(waste)} wasted · ${pct(waste, terminal)} of final ingest outcomes`}
+    <Card title="Waste by Source or City" total={`${count(waste)} wasted · ${pct(waste, terminal)} of final content outcomes`}
       controls={<div className="analytics-chart-controls">
         <Toggle choices={segments} selected={group} onChange={setGroup} label="Group waste" />
         <Toggle choices={units} selected={unit} onChange={setUnit} label="Waste units" />
@@ -324,7 +324,7 @@ function CaptureCells({ row }: { row: CaptureCounts }) {
       <span><strong>{count(row.queued)}</strong> In /curator</span>
       {(row.held ?? 0) > 0 && <span><strong>{count(row.held ?? 0)}</strong> Awaiting link</span>}
       <span><strong>{count(row.wasted)}</strong> Wasted</span>
-      <span title="Inbox failures, also included in Wasted"><strong>{count(row.failed)}</strong> Failed</span>
+      <span><strong>{count(row.failed)}</strong> Failed / retryable</span>
     </div></td>
   </>
 }
@@ -369,6 +369,7 @@ function PollCells({ run }: { run: PollCounts }) {
       <span><strong>{count(run.published)}</strong> Published</span>
       <span><strong>{count(run.queued)}</strong> In /curator</span>
       <span><strong>{count(run.wasted)}</strong> Wasted</span>
+      <span><strong>{count(run.failed ?? 0)}</strong> Failed / retryable</span>
     </div></td>
   </>
 }
@@ -466,10 +467,12 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
   const scope = { city, source }
   const addedBuckets = bucketDays(snapshot.as_of_day, range)
   const buckets = bucketDays(snapshot.as_of_day, range, false)
-  const rowsFor = (metric: Metric, sitewide = false) =>
-    inBuckets(sitewide ? snapshot.daily[metric] : filterRows(snapshot.daily[metric], scope), buckets)
+  const rowsFor = (metric: Metric, sitewide = false) => {
+    const rows = dailyMetric(snapshot, metric)
+    return inBuckets(sitewide ? rows : filterRows(rows, scope), buckets)
+  }
   const allFor = (metric: SnapshotMetric, sitewide = false) => {
-    const rows = snapshot.breakdown.filter(([key]) => key === metric)
+    const rows = snapshotMetric(snapshot, metric)
     return sitewide ? rows : filterRows(rows, scope)
   }
   const totalsFor = (metric: Metric, sitewide = false) => range === 'all' ? allFor(metric, sitewide) : rowsFor(metric, sitewide)
@@ -480,6 +483,7 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
   const addedCount = sumRows(added)
   const removedCount = sumRows(removed)
   const wasteCount = sumRows(wasted)
+  const failureCount = sumRows(totalsFor('failed'))
   const wasteRate = pct(wasteCount, wasteCount + sumRows(ingested))
   const review = allFor('review')
   const signups = sumRows(totalsFor('signups', true))
@@ -519,8 +523,12 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
       <Kpi label="Added" value={addedCount} detail={`${count(sumRows(allFor('added')))} all time`} />
       <Kpi label="Removed" value={removedCount} detail={`${(removedCount / averageDays).toFixed(1)} / day in scope`} />
       <Kpi label="Wasted" value={wasteCount} detail={`${wasteRate} waste · ${count(sumRows(review))} in review`} />
+      <Kpi label="Failed / retryable" value={failureCount} detail="Ingest system failures" />
       <Kpi label="Users" value={snapshot.totals.signups} detail={`+${count(signups)} in period · sitewide`} />
     </dl>
+    {failureCount > 0 && <p className="analytics-failure-note" role="status">
+      Some posts could not be processed. Check recent ingest activity for failures.
+    </p>}
     <div className="analytics-push-card">
       <RecentActivity captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} source={source} />
     </div>
@@ -549,7 +557,7 @@ function DashboardSkeleton({ activity }: { activity: ReactNode }) {
     <LoadingStatus>Loading hourly snapshot…</LoadingStatus>
     <div aria-busy="true">
       <div className="analytics-filters skel-wave" aria-hidden="true"><Bone w="min(410px, 80%)" kind="pill" /></div>
-      <div className="analytics-kpis"><Repeat n={5}><div className="analytics-kpi skel-wave" aria-hidden="true">
+      <div className="analytics-kpis"><Repeat n={6}><div className="analytics-kpi skel-wave" aria-hidden="true">
         <span><Bone w="60%" /></span><div className="skel-kpi-value"><Bone w="52%" /></div><small><Bone w="72%" /></small>
       </div></Repeat></div>
     </div>

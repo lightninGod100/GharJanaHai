@@ -106,7 +106,7 @@
 }
 .analytics-kpis {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 12px;
   margin: 0 0 20px;
 }
@@ -134,6 +134,14 @@
   font: 500 .75rem/1.35 Inter, "Segoe UI", sans-serif;
   letter-spacing: normal;
   color: var(--analytics-muted);
+}
+.analytics-failure-note {
+  margin: -8px 0 16px;
+  padding: 8px 12px;
+  border-inline-start: 3px solid #bc8c43;
+  background: #fbf4e6;
+  color: #674824;
+  font-size: .8rem;
 }
 .analytics-chart-window { color: var(--analytics-muted); font-size: .79rem; margin: 0 0 14px; }
 .analytics-sections, .analytics-grid { display: grid; gap: 16px; }

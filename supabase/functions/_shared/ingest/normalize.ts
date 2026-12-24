@@ -36,7 +36,7 @@ export function normText(text: string) {
 
 const forSale = /\b(?:for\s+sale|sale\s+only|resale|selling\s+(?:my|our|a|the|[1-9]\s*bhk)\b|flats?\s+to\s+sell)\b/i
 const commercial = /\b(?:office\s+space|commercial\s+(?:office|space|property)|it\s+park\s+sez|showroom|warehouse|godown|industrial\s+shed|shop\s+for\s+rent)\b/i
-const rental = /\b(?:rent(?:al|ing)?|flat\s*mates?|room\s*mates?|paying\s+guest|pg|sublet|lease|vacan(?:t|cy)|occupancy|move[ -]in)\b/i
+const rental = /\b(?:rent(?:al|ing)?|flat\s*shares?|flat\s*mates?|room\s*mates?|paying\s+guest|pg|sublet|lease|vacan(?:t|cy)|occupancy|move[ -]in)\b/i
 export const marathiRent = /(?<![\p{L}\p{M}])(?:भाडे|भाड्याने|भाड्यासाठी)(?![\p{L}\p{M}])/u
 
 const commercialType = String.raw`(?:commercial (?:space|property)|(?:commercial )?(?:office(?: space)?|(?:retail )?shop|showroom|warehouse|godown|industrial shed|co ?working space))`
@@ -59,7 +59,7 @@ export function isRentalRelevant(text: string) {
 }
 
 // Keep this conservative rental-signal check aligned with the Wave 3 sale cleanup.
-const rentalIntentMention = /\b(?:rent(?:s|al|als|ed|ing)?|leas(?:e|es|ed|ing)|pgs?|p g|paying guests?|flat\s*mates?|room\s*mates?|sublet(?:ting)?|to let)\b/i
+const rentalIntentMention = /\b(?:rent(?:s|al|als|ed|ing)?|leas(?:e|es|ed|ing)|pgs?|p g|paying guests?|flat\s*shares?|flat\s*mates?|room\s*mates?|sublet(?:ting)?|to let)\b/i
 
 export function mentionsRentalIntent(text: string) {
   return rentalIntentMention.test(normText(text)) || marathiRent.test(text.normalize('NFKC'))
@@ -90,6 +90,24 @@ export function rentInSource(text: string, rent: number) {
     if (rentAmount(value!, thousands) === rent) return true
   }
   return false
+}
+
+const flatmateOffer = /\b(?:looking for|seek(?:ing)?|need(?:ed)?|wanted|required)\s+(?:(?:a|an|one|male|female|new|vegetarian|veg|working|professional)\s+)*(?:flat|room)\s*mates?\b|\breplacement\b/i
+const flatmateSeeker = /\b(?:budget|together)\b|\b(?:looking for|seek(?:ing)?|need|want)\s+(?:(?:a|an|one|any|private|shared|furnished|single|[1-9]\s*bhk)\s+)*(?:room|flat|apartment)\b(?!\s+mates?\b)|\bif\s+(?:any(?:\s+\w+){0,8}\s+available|(?:(?:a|the|my)\s+)?(?:room|flat|apartment)\s+(?:is\s+)?available)\b/i
+const offeredSpace = /\bin\s+(?:(?:my|our)\s+(?:(?:furnished|shared|[1-9]\s*bhk)\s+)*(?:flat|apartment|room)\b|(?:a\s+)?[1-9]\s*bhk\b)|\bvacating\s+(?:my|our)\s+room\b|\b(?:my|our)\s+replacement\b/i
+const monthlyRent = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + price +
+  String.raw`\s*(?:/\s*(?:mo(?:nth)?|mth)|per\s+month|monthly)\b`, 'gi')
+
+export function isFlatmateOffer(text: string, rent: number | null) {
+  const normalized = normText(text)
+  if (rent === null || flatmateSeeker.test(normalized) || !flatmateOffer.test(normalized) || !rentInSource(text, rent)) {
+    return false
+  }
+  if (offeredSpace.test(normalized)) return true
+  const source = phoneText(text)
+  return [labelledRent, monthlyRent].some(pattern => Array.from(source.matchAll(pattern)).some(
+    ([, amount, thousands]) => rentAmount(amount!, thousands) === rent,
+  ))
 }
 
 const bhkLayout = String.raw`(?<!\d\.)\b(10|[1-9])(\.\d+)?\s*bhk\b`

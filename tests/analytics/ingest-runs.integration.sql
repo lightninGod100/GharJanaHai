@@ -103,7 +103,7 @@ begin
     or observed->>'id' is distinct from fixture_run::text
     or (not observed @> '{"source":"nobroker","handle":"nobroker_analytics_fixture","label":"NoBroker Fixture",
       "status":"failed","error":"HTTP 503","duration_ms":2400,"fetched_items":12,"new_items":9,"dup_items":2,
-      "skipped_items":1,"published":2,"queued":2,"wasted":4}'::jsonb)
+      "skipped_items":1,"published":2,"queued":2,"wasted":3,"failed":1}'::jsonb)
     or (response->'runs'->1->>'id') is distinct from other_run_id::text
     or (not response->'runs'->1 @> '{"duration_ms":null,"finished_at":null,"status":"running","published":1,"queued":0,"wasted":0}'::jsonb)
   then raise exception 'Incorrect limits, metadata or per-run outcome counts'; end if;
@@ -113,14 +113,14 @@ begin
       select 1 from jsonb_array_elements(response->'runs') run
       cross join lateral jsonb_object_keys(run) field
       where field not in ('id','started_at','finished_at','duration_ms','source','handle','label','status','error',
-        'fetched_items','new_items','dup_items','skipped_items','published','queued','wasted')
+        'fetched_items','new_items','dup_items','skipped_items','published','queued','wasted','failed')
     )
   then raise exception 'Unexpected private content in poll response'; end if;
 
   update private.share_requests set state = 'approved'
   where ingest_item_id = (select id from private.ingest_items where external_id = 'review' and ingest_items.run_id = fixture_run);
   observed := public.dev_recent_ingest_runs(1)->'runs'->0;
-  if not observed @> '{"published":3,"queued":1,"wasted":4}'::jsonb then
+  if not observed @> '{"published":3,"queued":1,"wasted":3,"failed":1}'::jsonb then
     raise exception 'Poll outcomes did not follow the curator state';
   end if;
 end

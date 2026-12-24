@@ -27,8 +27,8 @@ describe('channel ROI', () => {
   it('merges days and cities by platform and channel and sums the reason buckets', () => {
     const { rows, totals } = channelRoi(snapshot, scope)
     expect(rows.find(row => row.label === 'Housing group')).toMatchObject({
-      scanned: 50, explore: 21, last_captured_at: '2026-12-22T13:00:00+05:30',
-      waste_reasons: { failed: 5, duplicate: 2, incomplete: 13 },
+      scanned: 50, explore: 21, wasted: 15, failed: 5, last_captured_at: '2026-12-22T13:00:00+05:30',
+      waste_reasons: { duplicate: 2, incomplete: 13 },
     })
     expect(rows.find(row => row.platform === 'reddit')?.label).toBe('r/housing')
     expect(percent(totals.explore, totals.scanned)).toBeCloseTo(100 * 42 / 180)

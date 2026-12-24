@@ -125,16 +125,16 @@ begin
   select payload into snapshot from private.channel_roi_snapshot;
   select to_jsonb(r) into main
   from jsonb_to_recordset(snapshot->'rows') r(day date, platform text, channel_key text, city text,
-    scanned int, explore int, live_now int, needs_review int, processing int, wasted int, other int, duplicate int,
+    scanned int, explore int, live_now int, needs_review int, processing int, wasted int, failed int, other int, duplicate int,
     linkless int, with_photos int, photo_eligible int, last_captured_at timestamptz, waste_reasons jsonb)
   where platform='facebook' and channel_key='oldhousing' and city='roi-fixture' and day=private.kolkata_day(captured);
   if not coalesce(main @> '{
-      "scanned":19,"explore":4,"live_now":1,"needs_review":5,"processing":2,"wasted":7,"other":1,
+      "scanned":19,"explore":4,"live_now":1,"needs_review":5,"processing":2,"wasted":5,"failed":2,"other":1,
       "duplicate":1,"linkless":0,"with_photos":1,"photo_eligible":6,
-      "waste_reasons":{"duplicate":1,"skipped_prefilter":1,"rejected_intent":1,"failed":2,"incomplete":1,"dismissed":1}
+      "waste_reasons":{"duplicate":1,"skipped_prefilter":1,"rejected_intent":1,"incomplete":1,"dismissed":1}
     }', false) then raise exception 'Main cohort counts mismatch: %', main; end if;
-  if exists (select 1 from jsonb_to_recordset(snapshot->'rows') row(scanned int, explore int, needs_review int, processing int, wasted int, other int)
-    where scanned <> explore + needs_review + processing + wasted + other)
+  if exists (select 1 from jsonb_to_recordset(snapshot->'rows') row(scanned int, explore int, needs_review int, processing int, wasted int, failed int, other int)
+    where scanned <> explore + needs_review + processing + wasted + failed + other)
     or not (snapshot->'channels' @> '[{"platform":"facebook","channel_key":"oldhousing","label":"Housing group"}]')
     or snapshot->'channels' @> '[{"platform":"facebook","channel_key":"newhousing"}]'
     or not (snapshot->'rows' @> '[
@@ -146,13 +146,14 @@ begin
     ]')
   then raise exception 'Partition, alias, most recent status, or fallback mismatch: %', snapshot; end if;
 
-  -- Date attribution differs by design. Compare outcome totals, accounting for analytics counting one failed retry twice.
-  select jsonb_build_object('published', sum(explore), 'wasted', sum(wasted), 'review', sum(needs_review), 'processing', sum(processing))
-  into healed from jsonb_to_recordset(snapshot->'rows') r(city text, platform text, explore int, wasted int, needs_review int, processing int)
+  -- Compare outcome totals across the two snapshots despite their different date attribution.
+  select jsonb_build_object('published', sum(explore), 'wasted', sum(wasted), 'failed', sum(failed), 'review', sum(needs_review), 'processing', sum(processing))
+  into healed from jsonb_to_recordset(snapshot->'rows') r(city text, platform text, explore int, wasted int, failed int, needs_review int, processing int)
   where city='roi-fixture' and platform='facebook';
   if healed is distinct from (select jsonb_build_object(
       'published', sum(facts.value) filter (where metric='ingest_published'),
-      'wasted', sum(facts.value) filter (where metric='wasted') - 1,
+      'wasted', sum(facts.value) filter (where metric='wasted'),
+      'failed', sum(facts.value) filter (where metric='failed'),
       'review', sum(facts.value) filter (where metric='hold' or (metric='review' and reason <> 'capture_pending')),
       'processing', sum(facts.value) filter (where metric='review' and reason='capture_pending') - 1)
     from jsonb_array_elements((select payload->'breakdown' from private.analytics_snapshot)) row,

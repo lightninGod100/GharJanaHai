@@ -6,7 +6,7 @@ const refreshOffset = 450_000
 
 export const ranges = ['7d', '30d', '90d', 'all'] as const
 export type Range = typeof ranges[number]
-export type Metric = 'added' | 'removed' | 'wasted' | 'archived' | 'signups' | 'traffic' | 'ingest_published'
+export type Metric = 'added' | 'removed' | 'wasted' | 'failed' | 'archived' | 'signups' | 'traffic' | 'ingest_published'
 export type SnapshotMetric = Metric | 'live' | 'review' | 'hold' | 'date_unknown_removals'
 export type DailyRow = [day: string, source: string, city: string, reason: string, value: number]
 export type TotalRow = [metric: SnapshotMetric, source: string, city: string, reason: string, value: number, firstDay?: string | null]
@@ -17,14 +17,28 @@ export type Point = { key: string; label: string; values: Record<string, number>
 export type Snapshot = {
   generated_at: string
   as_of_day: string
-  totals: Record<Exclude<Metric, 'traffic' | 'ingest_published'> | 'date_unknown_removals', number>
+  totals: Record<Exclude<Metric, 'traffic' | 'ingest_published' | 'failed'> | 'date_unknown_removals', number> & { failed?: number }
   live_now: number
   awaiting_source_link?: number
   in_review: { total: number; source_link_missing: number }
   period_sessions: Record<Range, number>
   dimensions: { cities: string[]; sources: string[] }
   breakdown: TotalRow[]
-  daily: Record<Metric, DailyRow[]>
+  daily: Record<Exclude<Metric, 'failed'>, DailyRow[]> & { failed?: DailyRow[] }
+}
+
+export function dailyMetric(snapshot: Snapshot, metric: Metric) {
+  if (metric === 'failed') return snapshot.daily.failed ?? snapshot.daily.wasted.filter(row => row[3] === 'failed')
+  if (metric === 'wasted') return snapshot.daily.wasted.filter(row => row[3] !== 'failed')
+  return snapshot.daily[metric]
+}
+
+export function snapshotMetric(snapshot: Snapshot, metric: SnapshotMetric) {
+  if (metric === 'failed' && snapshot.totals.failed === undefined) {
+    return snapshot.breakdown.filter(([key, , , reason]) => key === 'wasted' && reason === 'failed')
+  }
+  return snapshot.breakdown.filter(([key, , , reason]) =>
+    key === metric && (metric !== 'wasted' || reason !== 'failed'))
 }
 
 const captureCountKeys = ['received', 'enqueued', 'duplicates', 'rejected', 'with_links', 'with_photos',
@@ -41,7 +55,7 @@ export type CaptureBatch = CaptureCounts & {
 export type CaptureActivity = { fetched_at: string; batches: CaptureBatch[] }
 
 const pollCountKeys = ['fetched_items', 'new_items', 'dup_items', 'skipped_items', 'published', 'queued', 'wasted'] as const
-export type PollCounts = Record<typeof pollCountKeys[number], number>
+export type PollCounts = Record<typeof pollCountKeys[number], number> & { failed?: number }
 export type PollRun = PollCounts & {
   id: string
   started_at: string
@@ -56,8 +70,10 @@ export type PollRun = PollCounts & {
 export type PollActivity = { fetched_at: string; runs: PollRun[] }
 
 export function totalPollCounts(runs: PollCounts[]) {
-  return Object.fromEntries(pollCountKeys.map(key =>
+  const totals = Object.fromEntries(pollCountKeys.map(key =>
     [key, runs.reduce((total, run) => total + run[key], 0)])) as PollCounts
+  totals.failed = runs.reduce((total, run) => total + (run.failed ?? 0), 0)
+  return totals
 }
 
 export function pollDuration(milliseconds: number | null) {

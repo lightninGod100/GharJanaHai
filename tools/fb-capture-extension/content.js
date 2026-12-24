@@ -139,8 +139,8 @@
         if (posts.has(key)) continue
         post.key = key
         posts.set(key, post)
-        textIndex.set(th, key)
       }
+      if (rekey.length) refreshTextIndex()
       render()
       requestScan()
     })
@@ -538,9 +538,10 @@
     const textKey = textIndex.get(th) || textIndex.get(draftHash)
     const textMatch = posts.get(textKey)
     const existingKey = posts.has(key) ? key : posts.has(draftKey) ? draftKey
-      : post.postId && textMatch?.postId && post.postId !== textMatch.postId ? null : textKey
-    if (existingKey) {
-      const existing = posts.get(existingKey)
+      : post.postId && textMatch?.postId && post.postId !== textMatch.postId ? null
+      : textMatch ? textKey : null
+    const existing = existingKey && posts.get(existingKey)
+    if (existing) {
       // Restarting on the same feed with another city corrects an earlier wrong pick.
       const sameFeed = platform === 'facebook' ? post.captureGroup === existing.captureGroup : post.group === existing.group
       if (sameFeed && existing.city !== activeCity) {
@@ -606,6 +607,15 @@
     requestScan()
     clearTimeout(trailingTimer)
     trailingTimer = setTimeout(scan, 350)
+  }
+
+  function refreshTextIndex() {
+    for (const [textHash, key] of textIndex) {
+      if (!posts.has(key)) textIndex.delete(textHash)
+    }
+    for (const [key, post] of posts) {
+      if (post.text) textIndex.set(hash(post.text.slice(0, 500).toLowerCase()), key)
+    }
   }
 
   // ---------- persistence ----------
@@ -793,7 +803,7 @@
     if (!posts.size) return flash('Nothing captured yet')
     sending = true
     pause()
-    const total = { enqueued: 0, duplicate: 0 }
+    const total = { enqueued: 0, duplicate: 0, errors: 0 }
     const captured = posts.size
     let attempted = 0
     let failure = ''
@@ -829,7 +839,9 @@
         if (res?.ok) {
           for (const key of Object.keys(total)) total[key] += res.summary[key]
         }
-        if (!res?.ok || res.summary.errors) {
+        // A successful response commits all valid items. Its errors are capture validation
+        // rejections. Only an unconfirmed batch needs to stay in the queue.
+        if (!res?.ok) {
           progress()
           continue
         }
@@ -840,10 +852,7 @@
           if (post.text) sent.add('h:' + hash(post.text.slice(0, 500).toLowerCase()))
           posts.delete(key)
         }
-        textIndex.clear()
-        for (const [key, post] of posts) {
-          if (post.text) textIndex.set(hash(post.text.slice(0, 500).toLowerCase()), key)
-        }
+        refreshTextIndex()
         await persist()
         progress()
       }
@@ -855,7 +864,8 @@
       const saved = total.enqueued + total.duplicate
       const summary = saved ? 'Saved ' + saved + ' for background processing (' +
         total.enqueued + ' new, ' + total.duplicate + ' dupes)' : ''
-      flash([summary, failure, retry].filter(Boolean).join(' | '), Boolean(failure || retry))
+      const rejected = total.errors ? total.errors + ' rejected' : ''
+      flash([summary, rejected, failure, retry].filter(Boolean).join(' | '), Boolean(rejected || failure || retry))
     }
   }
 

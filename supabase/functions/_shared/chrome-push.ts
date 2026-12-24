@@ -187,7 +187,8 @@ export function createChromePushHandler(config: IngestConfig & { r2?: R2Config }
     // Leave room for Storage cleanup and reporting the final inbox outcomes.
     const signal = AbortSignal.timeout(90_000)
     const llmPause = new AbortController()
-    const pauseReason = new Error(dailyLlmBudgetExhausted)
+    const budgetPause = new Error(dailyLlmBudgetExhausted)
+    const providerPause = new Error('Ingest LLM provider temporarily unavailable')
     const captureCities = Object.keys(cities).filter(isIngestCity)
     const localitiesByCity = new Map<IngestCity, ReturnType<typeof loadLocalities>>()
     function localitiesFor(city: IngestCity) {
@@ -244,13 +245,17 @@ export function createChromePushHandler(config: IngestConfig & { r2?: R2Config }
     async function finish(item: InboxItem, state: string, error: string | null, count: Exclude<keyof typeof summary, 'drained' | 'photos_attached'>) {
       const finished = await rpc('finish_chrome_push_item', {
         p_id: item.id, p_state: state, p_error: error, p_attempt: item.attempts, p_claimed_at: item.claimed_at,
-      }).catch(() => false)
+      }).catch((cause: unknown) => {
+        console.warn('Chrome push outcome update failed', { inboxId: item.id, step: 'finish_chrome_push_item',
+          error: cause instanceof Error ? cause.message : 'Unknown error' })
+        return false
+      })
       summary[finished === true ? count : 'errors']++
     }
 
     async function processItem(item: InboxItem) {
       let state = 'pending'
-      let error: string | null = 'Ingest item processing failed'
+      let error: string | null
       let count: 'published' | 'held' | 'queued' | 'duplicate' | 'skipped' | 'errors' = 'errors'
       try {
         signal.throwIfAborted()
@@ -283,8 +288,14 @@ export function createChromePushHandler(config: IngestConfig & { r2?: R2Config }
         })
         if ('defer' in outcome) {
           if (outcome.defer === dailyLlmBudgetExhausted) {
-            llmPause.abort(pauseReason)
+            llmPause.abort(budgetPause)
             return finish(item, 'deferred', null, 'deferred')
+          }
+          if (outcome.retryable) {
+            llmPause.abort(providerPause)
+            const age = item.created_at ? Date.now() - Date.parse(item.created_at) : 0
+            if (age < 86_400_000) return finish(item, 'provider_deferred', outcome.defer, 'deferred')
+            state = 'failed'
           }
           error = outcome.defer
         } else if (outcome.stage === 'failed') {
@@ -300,8 +311,11 @@ export function createChromePushHandler(config: IngestConfig & { r2?: R2Config }
           }
         }
       } catch (cause) {
-        if (cause === pauseReason) return finish(item, 'deferred', null, 'deferred')
-        if (signal.aborted) error = 'Drain time budget exceeded'
+        if (cause === budgetPause) return finish(item, 'deferred', null, 'deferred')
+        if (cause === providerPause) return finish(item, 'released', null, 'deferred')
+        const stepError = cause instanceof Error ? cause.message : 'Unknown error'
+        console.warn('Ingest item processing failed', { inboxId: item.id, source: item.source_handle, error: stepError })
+        error = signal.aborted ? 'Drain time budget exceeded' : `Ingest item processing failed: ${stepError}`
       }
       await finish(item, state, error, count)
     }
@@ -314,7 +328,7 @@ export function createChromePushHandler(config: IngestConfig & { r2?: R2Config }
     }
     await Promise.all(Array.from({ length: Math.min(6, items.length) }, worker))
     await Promise.all(items.slice(next).map(item =>
-      finish(item, llmPause.signal.aborted ? 'deferred' : 'released', null, 'deferred')))
+      finish(item, llmPause.signal.reason === budgetPause ? 'deferred' : 'released', null, 'deferred')))
     return summary
   }
 

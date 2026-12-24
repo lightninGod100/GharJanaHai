@@ -38,11 +38,12 @@ function latch() {
 }
 
 function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, healed,
-  checkItem, reserve, rateLimitPhoto }: {
+  checkItem, reserve, rateLimitPhoto, extractionResponse, wanted }: {
   duplicates?: number; photoFailure?: 'download' | 'quality' | 'attach'; extractedRent?: number
   duplicateCheck?: object; healed?: object
   checkItem?: (externalId: string) => Promise<Response>; reserve?: () => Promise<Response>
   rateLimitPhoto?: 'moderation' | 'scoring'
+  extractionResponse?: () => Response; wanted?: boolean
 } = {}) {
   let inbox: Record<string, unknown>[] = []
   let photoRateLimited = false
@@ -126,11 +127,12 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
     } }] })
     if (url.endsWith('/moderations')) return Response.json({ results: [{ flagged: false, categories: {} }] })
     if (url.endsWith('/responses')) {
+      if (extractionResponse) return extractionResponse()
       const body = String(init?.body)
       const rent = extractedRent ?? Number(body.match(/Rent (\d+)/)?.[1])
       const isPg = /\bGirls PG\b/i.test(body)
       const extraction = {
-        post_intent: body.includes('Looking for a 1 BHK') ? 'wanted_seeker' : 'rent_offer', category: isPg ? 'pg' : 'flat', locality: null,
+        post_intent: wanted || body.includes('Looking for a 1 BHK') ? 'wanted_seeker' : 'rent_offer', category: isPg ? 'pg' : 'flat', locality: null,
         rent_basis: isPg ? 'bed' : 'flat',
         title: null, city: 'Pune', society: null, phone: null,
         charges: rent ? [{
@@ -160,6 +162,118 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
 }
 
 describe('chrome push', () => {
+  it.each([429, 503, null, 200])('defers a temporary OpenAI failure (%s) with diagnostic context', async status => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const { post, drain, backendFetch } = setup({ extractionResponse: () => {
+        if (status === null) throw new DOMException('Timed out', 'TimeoutError')
+        if (status === 200) return new Response(new ReadableStream({
+          start(controller) { controller.error(new DOMException('Timed out', 'TimeoutError')) },
+        }))
+        return Response.json({ error: { code: 'fixture_code', type: 'fixture_type' } }, { status })
+      } })
+      await post([{ ...facebookOffer, postedAt: now() }])
+      expect(await (await drain()).json()).toMatchObject({ deferred: 1, errors: 0 })
+      const finish = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/finish_chrome_push_item'))
+      expect(JSON.parse(String(finish?.[1]?.body))).toMatchObject({
+        p_state: 'provider_deferred', p_attempt: 1,
+        p_error: expect.stringContaining(status === null ? 'TimeoutError' : `HTTP ${status}`),
+      })
+      expect(warn).toHaveBeenCalledWith('Ingest extraction request failed', expect.objectContaining(
+        status === null || status === 200 ? { status: status ?? undefined, transport: 'TimeoutError' }
+          : { status, code: 'fixture_code', type: 'fixture_type' },
+      ))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('identifies the failing RPC in the retry diagnostic', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const { post, drain, backendFetch } = setup({ checkItem: async () => new Response(null, { status: 504 }) })
+      await post([facebookOffer])
+      expect(await (await drain()).json()).toMatchObject({ errors: 1 })
+      const finish = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/finish_chrome_push_item'))
+      expect(JSON.parse(String(finish?.[1]?.body))).toMatchObject({
+        p_state: 'pending', p_error: 'Ingest item processing failed: ingest_check_item failed (HTTP 504)',
+      })
+      expect(warn).toHaveBeenCalledWith('Ingest item processing failed', expect.objectContaining({
+        error: 'ingest_check_item failed (HTTP 504)',
+      }))
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it.each([429, 503])('pauses the drain on HTTP %i with daily reservations still available', async status => {
+    const pendingChecks = latch()
+    const outageDeferred = latch()
+    const reserve = vi.fn(async () => Response.json(true))
+    const { post, drain, backendFetch, providerFetch } = setup({
+      reserve,
+      checkItem: async id => {
+        if (id !== '500') await pendingChecks.promise
+        return Response.json({ duplicate: false, phone_clusters_30d: 0 })
+      },
+      extractionResponse: () => new Response(null, { status }),
+    })
+    const backend = backendFetch.getMockImplementation()!
+    backendFetch.mockImplementation((input, init) => {
+      if (String(input).endsWith('/finish_chrome_push_item') &&
+        JSON.parse(String(init?.body)).p_state === 'provider_deferred') outageDeferred.resolve()
+      return backend(input, init)
+    })
+    await post(Array.from({ length: 8 }, (_, i) => ({
+      ...facebookOffer, url: 'https://www.facebook.com/groups/pune/posts/' + (500 + i), postedAt: now(),
+    })))
+    const response = drain()
+    await outageDeferred.promise
+    pendingChecks.resolve()
+    expect(await (await response).json()).toMatchObject({ drained: 8, deferred: 8, errors: 0 })
+    expect(reserve).toHaveBeenCalledTimes(1)
+    expect(providerFetch).toHaveBeenCalledTimes(1)
+    const finishes = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/finish_chrome_push_item'))
+      .map(([, init]) => JSON.parse(String(init?.body)))
+    expect(finishes).toHaveLength(8)
+    expect(finishes).toEqual(expect.arrayContaining([
+      expect.objectContaining({ p_id: 'inbox-0', p_state: 'provider_deferred' }),
+      ...Array.from({ length: 7 }, (_, i) => expect.objectContaining({
+        p_id: 'inbox-' + (i + 1), p_state: 'released', p_error: null,
+      })),
+    ]))
+    const checks = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_check_item'))
+    expect(checks).toHaveLength(6)
+  })
+
+  it('keeps an OpenAI client error on the normal attempt schedule', async () => {
+    const { post, drain, backendFetch } = setup({ extractionResponse: () =>
+      Response.json({ error: { code: 'invalid_api_key' } }, { status: 401 }),
+    })
+    await post([{ ...facebookOffer, postedAt: now() }])
+    expect(await (await drain()).json()).toMatchObject({ deferred: 0, errors: 1 })
+    const finish = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/finish_chrome_push_item'))
+    expect(JSON.parse(String(finish?.[1]?.body))).toMatchObject({
+      p_state: 'pending', p_error: expect.stringContaining('HTTP 401'),
+    })
+  })
+
+  it.each([
+    ['Looking for a flatmate. Furnished room available in my 2 BHK in Kharadi. Rent 23000', 'queued'],
+    ['Replacement needed for an available room in Kharadi. Rent 23000', 'queued'],
+    ['Looking for a flatmate to find a 2 BHK flat together in Kharadi. Budget 23000', 'rejected_intent'],
+  ])('requires offer evidence and sends overrides to curator review for %s', async (text, stage) => {
+    const { post, drain, backendFetch } = setup({ wanted: true, extractedRent: 23000 })
+    await post([{ ...facebookOffer, text, postedAt: now() }])
+    await drain()
+    const save = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/ingest_save_item'))
+    expect(JSON.parse(String(save?.[1]?.body)).p_item).toMatchObject({
+      stage, flags: stage === 'queued' ? ['intent_overridden'] : [],
+      ...(stage === 'queued' && { would_auto_publish: false, extraction: { post_intent: 'rent_offer' } }),
+    })
+    expect(backendFetch.mock.calls.some(([url]) => String(url).endsWith('/ingest_auto_publish'))).toBe(false)
+  })
+
   it('reports a queued extraction with no Facebook permalink as held', async () => {
     const { post, drain, backendFetch } = setup()
     await post([{ ...offers[1], platform: 'facebook', url: '', postedAt: now() }])

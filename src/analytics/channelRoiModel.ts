@@ -6,13 +6,14 @@ export type ChannelPlatform = typeof platforms[number]
 const metrics = ['scanned', 'explore', 'live_now', 'needs_review', 'processing', 'wasted', 'other',
   'duplicate', 'linkless', 'with_photos', 'photo_eligible'] as const
 type Counts = Record<typeof metrics[number], number> & {
+  failed: number
   last_captured_at: string | null
   waste_reasons: Record<string, number>
 }
 
 type Channel = { platform: ChannelPlatform; channel_key: string }
 type Dimension = Channel & { label: string | null }
-type Daily = Channel & Counts & { day: string; city: string }
+type Daily = Channel & Omit<Counts, 'failed'> & { day: string; city: string; failed?: number }
 export type ChannelRoiSnapshot = { generated_at: string | null; channels: Dimension[]; rows: Daily[] }
 export type ChannelRoiRow = Channel & Counts & { label: string }
 export type ChannelRoiScope = { asOf: string; range: Range; city: string; source: string }
@@ -20,20 +21,24 @@ export type ChannelRoiSort = 'label' | 'scanned' | 'explore' | 'roi' | 'needs_re
 
 const channelId = ({ platform, channel_key }: Channel) => JSON.stringify([platform, channel_key])
 export const supportedChannelSource = (source: string) => !source || platforms.some(platform => captureSource(platform) === source)
-export const lowChannelData = (row: ChannelRoiRow) => row.scanned - row.processing - (row.waste_reasons.failed ?? 0) < 20
+export const lowChannelData = (row: ChannelRoiRow) => row.scanned - row.processing - row.failed < 20
 
 function emptyCounts(): Counts {
   return {
-    scanned: 0, explore: 0, live_now: 0, needs_review: 0, processing: 0, wasted: 0, other: 0,
+    scanned: 0, explore: 0, live_now: 0, needs_review: 0, processing: 0, failed: 0, wasted: 0, other: 0,
     duplicate: 0, linkless: 0, with_photos: 0, photo_eligible: 0, last_captured_at: null, waste_reasons: {},
   }
 }
 
-function addCounts(total: Counts, row: Counts) {
+function addCounts(total: Counts, row: Daily) {
   for (const metric of metrics) total[metric] += row[metric]
+  const legacyFailures = row.failed === undefined ? row.waste_reasons.failed ?? 0 : 0
+  total.wasted -= legacyFailures
+  total.failed += row.failed ?? legacyFailures
   if (row.last_captured_at && (!total.last_captured_at ||
       Date.parse(row.last_captured_at) > Date.parse(total.last_captured_at))) total.last_captured_at = row.last_captured_at
   for (const [reason, value] of Object.entries(row.waste_reasons)) {
+    if (reason === 'failed') continue
     total.waste_reasons[reason] = (total.waste_reasons[reason] ?? 0) + value
   }
 }

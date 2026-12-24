@@ -60,11 +60,13 @@ begin
   values
     ('analytics_fixture', 'failed', 'Failed capture already recorded', 'facebook', 'failed',
       'Ingest pipeline rejected the extraction', boundary),
+    ('analytics_fixture', 'failure after save', 'Capture failed after saving', 'facebook', 'failed', 'Final processing lease expired', boundary),
     ('analytics_fixture', 'drain failure', 'Unprocessed capture', 'facebook', 'failed', 'Final processing lease expired', boundary),
     ('analytics_fixture', 'pending capture', 'Awaiting processing', 'facebook', 'pending', null, null);
   insert into private.ingest_items (source_id, external_id, stage, seen_at, posted_at, flags) values
     (src, 'expired', 'queued', boundary - interval '31 days', boundary - interval '31 days', '{}'),
-    (src, 'still flagged', 'queued', boundary, boundary, '{source_link_missing}');
+    (src, 'still flagged', 'queued', boundary, boundary, '{source_link_missing}'),
+    (src, 'failure after save', 'skipped_prefilter', boundary, boundary, '{}');
 
   insert into private.listings (locality_id, title, category, source_kind, point, precision, state, first_seen_at, expires_at)
   values (locality, '[test] excluded', 'room', 'curated',
@@ -110,9 +112,11 @@ begin
     raise exception 'Repeating refresh changed snapshot counts';
   end if;
   if (select sum(value) from private.analytics_daily
-    where metric = 'wasted' and city = 'analytics-fixture') is distinct from 4::bigint
+    where metric = 'wasted' and city = 'analytics-fixture') is distinct from 2::bigint
+  or (select sum(value) from private.analytics_daily
+    where metric = 'failed' and city = 'analytics-fixture') is distinct from 3::bigint
   or (select value from private.analytics_daily
-    where metric = 'wasted' and city = 'analytics-fixture'
+    where metric = 'failed' and city = 'analytics-fixture'
       and day = private.kolkata_day(boundary) - 1 and reason = 'failed') is distinct from 1
   or (select value from private.analytics_daily
     where metric = 'added' and city = 'analytics-fixture' and day = private.kolkata_day(boundary)) is distinct from 1

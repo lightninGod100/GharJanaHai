@@ -6,8 +6,33 @@ import { createIngestPollHandler } from '../../supabase/functions/_shared/ingest
 import { runLiveListingChecks } from '../../supabase/functions/_shared/ingest/listing-quality.ts'
 import { resolvePin } from '../../supabase/functions/_shared/ingest/geocode.ts'
 import {
-  bhkFromText, extractIndianPhones, hmacHex, isRentalRelevant, matchLocality, redactPhones, safetyFlags,
+  bhkFromText, extractIndianPhones, hmacHex, isFlatmateOffer, isRentalRelevant, matchLocality, redactPhones, safetyFlags,
 } from '../../supabase/functions/_shared/ingest/normalize.ts'
+
+describe('flatmate offer intent', () => {
+  it.each([
+    'Looking for a flatmate with an available room in HSR Layout. My budget is 15k',
+    'I’m looking for a room or replacement in Baner. Budget 15k. Please DM if any room available',
+    'Need a room in Velachery, open to replacement. Budget 15000. Ping me if flat is available',
+    'Looking for a flatmate to search for a 2BHK together, vacating my flat this month. Budget 15k each',
+    'Looking for a flatmate with an available room. Rent 15000. DM if any room is available',
+    'Open to replacement. Need a flat. Ping me if a flat is available. Rent 15000',
+    'Looking for a flatmate to find a flat together. Rent 15000',
+    'Looking for a flatmate. Available room. Deposit 15000',
+  ])('keeps the seeker classification for %s', text => {
+    expect(isFlatmateOffer(text, 15000)).toBe(false)
+  })
+
+  it.each([
+    ['Looking for a vegetarian female flatmate in Kharadi. Rent: ₹11500/month', 11500],
+    ['Looking for a flatmate. A room in my flat is available for 15000', 15000],
+    ['Looking for my replacement in a 2BHK. 15000', 15000],
+    ['Looking for a roommate. 15k per month', 15000],
+    ['Looking for a flatmate. 15000/mo', 15000],
+  ])('accepts a source-backed offer for %s', (text, rent) => {
+    expect(isFlatmateOffer(text, rent)).toBe(true)
+  })
+})
 
 const locality = { id: 'pune-kharadi', name: 'Kharadi', aliases: [], lng: 73.94, lat: 18.55 }
 const date = new Date().toISOString()
@@ -1153,4 +1178,8 @@ describe('ingest poll handler', () => {
     }))
     expect(await res.json()).toMatchObject({ new_items: 15, dup_items: 1, errors: [] })
   })
+})
+
+it.each(['Female Flat share', 'Female Flatshare'])('admits %s listings through the rental prefilter', heading => {
+  expect(isRentalRelevant(heading + ', Taramani, \u20b916,000')).toBe(true)
 })

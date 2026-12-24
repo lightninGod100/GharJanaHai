@@ -12,7 +12,7 @@ import { fetchRentMeUpBackfillDetail, inPublishWindow } from './rentmeup-backfil
 import { collectRentMeUpBangalore, type RentMeUpArchiveStore } from './rentmeup-bangalore.ts'
 import { scoreRentRichness } from './richness.ts'
 import {
-  bhkFromText, extractIndianPhones, hmacHex, isCommercialPortalListing, isRentalRelevant, layoutLabel,
+  bhkFromText, extractIndianPhones, hmacHex, isCommercialPortalListing, isFlatmateOffer, isRentalRelevant, layoutLabel,
   matchLocality, mentionsRentalIntent, normText, redactPhones, rentInSource,
   safetyFlags, sha256Hex, type Locality,
 } from './normalize.ts'
@@ -226,12 +226,17 @@ export function createIngestProcessor(config: IngestConfig) {
   }
   const callRpc = async (name: string, params: object = {}, budget?: AbortSignal): Promise<unknown> => {
     const timeout = AbortSignal.timeout(5_000)
-    const response = await send(config.url + '/rest/v1/rpc/' + name, {
-      method: 'POST', headers, body: JSON.stringify(params),
-      signal: budget ? AbortSignal.any([timeout, budget]) : timeout,
-    })
-    if (!response.ok) throw new Error(name + ' failed')
-    return response.json() as Promise<unknown>
+    let response: Response
+    try {
+      response = await send(config.url + '/rest/v1/rpc/' + name, {
+        method: 'POST', headers, body: JSON.stringify(params),
+        signal: budget ? AbortSignal.any([timeout, budget]) : timeout,
+      })
+    } catch {
+      throw new Error(name + (timeout.aborted ? ' timed out' : ' request failed'))
+    }
+    if (!response.ok) throw new Error(`${name} failed (HTTP ${response.status})`)
+    return response.json().catch(() => { throw new Error(name + ' returned invalid JSON') })
   }
 
   const rpc = callRpc
@@ -247,7 +252,7 @@ export function createIngestProcessor(config: IngestConfig) {
       skipSourceFetch?: boolean; chromeLinkHeal?: boolean; budgetSignal?: AbortSignal; llmPauseSignal?: AbortSignal
       otherCityLocalities?: Locality[]
     } = {},
-  ): Promise<ItemResult | { defer: string; failed?: boolean }> {
+  ): Promise<ItemResult | { defer: string; failed?: boolean; retryable?: boolean }> {
     const rpc: Rpc = (name, params) => callRpc(name, params, budgetSignal)
     const text = candidate.raw_text.slice(0, 12_000)
     const rawText = redactPhones(text).slice(0, 12_000)
@@ -342,6 +347,7 @@ export function createIngestProcessor(config: IngestConfig) {
       return hasSaleEvidence ? save('extracted', { flags: ['sale_candidate'] }) : save('skipped_prefilter')
     }
 
+    const flags = safetyFlags(text, check.phone_clusters_30d)
     let extraction = candidate.structured
     let usage: object | null = null
     if (!extraction) {
@@ -357,7 +363,17 @@ export function createIngestProcessor(config: IngestConfig) {
         openAIKey: config.openAIKey, openAIModel: config.openAIModel, providerFetch,
       }, rawText)
       if (output.state === 'ambiguous' || output.state === 'confirmed_failure') {
-        return { defer: 'Ingest LLM request failed', failed: true }
+        budgetSignal?.throwIfAborted()
+        const details = output.state === 'ambiguous' ? { transport: output.transport, status: output.status }
+          : { status: output.status, code: output.code, type: output.type }
+        console.warn('Ingest extraction request failed', { step: 'extractProvider', sourceId: source.source_id, ...details })
+        const http = output.status === undefined ? null : `HTTP ${output.status}`
+        const diagnostic = (output.state === 'ambiguous' ? [http, output.transport] : [http, output.code, output.type])
+          .filter(Boolean).join(' / ')
+        return {
+          defer: `Ingest LLM request failed (${diagnostic})`, failed: true,
+          retryable: output.state === 'ambiguous' || output.retryable,
+        }
       }
       const tokens = countUsage(output.usage, 'total_tokens') ||
         countUsage(output.usage, 'input_tokens') + countUsage(output.usage, 'output_tokens')
@@ -365,9 +381,12 @@ export function createIngestProcessor(config: IngestConfig) {
       usage = { total_tokens: tokens }
       if (output.state === 'unusable') return save('failed', { usage, flags: ['extraction_unusable'] })
       extraction = extractionFrom(output.result, text)
+      if (extraction.post_intent === 'wanted_seeker' && isFlatmateOffer(text, getRent(extraction.charges))) {
+        extraction = { ...extraction, post_intent: 'rent_offer' }
+        flags.push('intent_overridden')
+      }
     }
 
-    const flags = safetyFlags(text, check.phone_clusters_30d)
     if (hasSaleEvidence) flags.push('sale_candidate')
     const society = safeString(extraction.society)
     extraction = {

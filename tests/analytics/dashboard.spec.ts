@@ -37,7 +37,7 @@ async function signIn(page: Page) {
 
 const snapshot = {
   generated_at: '2026-12-22T08:07:00Z', as_of_day: '2026-12-22',
-  totals: { added: 12, removed: 2, wasted: 1, signups: 8, archived: 4, date_unknown_removals: 0 },
+  totals: { added: 12, removed: 2, wasted: 1, failed: 4, signups: 8, archived: 4, date_unknown_removals: 0 },
   live_now: 10, in_review: { total: 3, source_link_missing: 1 },
   period_sessions: { '7d': 3, '30d': 5, '90d': 6, all: 7 },
   dimensions: { cities: ['bengaluru', 'pune'], sources: ['facebook', 'reddit', 'rentmeup'] },
@@ -46,7 +46,7 @@ const snapshot = {
     ['live', 'facebook', 'pune', '', 5], ['live', 'reddit', 'pune', '', 5],
     ['ingest_published', 'facebook', 'pune', '', 7],
     ['ingest_published', 'reddit', 'pune', '', 5],
-    ['removed', 'facebook', 'pune', 'expired', 2], ['wasted', 'facebook', 'pune', 'failed', 1],
+    ['removed', 'facebook', 'pune', 'expired', 2], ['wasted', 'facebook', 'pune', 'duplicate', 1], ['failed', 'facebook', 'pune', 'failed', 4],
     ['signups', '', '', '', 8], ['archived', 'rentmeup', 'bengaluru', '', 4],
     ['review', 'facebook', 'pune', 'source_link_missing', 1], ['review', 'reddit', 'pune', 'pending', 2],
     ['hold', 'facebook', 'pune', 'awaiting_source_link', 4],
@@ -54,7 +54,8 @@ const snapshot = {
   daily: {
     added: [['2026-12-20', 'facebook', 'pune', '', 7], ['2026-12-22', 'reddit', 'pune', '', 5]],
     removed: [['2026-12-22', 'facebook', 'pune', 'expired', 2]],
-    wasted: [['2026-12-22', 'facebook', 'pune', 'failed', 1]],
+    wasted: [['2026-12-22', 'facebook', 'pune', 'duplicate', 1]],
+    failed: [['2026-12-22', 'facebook', 'pune', 'failed', 4]],
     ingest_published: [['2026-12-20', 'facebook', 'pune', '', 7], ['2026-12-22', 'reddit', 'pune', '', 5]],
     signups: [['2026-12-22', '', '', '', 3]],
     archived: [['2026-12-21', 'rentmeup', 'bengaluru', '', 4]],
@@ -268,6 +269,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       })
       await page.goto('/analytics')
       await expect(page.getByText('4 awaiting a Facebook source link', { exact: false })).toBeVisible()
+      const kpis = page.locator('.analytics-kpis')
+      await expect(kpis.getByText('Failed / retryable', { exact: true }).locator('..')).toContainText('4')
+      await expect(kpis.getByText('Wasted', { exact: true }).locator('..')).toContainText('8% waste')
+      await expect(page.getByRole('status').filter({ hasText: 'Some posts could not be processed' })).toBeVisible()
+
       await expect(page.getByRole('heading', { name: 'Analytics', exact: true })).toBeVisible()
       const menu = page.getByRole('button', { name: viewport.width === 390 ? 'Open menu' : /My Account/ })
       await menu.click()

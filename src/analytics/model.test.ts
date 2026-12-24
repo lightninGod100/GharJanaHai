@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bucketDays, filterRows, inventoryTrendPoints, nextRefresh, percent, seriesPoints, stackSegments, trackedDays, captureSource, captureTime, relativeCaptureTime, pollDuration, totalPollCounts } from './model'
+import { dailyMetric, snapshotMetric, type Snapshot, bucketDays, filterRows, inventoryTrendPoints, nextRefresh, percent, seriesPoints, stackSegments, trackedDays, captureSource, captureTime, relativeCaptureTime, pollDuration, totalPollCounts } from './model'
 
 describe('analytics calculations', () => {
   it('uses inclusive windows, Monday weeks, and the snapshot day at Kolkata midnight', () => {
@@ -70,13 +70,39 @@ describe('capture push activity', () => {
 
 describe('automated poll activity', () => {
   it('sums the returned run counters without treating a running duration as zero', () => {
-    const first = { fetched_items: 7, new_items: 4, dup_items: 2, skipped_items: 1, published: 2, queued: 1, wasted: 1 }
+    const first = { fetched_items: 7, new_items: 4, dup_items: 2, skipped_items: 1, published: 2, queued: 1, wasted: 1, failed: 2 }
     const second = { fetched_items: 3, new_items: 2, dup_items: 0, skipped_items: 1, published: 0, queued: 2, wasted: 0 }
     expect(totalPollCounts([first, second])).toEqual({
-      fetched_items: 10, new_items: 6, dup_items: 2, skipped_items: 2, published: 2, queued: 3, wasted: 1,
+      fetched_items: 10, new_items: 6, dup_items: 2, skipped_items: 2, published: 2, queued: 3, wasted: 1, failed: 2,
     })
     expect(pollDuration(null)).toBe('—')
     expect(pollDuration(0)).toBe('0s')
     expect(pollDuration(2399)).toBe('2.4s')
   })
+})
+
+it('separates legacy and current failures from content waste in daily and all-time views', () => {
+  const failure = ['2026-12-22', 'facebook', 'chennai', 'failed', 3] as const
+  const waste = ['2026-12-22', 'facebook', 'chennai', 'duplicate', 1] as const
+  const legacy: Snapshot = {
+    generated_at: '2026-12-22T08:00:00Z', as_of_day: '2026-12-22',
+    totals: { added: 0, removed: 0, wasted: 4, archived: 0, signups: 0, date_unknown_removals: 0 },
+    live_now: 0, in_review: { total: 0, source_link_missing: 0 },
+    period_sessions: { '7d': 0, '30d': 0, '90d': 0, all: 0 },
+    dimensions: { cities: ['chennai'], sources: ['facebook'] },
+    daily: { added: [], removed: [], archived: [], signups: [], traffic: [], ingest_published: [], wasted: [[...failure], [...waste]] },
+    breakdown: [['wasted', 'facebook', 'chennai', 'failed', 3], ['wasted', 'facebook', 'chennai', 'duplicate', 1]],
+  }
+  const current: Snapshot = {
+    ...legacy,
+    totals: { ...legacy.totals, failed: 3, wasted: 1 },
+    daily: { ...legacy.daily, failed: [[...failure]], wasted: [[...waste]] },
+    breakdown: [['failed', 'facebook', 'chennai', 'failed', 3], ['wasted', 'facebook', 'chennai', 'duplicate', 1]],
+  }
+  for (const snapshot of [legacy, current]) {
+    expect(dailyMetric(snapshot, 'wasted')).toEqual([waste])
+    expect(dailyMetric(snapshot, 'failed')).toEqual([failure])
+    expect(snapshotMetric(snapshot, 'wasted').map(row => row[4])).toEqual([1])
+    expect(snapshotMetric(snapshot, 'failed').map(row => row[4])).toEqual([3])
+  }
 })

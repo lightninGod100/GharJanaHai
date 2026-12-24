@@ -7,23 +7,23 @@ const epoch = Math.floor(Date.now() / 1000) - 60
 const prefix = 'Available immediately in an owner-managed furnished flat near the main road in Kharadi. '.repeat(2)
 
 async function mount(page: Page, cards: string, stories: object[] = [], storedPosts: object[] = [],
-  { url = base, metadata = '' } = {}) {
+  { url = base, metadata = '', responses = [] as object[] } = {}) {
   await page.route(new URL(url).origin + '/**', route => route.request().url().includes('/api/graphql')
     ? route.fulfill({ json: { data: { stories } } })
     : route.fulfill({ contentType: 'text/html', body: metadata + '<main role="feed">' + cards + '</main>' }))
   await page.goto(url)
-  await page.evaluate(posts => {
+  await page.evaluate(({ posts, responses }) => {
     Reflect.set(window, 'chrome', {
       storage: { local: { get: async () => ({ gjhFbCapture: { posts } }), set: async () => undefined } },
       runtime: {
         onMessage: { addListener: (listener: (msg: object) => void) => listener({ type: 'gjh-toggle' }) },
         sendMessage: async (message: object) => {
           Reflect.set(window, 'captured', message)
-          return { ok: true, summary: { enqueued: 1, duplicate: 0, errors: 0 } }
+          return responses.shift() ?? { ok: true, summary: { enqueued: 1, duplicate: 0, errors: 0 } }
         },
       },
     })
-  }, storedPosts)
+  }, { posts: storedPosts, responses })
   await page.addStyleTag({ path: resolve(extension, 'overlay.css') })
   await page.addScriptTag({ path: resolve(extension, 'fb-text-match.js') })
   await page.addScriptTag({ path: resolve(extension, 'fb-main.js') })
@@ -297,4 +297,61 @@ test('ignores a stale group heading after Facebook SPA navigation', async ({ pag
   const [post] = await send(page)
   expect(post).toMatchObject({ url: '', group: 'new-group' })
   expect(post).toHaveProperty('groupLabel', undefined)
+})
+
+test('keeps transport failures and discards completed posts after a partial rejection', async ({ page }) => {
+  await mount(page, card('First rental offer with room available') + card('Second rental offer with room available'), [], [], {
+    responses: [
+      { ok: false, status: 503 },
+      { ok: true, summary: { enqueued: 1, duplicate: 0, errors: 1 } },
+    ],
+  })
+  await start(page)
+  expect(await send(page)).toHaveLength(2)
+  await expect(status(page)).toContainText('2 kept for retry')
+  expect(await send(page)).toHaveLength(2)
+  await expect(status(page)).toContainText('1 rejected')
+  await expect(status(page)).toContainText('0 of 0 have links')
+  await expect(page.getByRole('button', { name: 'Send to GJH' })).toBeDisabled()
+})
+
+test('recaptures identical Facebook text after a post is removed, sent, or cleared', async ({ page }) => {
+  const text = 'Owner has a furnished flat for rent near Kharadi'
+  const storedUrl = base + 'posts/601/'
+  const errors: Error[] = []
+  page.on('pageerror', error => errors.push(error))
+  await mount(page, '', [
+    { creation_time: epoch, post_id: '601', message: { text } },
+    { creation_time: epoch, post_id: '602', message: { text } },
+  ], [
+    // Stored fallback key for this text, alongside a conflicting GraphQL capture.
+    { key: 'h:30ysza', text, url: '', photos: [], captureGroup: 'current-group' },
+    { key: storedUrl, url: storedUrl, postId: '601', graphqlLink: true, text, photos: [], captureGroup: 'current-group' },
+  ])
+  await start(page)
+  await expect(status(page)).toContainText('0 of 1 have links')
+
+  const showPost = (id: string) => page.getByRole('feed').evaluate((feed, html) => {
+    feed.innerHTML = html
+  }, card(text, '<a href="' + base + 'posts/' + id + '/">View post</a>'))
+  await showPost('603')
+  await expect.poll(async () => ({
+    status: await status(page).textContent(),
+    errors: errors.map(error => error.message),
+  })).toEqual({ status: expect.stringContaining('1 of 1 have links'), errors: [] })
+  expect(await send(page)).toMatchObject([{ text, url: base + 'posts/603/' }])
+  await expect(status(page)).toContainText('0 of 0 have links')
+
+  await showPost('604')
+  await start(page)
+  await expect(status(page)).toContainText('1 of 1 have links')
+  await page.getByRole('button', { name: 'Pause' }).click()
+  page.once('dialog', dialog => dialog.accept())
+  await page.getByRole('button', { name: 'Clear', exact: true }).click()
+  await expect(status(page)).toContainText('0 of 0 have links')
+
+  await start(page)
+  await expect(status(page)).toContainText('1 of 1 have links')
+  expect(await send(page)).toMatchObject([{ text, url: base + 'posts/604/' }])
+  expect(errors).toEqual([])
 })
