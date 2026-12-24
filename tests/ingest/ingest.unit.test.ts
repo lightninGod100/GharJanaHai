@@ -1080,7 +1080,8 @@ describe('ingest poll handler', () => {
     const secret = 'test-secret-for-ingest-poll-only'
     const posts = [
       `Looking for a 1 BHK flat for rent in ${area.name}`,
-      `Looking for a 1 BHK flat for rent in ${area.name}, join on below`,
+      city === 'chennai' ? `Looking for co-living with 2 & 3 sharing options in ${area.name}`
+        : `Looking for a 1 BHK flat for rent in ${area.name}, join on below`,
     ]
     const html = posts.map((post, index) =>
       `<div data-post="test/${index + 1}"><time datetime="${date}"></time><div class="tgme_widget_message_text">${post}</div></div>`,
@@ -1142,6 +1143,61 @@ describe('ingest poll handler', () => {
     })
   })
 
+  it.each([
+    ['HousingBangalore_bengaluru', 'bengaluru', 'HousingBangalore'],
+    ['pune_flats_pg_Room', 'pune', 'pune_flats_pg_Room'],
+    ['pune_loksevak', 'pune', 'pune_loksevak'],
+    ['HousingBangalore_bengaluru', 'pune', 'HousingBangalore'],
+    ['HousingBangalore_bengaluru', undefined, 'HousingBangalore'],
+  ])('routes Telegram source %s with claimed city %s', async (sourceHandle, city, channel) => {
+    const secret = 'test-secret-for-ingest-poll-only'
+    const channelUrl = 'https://t.me/s/' + channel
+    const localityCity = vi.fn()
+    const providerFetch = vi.fn<typeof fetch>(async () => new Response(
+      `<div data-post="${channel}/1"><time datetime="${date}"></time><div class="tgme_widget_message_text">Good morning</div></div>`,
+    ))
+    const backendFetch: typeof fetch = async (input, init) => {
+      const rpc = String(input).split('/').at(-1)
+      const body = JSON.parse(String(init?.body))
+      if (rpc === 'ingest_claim_sources') return Response.json([{
+        source_id: 'source-id', run_id: 'run-id', kind: 'tg_channel', handle: sourceHandle,
+        city, config: { url: channelUrl }, cursor: null,
+      }])
+      if (rpc === 'ingest_localities') {
+        localityCity(body.p_city)
+        return Response.json([])
+      }
+      if (rpc === 'ingest_check_item') {
+        expect(body).toMatchObject({ p_source_id: 'source-id', p_canonical_url: 'https://t.me/' + channel.toLowerCase() + '/1' })
+        return Response.json({ duplicate: false, phone_clusters_30d: 0 })
+      }
+      if (rpc === 'ingest_save_item') return Response.json({ stage: body.p_item.stage })
+      if (rpc === 'ingest_finish_run') return Response.json(true)
+      if (rpc === 'ingest_purge_expired') return Response.json(0)
+      throw new Error('Unexpected RPC: ' + rpc)
+    }
+    const handle = createIngestPollHandler({
+      url: 'https://abcdefghijklmnopqrst.supabase.co', serviceKey: 'test-key',
+      invocationSecret: secret, phonePepper: 'unit-test-pepper', backendFetch, providerFetch,
+    })
+    const response = await handle(new Request('https://test.example/ingest-poll', {
+      method: 'POST', headers: { 'x-ingest-secret': secret },
+    }))
+    const result = await response.json()
+    const expectedCity = channel === 'HousingBangalore' ? 'bengaluru' : 'pune'
+    if (city === expectedCity) {
+      expect(localityCity).toHaveBeenCalledExactlyOnceWith(expectedCity)
+      expect(providerFetch.mock.calls.map(([url]) => url)).toEqual([channelUrl, channelUrl + '?before=1'])
+      expect(result).toMatchObject({ new_items: 1, skipped_items: 1, errors: [] })
+    } else {
+      expect(localityCity).not.toHaveBeenCalled()
+      expect(providerFetch).not.toHaveBeenCalled()
+      expect(result.errors).toEqual([{
+        handle: sourceHandle, error: 'Telegram Bengaluru source has an invalid city',
+      }])
+    }
+  })
+
   it('persists only the last processed Telegram cursor when the new-item cap is reached', async () => {
     const secret = 'test-secret-for-ingest-poll-only'
     const html = Array.from({ length: 18 }, (_, index) => {
@@ -1182,4 +1238,23 @@ describe('ingest poll handler', () => {
 
 it.each(['Female Flat share', 'Female Flatshare'])('admits %s listings through the rental prefilter', heading => {
   expect(isRentalRelevant(heading + ', Taramani, \u20b916,000')).toBe(true)
+})
+
+it.each([
+  'SHENG RESIDENCY PREMIUM CO-LIVING • PERUNGUDI',
+  'SHENG RESIDENCY PREMIUM COLIVING • PERUNGUDI',
+  'SHENG RESIDENCY PREMIUM CO-LIVING • PERUNGUDI • 2 & 3 Sharing Options',
+  ...['Single', 'Double', 'Triple', 'Twin', '4', '2 & 3', '2/3']
+    .map(option => 'SHENG RESIDENCY • PERUNGUDI • ' + option + ' Sharing Options'),
+])('admits rental prefilter offer %s', text => {
+  expect(isRentalRelevant(text)).toBe(true)
+})
+
+it.each([
+  'Thanks for sharing the Perungudi event photos',
+  'Perungudi workshop on file sharing',
+  'Co-living unit for sale in Perungudi',
+  'Warehouse in Perungudi with 2 & 3 sharing options',
+])('filters unrelated rental prefilter post %s', text => {
+  expect(isRentalRelevant(text)).toBe(false)
 })

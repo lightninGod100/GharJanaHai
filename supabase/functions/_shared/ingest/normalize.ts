@@ -36,7 +36,8 @@ export function normText(text: string) {
 
 const forSale = /\b(?:for\s+sale|sale\s+only|resale|selling\s+(?:my|our|a|the|[1-9]\s*bhk)\b|flats?\s+to\s+sell)\b/i
 const commercial = /\b(?:office\s+space|commercial\s+(?:office|space|property)|it\s+park\s+sez|showroom|warehouse|godown|industrial\s+shed|shop\s+for\s+rent)\b/i
-const rental = /\b(?:rent(?:al|ing)?|flat\s*shares?|flat\s*mates?|room\s*mates?|paying\s+guest|pg|sublet|lease|vacan(?:t|cy)|occupancy|move[ -]in)\b/i
+// normText turns the separators in "co-living", "2 & 3 sharing" and "2/3 sharing" into spaces.
+const rental = /\b(?:rent(?:al|ing)?|flat\s*shares?|flat\s*mates?|room\s*mates?|paying\s+guest|pg|sublet|lease|vacan(?:t|cy)|occupancy|move[ -]in|co\s*living|(?:single|double|triple|twin|[1-9]\d?(?:\s+(?:and\s+)?[1-9]\d?)?)\s+sharing)\b/i
 export const marathiRent = /(?<![\p{L}\p{M}])(?:भाडे|भाड्याने|भाड्यासाठी)(?![\p{L}\p{M}])/u
 
 const commercialType = String.raw`(?:commercial (?:space|property)|(?:commercial )?(?:office(?: space)?|(?:retail )?shop|showroom|warehouse|godown|industrial shed|co ?working space))`

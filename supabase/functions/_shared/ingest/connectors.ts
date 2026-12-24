@@ -145,17 +145,19 @@ const accessFrom = (config: SourceConfig, fallback: string) => textValue(config.
 export async function fetchTelegramChannel(
   handle: string, config: SourceConfig, cursor: Cursor | null, fetcher: typeof fetch = fetch,
 ): Promise<ConnectorResult> {
-  if (!handlePattern.test(handle)) return failed('Invalid Telegram channel handle')
+  const previewHandle = config.url === undefined ? handle
+    : typeof config.url === 'string' ? config.url.match(/^https:\/\/t\.me\/s\/([a-z0-9_]+)\/?$/i)?.[1] : undefined
+  if (!previewHandle || !handlePattern.test(previewHandle)) return failed('Invalid Telegram channel preview')
   const lastId = Number(cursor?.last_id ?? 0)
   const items = new Map<number, RawCandidate>()
   const cutoff = Date.now() - recentMs
   let maxId = lastId
   let before: number | null = null
-  const channel = handle.toLowerCase()
+  const channel = previewHandle.toLowerCase()
   const access = accessFrom(config, 'Public Telegram channel post')
   try {
     for (let page = 0; page < 2; page++) {
-      const url = 'https://t.me/s/' + handle + (before === null ? '' : '?before=' + before)
+      const url = 'https://t.me/s/' + previewHandle + (before === null ? '' : '?before=' + before)
       const response = await fetcher(url, {
         headers: { Accept: 'text/html' }, signal: AbortSignal.timeout(12_000), redirect: 'error',
       })

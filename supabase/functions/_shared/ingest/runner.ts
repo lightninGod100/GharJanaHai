@@ -552,8 +552,9 @@ export function createIngestPollHandler(config: IngestConfig) {
     const expectedCity = ingestCityFromHandle(source.handle)
     const portalName = expectedCity && source.handle.slice(0, -(expectedCity.length + 1))
     const portalLabel = portalName && portalNames.get(portalName)
-    const wrongCityPortal = portalLabel && expectedCity && expectedCity !== 'pune' && source.city !== expectedCity
-      ? portalLabel + ' ' + cities[expectedCity].name : undefined
+    const cityScopedSource = source.kind === 'tg_channel' ? 'Telegram' : portalLabel
+    const wrongCitySource = cityScopedSource && expectedCity && expectedCity !== 'pune' && source.city !== expectedCity
+      ? cityScopedSource + ' ' + cities[expectedCity].name : undefined
     async function alreadyIngested(ids: string[]) {
       const checks = await Promise.all(ids.map(async id => {
         const result = await rpc('ingest_check_item', {
@@ -565,7 +566,7 @@ export function createIngestPollHandler(config: IngestConfig) {
       return new Set(checks.filter((id): id is string => id !== null))
     }
     try {
-      if (wrongCityPortal) throw new Error(wrongCityPortal + ' source has an invalid city')
+      if (wrongCitySource) throw new Error(wrongCitySource + ' source has an invalid city')
       if (!['tg_channel', 'portal_search', 'reddit_api'].includes(source.kind)) {
         throw new Error('Unsupported pull source kind')
       }
@@ -641,7 +642,7 @@ export function createIngestPollHandler(config: IngestConfig) {
       }
     } catch (error) {
       status = budgetSignal.aborted || Object.keys(stages).length ? 'partial' : 'failed'
-      stats.error = wrongCityPortal && error instanceof Error ? error.message
+      stats.error = wrongCitySource && error instanceof Error ? error.message
         : budgetSignal.aborted ? 'Ingest processing time budget reached' : 'Ingest item processing failed'
     }
 
