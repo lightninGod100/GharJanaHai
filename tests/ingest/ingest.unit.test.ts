@@ -4,7 +4,7 @@ import { cities, ingestCityFromHandle } from '../../supabase/functions/_shared/g
 import { fetchPortalSearch, fetchTelegramChannel } from '../../supabase/functions/_shared/ingest/connectors.ts'
 import { createIngestPollHandler } from '../../supabase/functions/_shared/ingest/runner.ts'
 import { runLiveListingChecks, saleEvidence } from '../../supabase/functions/_shared/ingest/listing-quality.ts'
-import { resolveIngestLocality, resolvePin } from '../../supabase/functions/_shared/ingest/geocode.ts'
+import { resolveIngestLocality, resolvePin, resolvePlaceFallback } from '../../supabase/functions/_shared/ingest/geocode.ts'
 import {
   bhkFromText, extractIndianPhones, hmacHex, isFlatmateOffer, isRentalRelevant, matchLocality, redactPhones, safetyFlags,
 } from '../../supabase/functions/_shared/ingest/normalize.ts'
@@ -53,7 +53,9 @@ describe('six-city rental screening', () => {
 describe('Delhi NCR ingest sector resolution', () => {
   const localities = [
     { id: '62', name: 'Sector 62 Noida', aliases: ['Noida Sector 62', 'sector62'], lng: 77.36, lat: 28.62 },
+    { id: '137', name: 'Sector 137 Noida', aliases: [], lng: 77.39, lat: 28.51 },
     { id: '52', name: 'Sector 52 Gurgaon', aliases: ['Gurugram Sector 52'], lng: 77.07, lat: 28.43 },
+    { id: '69', name: 'Sector 69 Gurgaon', aliases: [], lng: 77.03, lat: 28.40 },
     { id: 'gurgaon', name: 'Gurgaon', aliases: ['Gurugram'], lng: 77.02, lat: 28.46 },
     { id: 'noida', name: 'Noida', aliases: [], lng: 77.38, lat: 28.57 },
     { id: 'greater-noida', name: 'Greater Noida', aliases: [], lng: 77.51, lat: 28.47 },
@@ -62,17 +64,23 @@ describe('Delhi NCR ingest sector resolution', () => {
 
   it.each([
     ['sector62', 'Rental in sector62', null],
-    ['Sector 62 Noida', 'Flat in Sector 62', null],
-    ['Sector 62 Noida', 'Flat in Sector 62 near Golf Course Extension', null],
-    ['Sector 62 Noida', 'Greater Noida Sector 62', 'greater-noida'],
+    ['sector 69, gurgaon', 'PG / Hostel in sector 69', '69'],
+    ['Sector 62 Noida', 'Flat in Sector 62', '62'],
+    ['Sector 62 Noida', 'Flat in Sector 62 near Golf Course Extension', '62'],
+    ['Sector 62 Noida', '2BHK in Sector 62 Noida near Sector 63 metro', '62'],
+    ['Sector 137 Noida', '2BHK Sector 137 Noida, on Noida Greater Noida Expressway', '137'],
+    ['Sector 62 Noida', 'Flat in Sector 63 near Sector 64 metro, Noida', null],
+    ['Sector 62', '2BHK in Sector 62 Noida near Sector 63 metro', null],
+    ['Sector 62 Noida', 'Greater Noida Sector 62', null],
+    ['Sector 62 Noida', 'Flat in Sector 62 Greater Noida, commute to Noida', null],
     ['sector62', 'Rental in sector62 noida', '62'],
     ['Gurgaon', 'Room for rent in Sector52, Gurgaon', '52'],
-    ['Sector 91', 'Rental in Sector 91, Gurugram', 'gurgaon'],
-    [null, 'Rental in Noida Sector98', 'noida'],
-    ['Sector 12', 'Room available in Sector 12, Greater Noida', 'greater-noida'],
+    ['Sector 91', 'Rental in Sector 91, Gurugram', null],
+    [null, 'Rental in Noida Sector98', null],
+    ['Sector 12', 'Room available in Sector 12, Greater Noida', null],
     [null, 'Flat for rent in Sector 99', null],
     ['Noida', 'Flat in Sector 99. Also considering Gurgaon or Noida', null],
-    ['sector62', 'Flat for rent in Sector62 Gurgaon', 'gurgaon'],
+    ['sector62', 'Flat for rent in Sector62 Gurgaon', null],
   ])('resolves %s in %s', (extracted, text, expected) => {
     expect(resolveIngestLocality(extracted, text, localities, 'delhi_ncr')?.id ?? null).toBe(expected)
   })
@@ -1012,7 +1020,7 @@ describe('Geoapify locality bounds', () => {
     expect(pin).toEqual({ point, precision: 'exact_society', society_id: 'hyd-society' })
     const query = new URL(String(fetcher.mock.calls[0]?.[0])).searchParams
     expect(query.get('text')).toBe('Fixture Society, Gachibowli, Hyderabad, India')
-    expect(query.get('filter')).toBe('rect:78.15,17.2,78.73,17.65')
+    expect(query.get('filter')).toBe('rect:78.15,17.2,78.73,17.65|countrycode:in')
     expect(query.get('bias')).toBe('proximity:78.35196,17.44362')
     expect(rpc).toHaveBeenCalledWith('ingest_lookup_society', {
       p_locality_id: 'hyd-gachibowli', p_norm_name: 'fixture', p_city: 'hyderabad',
@@ -1038,6 +1046,281 @@ describe('Geoapify locality bounds', () => {
     expect(rpc).toHaveBeenCalledWith('ingest_cache_society', expect.objectContaining({
       p_miss: true, p_lng: null, p_lat: null, p_norm_name: 'eon homes',
     }))
+  })
+})
+
+describe('place fallback', () => {
+  const point = [73.943, 18.551]
+  const hit = { status: 'hit', locality_id: locality.id, lng: point[0], lat: point[1] }
+  const expected = { locality, pin: { point, precision: 'approx_area', society_id: null } }
+  const gurgaon = { ...locality, id: 'gurgaon', name: 'Gurgaon', aliases: ['Gurugram'], lng: 77.02, lat: 28.46 }
+
+  it.each(['miss', 'outage', 'budget spent'])('uses broad NCR evidence after a specific place %s', async scenario => {
+    const rpc = vi.fn(async (name: string) => {
+      if (name === 'ingest_resolve_place_fallback') return { status: scenario === 'miss' ? 'miss' : 'lookup' }
+      if (name === 'ingest_reserve_budget') return scenario !== 'budget spent'
+      throw new Error('Unexpected RPC: ' + name)
+    })
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }))
+    await expect(resolvePlaceFallback('Palam Vihar, Gurgaon', null, 'Room in Palam Vihar, Gurgaon', [gurgaon],
+      'delhi_ncr', rpc, 'key', fetcher)).resolves.toEqual({ locality: gurgaon, pin: null })
+    expect(rpc).toHaveBeenCalledWith('ingest_resolve_place_fallback', {
+      p_city_slug: 'delhi_ncr', p_place: 'Palam Vihar, Gurgaon',
+    })
+    expect(fetcher).toHaveBeenCalledTimes(scenario === 'outage' ? 1 : 0)
+  })
+
+  it('keeps the landmark pin when broad NCR evidence also exists', async () => {
+    const palam = { ...gurgaon, id: 'palam', name: 'Palam Vihar' }
+    const rpc = vi.fn().mockResolvedValue({ status: 'hit', locality_id: palam.id, lng: 77.024, lat: 28.463 })
+    const fetcher = vi.fn<typeof fetch>()
+    await expect(resolvePlaceFallback('Fixture Landmark, Gurgaon', null, '', [gurgaon, palam],
+      'delhi_ncr', rpc, 'key', fetcher)).resolves.toEqual({
+      locality: palam, pin: { point: [77.024, 28.463], precision: 'approx_area', society_id: null },
+    })
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('keeps the curated Kandivali directional aliases exact', () => {
+    const areas = [
+      { id: 'west', name: 'Kandivali West', aliases: ['Kandiwali West'], lng: 72.83, lat: 19.20 },
+      { id: 'east', name: 'Kandivali East', aliases: ['Kandiwali East'], lng: 72.86, lat: 19.20 },
+    ]
+    expect(resolveIngestLocality('Kandiwali East', 'PG in Kandiwali East', areas, 'mumbai')?.id).toBe('east')
+  })
+
+  it.each(['society', 'metro', 'hub', 'geoapify'])('uses the database %s hit before reserving provider budget', async source => {
+    const fetcher = vi.fn<typeof fetch>()
+    const rpc = vi.fn().mockResolvedValue({ ...hit, source })
+    await expect(resolvePlaceFallback('Fixture Landmark', null, '', [locality], 'pune', rpc, 'key', fetcher)).resolves.toEqual(expected)
+    expect(rpc).toHaveBeenCalledExactlyOnceWith('ingest_resolve_place_fallback', {
+      p_city_slug: 'pune', p_place: 'Fixture Landmark',
+    })
+    expect(fetcher).not.toHaveBeenCalled()
+  })
+
+  it('queries the city bounds, retains the provider pin after snapping, and reuses confirmed misses', async () => {
+    const cache = new Map<string, object>()
+    const rpc = vi.fn(async (name: string, params?: object) => {
+      const { p_place = '', p_lng } = (params ?? {}) as { p_place?: string; p_lng?: number | null }
+      if (name === 'ingest_resolve_place_fallback') return cache.get(p_place) ?? { status: 'lookup' }
+      if (name === 'ingest_reserve_budget') return true
+      const result = p_lng === point[0] ? hit : { status: 'miss' }
+      cache.set(p_place, result)
+      return result
+    })
+    const fetcher = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({
+        features: [{ properties: { lon: point[0], lat: point[1], country_code: 'in', rank: { confidence: 0.91 } } }],
+      }))
+      .mockResolvedValueOnce(Response.json({ features: [] }))
+    const resolve = (place: string) => resolvePlaceFallback(place, null, '', [locality], 'pune', rpc, 'key', fetcher)
+    await expect(resolve('Fixture Landmark')).resolves.toEqual(expected)
+    await expect(resolve('Fixture Landmark')).resolves.toEqual(expected)
+    await expect(resolve('Missing Place')).resolves.toBeNull()
+    await expect(resolve('Missing Place')).resolves.toBeNull()
+    expect(fetcher).toHaveBeenCalledTimes(2)
+    const params = new URL(String(fetcher.mock.calls[0]?.[0])).searchParams
+    expect(params.get('text')).toBe('Fixture Landmark, Pune, India')
+    expect(params.get('filter')).toBe('rect:' + cities.pune.bounds.join(',') + '|countrycode:in')
+    expect(rpc).toHaveBeenCalledWith('ingest_cache_locality_resolution', {
+      p_city_slug: 'pune', p_place: 'Fixture Landmark', p_lng: point[0], p_lat: point[1],
+    })
+    expect(rpc).toHaveBeenCalledWith('ingest_cache_locality_resolution', {
+      p_city_slug: 'pune', p_place: 'Missing Place', p_lng: null, p_lat: null,
+    })
+  })
+
+  it('tries a specific unseeded sector and leaves transient provider failures uncached', async () => {
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }))
+    const rpc = vi.fn(async (name: string) => name === 'ingest_reserve_budget' ? true : { status: 'lookup' })
+    await expect(resolvePlaceFallback('Gurugram', null, 'Room in Sector 91, Gurugram', [],
+      'delhi_ncr', rpc, 'key', fetcher)).resolves.toBeNull()
+    expect(rpc.mock.calls.map(([name]) => name)).toEqual(['ingest_resolve_place_fallback', 'ingest_reserve_budget'])
+    expect(new URL(String(fetcher.mock.calls[0]?.[0])).searchParams.get('text')).toBe('sector 91 gurgaon, Delhi NCR, India')
+  })
+})
+
+describe('unmatched locality rematch action', () => {
+  const now = new Date(Date.now() - 60_000).toISOString()
+  const secret = 'test-secret-for-ingest-poll-only'
+  const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0')
+  const request = (options: object = {}) => new Request('https://fixture.invalid', {
+    method: 'POST', headers: { 'x-ingest-secret': secret },
+    body: JSON.stringify({ action: 'rematch_unmatched_localities', ...options }),
+  })
+  const item = (n: number) => ({
+    id: id(n), source_id: id(99), run_id: null, city_slug: 'pune',
+    raw_text: 'Room for rent in Fixture Landmark. Monthly rent 12000', canonical_url: 'https://www.facebook.com/groups/42/posts/' + n,
+    extraction: {
+      locality: 'Fixture Landmark', post_intent: 'rent_offer', category: 'room', rent_basis: 'room',
+      charges: [{ type: 'rent', state: 'amount', due: 'monthly', amount_inr: 12000 }],
+    },
+    posted_at: now, seen_at: now, external_id: String(n), flags: ['locality_unmatched'],
+    source_kind: 'chrome_push', source_handle: 'fb_chrome_pune', access: 'Public post',
+  })
+
+  it('reuses the normal rent, date, source, dedup and moderation gates before allowing the ordinary publish RPC', async () => {
+    const rows = [
+      item(1), { ...item(2), raw_text: 'Room in Fixture Landmark, for rent 15000' },
+      { ...item(3), posted_at: '2020-01-01T00:00:00Z' },
+      { ...item(4), flags: ['locality_unmatched', 'intent_overridden'] },
+      { ...item(5), canonical_url: null }, item(6),
+      { ...item(7), raw_text: 'Room in Fixture Landmark, for rent 12000. Moderation fixture' },
+      { ...item(8), extraction: { ...item(8).extraction, locality: 'Kharadi' } },
+      { ...item(9), raw_text: null },
+      { ...item(10), source_kind: 'portal_search', source_handle: 'nobroker_pune', run_id: id(98),
+        canonical_url: 'https://www.nobroker.in/fixture' },
+    ]
+    const saves = new Map<string, Record<string, unknown>>()
+    const published: string[] = []
+    const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const rpc = String(input).split('/').at(-1)
+      const body = JSON.parse(String(init?.body))
+      if (rpc === 'ingest_claim_unmatched_localities') return Response.json({
+        remaining_unmatched: 1,
+        items: rows.filter(row => !body.p_after || row.id > body.p_after).slice(0, body.p_limit),
+      })
+      if (rpc === 'ingest_localities') return Response.json([locality])
+      if (rpc === 'ingest_resolve_place_fallback') {
+        return Response.json({ status: 'hit', locality_id: locality.id, lng: 73.943, lat: 18.551, source: 'hub' })
+      }
+      if (rpc === 'ingest_check_unmatched_locality') {
+        return Response.json({ duplicate: body.p_item === id(6), reason: 'canonical_url', phone_clusters_30d: 0 })
+      }
+      if (rpc === 'ingest_save_item') {
+        saves.set(body.p_item.external_id, body.p_item)
+        return Response.json({ id: body.p_item.rematch_id, stage: body.p_item.stage, rematch_applied: true })
+      }
+      if (rpc === 'ingest_auto_publish') {
+        published.push(body.p_item)
+        return Response.json({ state: 'approved' })
+      }
+      throw new Error('Unexpected RPC: ' + rpc)
+    })
+    const providerFetch = vi.fn<typeof fetch>(async (input, init) => {
+      if (String(input).includes('nobroker.in')) return new Response(null, { status: 404 })
+      expect(String(input)).toBe('https://api.openai.com/v1/moderations')
+      const flagged = String(init?.body).includes('Moderation fixture')
+      return Response.json({ results: [{ flagged, categories: flagged ? { sexual: true } : {} }] })
+    })
+    const handle = createIngestPollHandler({
+      url: 'https://backend.invalid', serviceKey: 'service-fixture', phonePepper: 'pepper',
+      invocationSecret: secret, openAIKey: 'key', autoPublish: true, backendFetch, providerFetch,
+    })
+    const result = await handle(request({ limit: rows.length }))
+    expect(result.status).toBe(200)
+    expect(await result.json()).toEqual({
+      scanned: 10, matched: 9, queued: 6, published: 2, failed: 0,
+      remaining_unmatched: 1, geocoded: 0, next_after: null, done: true,
+    })
+    expect(published).toEqual([id(1), id(8)])
+    expect(saves.get('1')).toMatchObject({
+      locality_id: locality.id, preview: { precision: 'approx_area', point: [73.943, 18.551] },
+    })
+    expect(saves.get('2')).toMatchObject({ flags: ['rent_unconfirmed'], would_auto_publish: false })
+    expect(saves.get('3')).toMatchObject({ flags: ['date_outside_publish_window'], would_auto_publish: false })
+    expect(saves.get('4')).toMatchObject({ flags: ['intent_overridden'], would_auto_publish: false })
+    expect(saves.get('5')).toMatchObject({ flags: ['source_link_missing'], would_auto_publish: false })
+    expect(saves.get('6')).toMatchObject({ stage: 'duplicate' })
+    expect(saves.get('7')).toMatchObject({ flags: ['nsfw_candidate'], would_auto_publish: false })
+    expect(saves.get('10')?.would_auto_publish).toBe(false)
+    expect(backendFetch.mock.calls.filter(([url]) => String(url).endsWith('ingest_resolve_place_fallback'))).toHaveLength(8)
+  })
+
+  it('advances past a failed row and reports whether more rows follow the cursor', async () => {
+    const rows = [item(1), item(2), item(3)]
+    const checked: string[] = []
+    const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const rpc = String(input).split('/').at(-1)
+      const body = JSON.parse(String(init?.body))
+      if (rpc === 'ingest_claim_unmatched_localities') return Response.json({
+        remaining_unmatched: 3,
+        items: rows.filter(row => !body.p_after || row.id > body.p_after).slice(0, body.p_limit),
+      })
+      if (rpc === 'ingest_localities') return Response.json([locality])
+      if (rpc === 'ingest_resolve_place_fallback') return Response.json({
+        status: 'hit', locality_id: locality.id, lng: 73.943, lat: 18.551,
+      })
+      if (rpc === 'ingest_check_unmatched_locality') {
+        checked.push(body.p_item)
+        if (body.p_item === id(1)) return new Response(null, { status: 500 })
+        return Response.json({ duplicate: true, reason: 'canonical_url', phone_clusters_30d: 0 })
+      }
+      if (rpc === 'ingest_save_item') return Response.json({ stage: 'duplicate', rematch_applied: true })
+      throw new Error('Unexpected RPC: ' + rpc)
+    })
+    const handle = createIngestPollHandler({
+      url: 'https://backend.invalid', serviceKey: 'service-fixture', phonePepper: 'pepper',
+      invocationSecret: secret, backendFetch,
+    })
+    const first = await handle(request({ limit: 2 }))
+    expect(first.status).toBe(200)
+    expect(await first.json()).toMatchObject({ scanned: 2, failed: 1, matched: 1, next_after: id(2), done: false })
+    const last = await handle(request({ limit: 1, after: id(2) }))
+    expect(await last.json()).toMatchObject({ scanned: 1, failed: 0, matched: 1, next_after: null, done: true })
+    expect(checked).toEqual([id(1), id(2), id(3)])
+  })
+
+  it('leaves the timed-out row after the cursor for retry', async () => {
+    const budget = new AbortController()
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    const timeoutSpy = vi.spyOn(AbortSignal, 'timeout')
+      .mockImplementation(ms => ms === 100_000 ? budget.signal : timeout(ms))
+    const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const rpc = String(input).split('/').at(-1)
+      const body = JSON.parse(String(init?.body))
+      if (rpc === 'ingest_claim_unmatched_localities') return Response.json({
+        remaining_unmatched: 2, items: body.p_limit ? [{ ...item(1), raw_text: null }, item(2)] : [],
+      })
+      if (rpc === 'ingest_localities') return Response.json([locality])
+      if (rpc === 'ingest_resolve_place_fallback') {
+        budget.abort(new DOMException('Rematch timed out', 'TimeoutError'))
+        init?.signal?.throwIfAborted()
+      }
+      throw new Error('Unexpected RPC: ' + rpc)
+    })
+    try {
+      const handle = createIngestPollHandler({
+        url: 'https://backend.invalid', serviceKey: 'service-fixture', phonePepper: 'pepper',
+        invocationSecret: secret, backendFetch,
+      })
+      const response = await handle(request())
+      expect(response.status).toBe(200)
+      expect(await response.json()).toMatchObject({ scanned: 1, failed: 0, next_after: id(1), done: false })
+    } finally {
+      timeoutSpy.mockRestore()
+    }
+  })
+
+  it('caps the batch at 50 and provider attempts at 30, with Geoapify opt-in', async () => {
+    const rows = Array.from({ length: 50 }, (_, n) => item(n + 1))
+    const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const rpc = String(input).split('/').at(-1)
+      const body = JSON.parse(String(init?.body))
+      if (rpc === 'ingest_claim_unmatched_localities') {
+        expect([1, 50]).toContain(body.p_limit)
+        return Response.json({
+          remaining_unmatched: 51,
+          items: body.p_after ? [item(51)] : rows,
+        })
+      }
+      if (rpc === 'ingest_localities') return Response.json([locality])
+      if (rpc === 'ingest_resolve_place_fallback') return Response.json({ status: 'lookup' })
+      if (rpc === 'ingest_reserve_budget') return Response.json(true)
+      throw new Error('Unexpected RPC: ' + rpc)
+    })
+    const providerFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }))
+    const handle = createIngestPollHandler({
+      url: 'https://backend.invalid', serviceKey: 'service-fixture', phonePepper: 'pepper',
+      invocationSecret: secret, geoapifyKey: 'key', backendFetch, providerFetch,
+    })
+    const disabled = await handle(request({ limit: 100 }))
+    expect(await disabled.json()).toMatchObject({ scanned: 50, matched: 0, geocoded: 0, next_after: id(50) })
+    expect(providerFetch).not.toHaveBeenCalled()
+    const enabled = await handle(request({ limit: 100, allowGeocode: true }))
+    expect(await enabled.json()).toMatchObject({ scanned: 50, matched: 0, geocoded: 30, next_after: id(50) })
+    expect(providerFetch).toHaveBeenCalledTimes(30)
   })
 })
 

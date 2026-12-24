@@ -6,7 +6,7 @@ import {
   parseRentMeUpDetail, rentMeUpListingLink, fetchPortalSearch, fetchRedditOAuth, fetchTelegramChannel, isNextFlatBackfill, isNextFlatSource,
   type ConnectorResult, type Cursor, type Household, type NextFlatBackfill, type RawCandidate, type StructuredExtraction,
 } from './connectors.ts'
-import { resolveIngestLocality, resolvePin, type IngestCity, type Rpc } from './geocode.ts'
+import { resolveIngestLocality, resolvePin, resolvePlaceFallback, type IngestCity, type Rpc } from './geocode.ts'
 import { checkListingText, probeListing, recheckPendingIngest, runLiveListingChecks, saleEvidence } from './listing-quality.ts'
 import { fetchRentMeUpBackfillDetail, inPublishWindow } from './rentmeup-backfill.ts'
 import { collectRentMeUpBangalore, type RentMeUpArchiveStore } from './rentmeup-bangalore.ts'
@@ -58,7 +58,24 @@ type Stats = {
 type RunStatus = 'ok' | 'partial' | 'failed' | 'blocked'
 type ItemStage = 'duplicate' | 'skipped_prefilter' | 'rejected_intent' | 'extracted' | 'queued' | 'failed' | 'published'
 
-type ItemResult = { stage: ItemStage; listingId?: string; held?: boolean }
+type ItemResult = { stage: ItemStage; listingId?: string; held?: boolean; rematched?: boolean }
+
+type UnmatchedItem = {
+  id: string
+  source_id: string
+  run_id: string | null
+  city_slug: IngestCity
+  source_kind: string
+  source_handle: string
+  external_id: string
+  raw_text: string | null
+  extraction: Record<string, unknown> | null
+  canonical_url: string | null
+  posted_at: string | null
+  seen_at: string
+  flags: string[]
+  access: string
+}
 
 const cityMentions: Record<IngestCity, RegExp> = {
   pune: /\b(?:pune|pcmc)\b/,
@@ -99,6 +116,9 @@ const maxItems = 15
 const expandedPortalMaxItems = 40
 const portalCollectionTimeoutMs = 50_000
 const pollWorkTimeoutMs = 100_000
+const maxGeocodeCalls = 30
+const rematchLimit = 50
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i
 const portalNames = new Map([
   ['nobroker', 'NoBroker'], ['nobroker_pg', 'NoBroker'], ['magicbricks', 'MagicBricks'], ['nextflat', 'NextFlat'],
 ])
@@ -136,6 +156,15 @@ function isLocality(value: unknown): value is Locality {
   return isRecord(value) && typeof value.id === 'string' && typeof value.name === 'string' &&
     typeof value.lng === 'number' && Number.isFinite(value.lng) && typeof value.lat === 'number' && Number.isFinite(value.lat) &&
     Array.isArray(value.aliases) && value.aliases.every((alias: unknown) => typeof alias === 'string')
+}
+
+function isUnmatchedItem(value: unknown): value is UnmatchedItem {
+  if (!isRecord(value) || !isIngestCity(value.city_slug)) return false
+  return ['id', 'source_id', 'source_kind', 'source_handle', 'external_id', 'seen_at', 'access']
+    .every(key => typeof value[key] === 'string') &&
+    ['run_id', 'raw_text', 'canonical_url', 'posted_at'].every(key => value[key] === null || typeof value[key] === 'string') &&
+    (value.extraction === null || isRecord(value.extraction)) &&
+    Array.isArray(value.flags) && value.flags.every(flag => typeof flag === 'string')
 }
 
 function choice<T extends string>(value: unknown, choices: readonly T[]): T | null {
@@ -233,7 +262,8 @@ export function createIngestProcessor(config: IngestConfig) {
         signal: budget ? AbortSignal.any([timeout, budget]) : timeout,
       })
     } catch {
-      throw new Error(name + (timeout.aborted ? ' timed out' : ' request failed'))
+      if (timeout.aborted) throw new DOMException(name + ' timed out', 'TimeoutError')
+      throw new Error(name + ' request failed')
     }
     if (!response.ok) throw new Error(`${name} failed (HTTP ${response.status})`)
     return response.json().catch(() => { throw new Error(name + ' returned invalid JSON') })
@@ -248,9 +278,10 @@ export function createIngestProcessor(config: IngestConfig) {
     },
     localities: Locality[],
     stats: Pick<Stats, 'llm_calls' | 'llm_tokens' | 'geocode_calls'>, providerFetch: typeof fetch,
-    { skipSourceFetch = false, chromeLinkHeal = false, budgetSignal, llmPauseSignal, otherCityLocalities }: {
+    { skipSourceFetch = false, chromeLinkHeal = false, budgetSignal, llmPauseSignal, otherCityLocalities, rematch }: {
       skipSourceFetch?: boolean; chromeLinkHeal?: boolean; budgetSignal?: AbortSignal; llmPauseSignal?: AbortSignal
       otherCityLocalities?: Locality[]
+      rematch?: { id: string; flags: string[]; allowGeocode: boolean; portal: boolean }
     } = {},
   ): Promise<ItemResult | { defer: string; failed?: boolean; retryable?: boolean }> {
     const rpc: Rpc = (name, params) => callRpc(name, params, budgetSignal)
@@ -258,7 +289,27 @@ export function createIngestProcessor(config: IngestConfig) {
     const rawText = redactPhones(text).slice(0, 12_000)
     const normalized = normText(text)
     const seenAt = candidate.seenAt ?? new Date().toISOString()
+    const city = source.city ?? 'pune'
+    const key = !rematch || rematch.allowGeocode ? config.geoapifyKey : undefined
+    const trackGeoBudget: Rpc = async (name, params) => {
+      if (name !== 'ingest_reserve_budget') return rpc(name, params)
+      if (stats.geocode_calls >= maxGeocodeCalls) return false
+      stats.geocode_calls++
+      let reserved = false
+      try {
+        reserved = await rpc(name, params) === true
+        return reserved
+      } finally {
+        if (!reserved) stats.geocode_calls--
+      }
+    }
+    async function locate(extraction: StructuredExtraction) {
+      const locality = resolveIngestLocality(extraction.locality, text, localities, city, extraction.society)
+      return locality ? { locality, pin: null } :
+        resolvePlaceFallback(extraction.locality, extraction.society, text, localities, city, trackGeoBudget, key, providerFetch)
+    }
     if (source.city && otherCityLocalities && isWrongCaptureCity(normalized, source.city, localities, otherCityLocalities)) {
+      if (rematch) return { stage: 'extracted' }
       // The source-scoped external ID records the rejection. Omitting the URL and
       // text fingerprints lets a later capture in the correct city pass deduplication.
       await rpc('ingest_save_item', { p_item: {
@@ -269,14 +320,18 @@ export function createIngestProcessor(config: IngestConfig) {
       } })
       return { stage: 'skipped_prefilter' }
     }
-    const [textHash, phones] = await Promise.all([
+    // An unresolved replay leaves its original row untouched.
+    const recovered = rematch && candidate.structured ? await locate(candidate.structured) : null
+    if (rematch && !recovered) return { stage: 'extracted' }
+    const [textHash, phones] = rematch ? [null, []] : await Promise.all([
       normalized ? sha256Hex(normalized) : null,
       Promise.all(extractIndianPhones(text).map((phone) => hmacHex(phone, config.phonePepper))),
     ])
-    const check = await rpc('ingest_check_item', {
+    const check = rematch ? await rpc('ingest_check_unmatched_locality', { p_item: rematch.id }) : await rpc('ingest_check_item', {
       p_source_id: source.source_id, p_external_id: candidate.external_id, p_canonical_url: candidate.canonical_url || null,
       p_text_hash: textHash, p_norm_text: normalized, p_phone_hashes: phones,
     })
+    if (rematch && check === null) return { stage: 'extracted' }
     if (!isRecord(check) || typeof check.duplicate !== 'boolean' || typeof check.phone_clusters_30d !== 'number') {
       throw new Error('Invalid ingest duplicate check')
     }
@@ -318,8 +373,10 @@ export function createIngestProcessor(config: IngestConfig) {
     async function save(stage: ItemStage, fields: object = {}, ready = false): Promise<ItemResult> {
       const saved = await rpc('ingest_save_item', { p_item: {
         ...base, posted_at: postedAt, stage, ...fields, ...(chromeLinkHeal && { chrome_link_heal: true }),
+        ...(rematch && { rematch_id: rematch.id, locality_id: recovered?.locality.id }),
       } })
       if (!isRecord(saved) || !isStage(saved.stage)) throw new Error('Invalid ingest item response')
+      if (rematch && saved.rematch_applied !== true) return { stage: saved.stage }
       if (saved.link_heal) {
         const healed = await healLink(saved.link_heal)
         if (healed) return healed
@@ -328,11 +385,11 @@ export function createIngestProcessor(config: IngestConfig) {
         const published = await rpc('ingest_auto_publish', { p_item: saved.id }).catch(() => null)
         if (isRecord(published) && published.state === 'approved') {
           return typeof published.listing_id === 'string'
-            ? { stage: 'published', listingId: published.listing_id }
-            : { stage: 'published' }
+            ? { stage: 'published', listingId: published.listing_id, rematched: Boolean(rematch) }
+            : { stage: 'published', rematched: Boolean(rematch) }
         }
       }
-      return { stage: saved.stage, ...(saved.held === true && { held: true }) }
+      return { stage: saved.stage, ...(saved.held === true && { held: true }), ...(rematch && { rematched: true }) }
     }
 
     if (check.duplicate) {
@@ -340,14 +397,18 @@ export function createIngestProcessor(config: IngestConfig) {
       if (healed) return healed
       return check.reason === 'external_id' ? { stage: 'duplicate' } : save('duplicate')
     }
-    if (candidate.structured && isCommercialPortalListing(text, candidate.canonical_url)) return save('skipped_prefilter')
+    const structuredSource = rematch ? rematch.portal : Boolean(candidate.structured)
+    if (structuredSource && isCommercialPortalListing(text, candidate.canonical_url)) return save('skipped_prefilter')
     const hasSaleEvidence = saleEvidence(text)
     if (hasSaleEvidence && !explicitlyOffersRentalAlongsideSale(text)) return save('rejected_intent', { flags: ['sale_candidate'] })
-    if (!candidate.structured && !isRentalRelevant(text)) {
+    if (!structuredSource && !isRentalRelevant(text)) {
       return hasSaleEvidence ? save('extracted', { flags: ['sale_candidate'] }) : save('skipped_prefilter')
     }
 
-    const flags = safetyFlags(text, check.phone_clusters_30d)
+    const flags = [...new Set([
+      ...safetyFlags(text, check.phone_clusters_30d),
+      ...(rematch?.flags.filter(flag => flag !== 'locality_unmatched') ?? []),
+    ])]
     let extraction = candidate.structured
     let usage: object | null = null
     if (!extraction) {
@@ -397,7 +458,7 @@ export function createIngestProcessor(config: IngestConfig) {
     const extracted = { extraction, usage, flags }
     if (extraction.post_intent !== 'rent_offer') {
       // The public Search Buddies feed serves Pune.
-      if ((source.city ?? 'pune') === 'pune' && extraction.post_intent === 'wanted_seeker' && flags.length === 0 && candidate.canonical_url &&
+      if (!rematch && city === 'pune' && extraction.post_intent === 'wanted_seeker' && flags.length === 0 && candidate.canonical_url &&
         !/join\s+on\s+below|जॉइन\s+करा|telegram\s+link/i.test(text)) {
         const locality = matchLocality(extraction.locality ?? '', localities) ?? matchLocality(text, localities)
         if (locality) {
@@ -423,23 +484,20 @@ export function createIngestProcessor(config: IngestConfig) {
       return save('rejected_intent', extracted)
     }
 
-    const locality = resolveIngestLocality(extraction.locality, text, localities, source.city ?? 'pune')
+    const located = recovered ?? await locate(extraction)
     const category = extraction.category
-    if (!locality || !category) {
-      flags.push(!locality ? 'locality_unmatched' : 'category_unknown')
+    if (!located || !category) {
+      flags.push(!located ? 'locality_unmatched' : 'category_unknown')
       return save('extracted', extracted)
     }
 
-    const trackGeoBudget: Rpc = async (name, params) => {
-      const result = await rpc(name, params)
-      if (name === 'ingest_reserve_budget' && result === true) stats.geocode_calls++
-      return result
-    }
-    const pin = await resolvePin(locality, extraction.society, trackGeoBudget, config.geoapifyKey, providerFetch, candidate.external_id, candidate.source_point, source.city)
+    const { locality } = located
+    const pin = located.pin ??
+      await resolvePin(locality, extraction.society, trackGeoBudget, key, providerFetch, candidate.external_id, candidate.source_point, city)
     const rent = getRent(extraction.charges)
     const richness = rent === null ? scoreRentRichness(extraction, text, rawText, {
       precision: pin.precision, hasPhotos: Boolean(candidate.photo_urls?.length),
-      hasPhone: phones.length > 0, isBroker: flags.includes('broker'),
+      hasPhone: phones.length > 0 || check.has_phone === true, isBroker: flags.includes('broker'),
     }) : null
     const resolved = {
       ...extracted, ...pin, locality_id: locality.id, category, rent_inr: rent, bhk: extraction.bhk,
@@ -503,8 +561,8 @@ export function createIngestProcessor(config: IngestConfig) {
     }, ready)
   }
 
-  async function loadLocalities(city: IngestCity = 'pune') {
-    const rows = await rpc('ingest_localities', { p_city: city })
+  async function loadLocalities(city: IngestCity = 'pune', budgetSignal?: AbortSignal) {
+    const rows = await rpc('ingest_localities', { p_city: city }, budgetSignal)
     if (!Array.isArray(rows) || !rows.every(isLocality)) throw new Error('Invalid locality list')
     return rows
   }
@@ -514,6 +572,94 @@ export function createIngestProcessor(config: IngestConfig) {
 
 export function createIngestPollHandler(config: IngestConfig) {
   const { rpc, externalFetch, processCandidate, loadLocalities } = createIngestProcessor(config)
+
+  async function rematchUnmatched(
+    limit: number, after: string | null, allowGeocode: boolean, signal: AbortSignal, fetcher: typeof fetch,
+  ) {
+    const batch = await rpc('ingest_claim_unmatched_localities', { p_limit: limit, p_after: after }, signal)
+    if (!isRecord(batch) || !Array.isArray(batch.items)) {
+      throw new Error('Invalid unmatched locality batch')
+    }
+    const stats = { llm_calls: 0, llm_tokens: 0, geocode_calls: 0 }
+    const byCity = new Map<IngestCity, Promise<Locality[]>>()
+    function areasFor(city: IngestCity) {
+      let pending = byCity.get(city)
+      if (!pending) {
+        pending = loadLocalities(city, signal).catch(error => {
+          byCity.delete(city)
+          throw error
+        })
+        byCity.set(city, pending)
+      }
+      return pending
+    }
+    let scanned = 0
+    let matched = 0
+    let published = 0
+    let queued = 0
+    let failed = 0
+    let timedOut = false
+    let nextAfter = after
+    for (const item of batch.items as unknown[]) {
+      if (signal.aborted) break
+      if (!isRecord(item) || typeof item.id !== 'string' || !uuid.test(item.id)) {
+        throw new Error('Invalid unmatched locality cursor')
+      }
+      try {
+        if (!isUnmatchedItem(item)) throw new Error('Invalid unmatched locality item')
+        if (item.raw_text?.trim() && item.extraction) {
+          const chrome = item.source_kind === 'chrome_push'
+          const portal = item.source_kind === 'portal_search'
+          const [localities, otherAreas] = await Promise.all([
+            areasFor(item.city_slug),
+            chrome ? Promise.all((Object.keys(cities) as IngestCity[]).filter(city => city !== item.city_slug).map(areasFor)) : [],
+          ])
+          const structured = extractionFrom(item.extraction, item.raw_text)
+          structured.bhk = typeof item.extraction.bhk === 'number' ? item.extraction.bhk : structured.bhk
+          structured.pg_sharing = typeof item.extraction.pg_sharing === 'number' ? item.extraction.pg_sharing : structured.pg_sharing
+          if (structured.society && safetyFlags(structured.society).includes('discriminatory')) structured.society = null
+          const canonical = item.canonical_url ?? ''
+          const outcome = await processCandidate({
+            source_id: item.source_id, run_id: item.run_id, city: item.city_slug,
+          }, {
+            external_id: item.external_id, canonical_url: canonical, posted_at: item.posted_at,
+            source_dated: item.posted_at !== null && !portal,
+            seenAt: item.seen_at, raw_text: item.raw_text, access: item.access, structured,
+            verification_url: item.source_handle.startsWith('wa_channel_') && !/\/\d+$/.test(canonical) ? '' : undefined,
+          }, localities, stats, fetcher, {
+            rematch: { id: item.id, flags: item.flags, allowGeocode, portal },
+            skipSourceFetch: chrome, budgetSignal: signal, otherCityLocalities: chrome ? otherAreas.flat() : undefined,
+          })
+          if ('stage' in outcome && outcome.rematched) {
+            matched++
+            if (outcome.stage === 'published') published++
+            if (outcome.stage === 'queued') queued++
+          }
+        }
+      } catch (error) {
+        if (signal.aborted || (error instanceof DOMException && error.name === 'TimeoutError')) {
+          timedOut = true
+          break
+        }
+        failed++
+      }
+      scanned++
+      nextAfter = item.id
+    }
+    const checkMore = !signal.aborted && !timedOut && scanned === limit
+    const count = await rpc('ingest_claim_unmatched_localities', {
+      p_limit: checkMore ? 1 : 0, ...(checkMore && { p_after: nextAfter }),
+    })
+    if (!isRecord(count) || typeof count.remaining_unmatched !== 'number' || (checkMore && !Array.isArray(count.items))) {
+      throw new Error('Invalid unmatched locality count')
+    }
+    const done = !signal.aborted && !timedOut && scanned === batch.items.length &&
+      (!checkMore || (Array.isArray(count.items) && count.items.length === 0))
+    return {
+      scanned, matched, published, queued, failed, geocoded: stats.geocode_calls, remaining_unmatched: count.remaining_unmatched,
+      next_after: done ? null : nextAfter, done,
+    }
+  }
 
   async function archivedBengaluru(runId: string): Promise<ConnectorResult> {
     const rows = await rpc('ingest_rentmeup_bengaluru_candidates', { p_run_id: runId })
@@ -704,6 +850,21 @@ export function createIngestPollHandler(config: IngestConfig) {
       }
     }
     if (!config.url || !config.serviceKey || !config.phonePepper) return reply({ error: 'Ingest not configured' }, 503)
+    if (body.action === 'rematch_unmatched_localities') {
+      const limit = body.limit ?? 40
+      const after = body.after ?? null
+      if (typeof limit !== 'number' || !Number.isSafeInteger(limit) || limit < 1 ||
+        (after !== null && (typeof after !== 'string' || !uuid.test(after))) ||
+        (body.allowGeocode !== undefined && typeof body.allowGeocode !== 'boolean')) {
+        return reply({ error: 'Invalid locality rematch request' }, 400)
+      }
+      const signal = AbortSignal.timeout(pollWorkTimeoutMs)
+      try {
+        return reply(await rematchUnmatched(Math.min(limit, rematchLimit), after, body.allowGeocode === true, signal, withBudget(signal)), 200)
+      } catch {
+        return reply({ error: 'Locality rematch failed' }, 503)
+      }
+    }
     if (body.action === 'scan_live_listings') {
       try { return reply(await runLiveListingChecks(rpc, config.url, config.openAIKey ?? '', providerFetch), 200) }
       catch { return reply({ error: 'Live listing scan could not start' }, 503) }
@@ -712,7 +873,7 @@ export function createIngestPollHandler(config: IngestConfig) {
       const handle = body.handle
       const after = body.after ?? null
       if (typeof handle !== 'string' || !/^[a-z0-9_]{1,80}$/i.test(handle) ||
-        (after !== null && (typeof after !== 'string' || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(after)))) {
+        (after !== null && (typeof after !== 'string' || !uuid.test(after)))) {
         return reply({ error: 'Invalid pending ingest request' }, 400)
       }
       if (!config.autoPublish || !config.openAIKey) return reply({ error: 'Publication checks are unavailable' }, 503)

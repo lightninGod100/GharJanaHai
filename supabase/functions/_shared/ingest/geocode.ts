@@ -9,54 +9,103 @@ type Pin = { point: Point; precision: 'approx_area' | 'exact_society'; society_i
 export type { IngestCity } from '../geo-cities.ts'
 
 const sector = /\bsector\s*(\d+)\b/
-const gurgaon = /\b(?:gurgaon|gurugram)\b/
-const noida = /\bnoida\b/
-const greaterNoida = /\bgreater noida\b/g
+const suburbs = /\b(?:greater noida|noida|gurgaon)\b/g
+const broadNcr = /^(?:delhi(?: ncr)?|new delhi|ncr|gurgaon|noida|greater noida)$/
 
 function normalizeSector(text: string) {
-  return normText(text).replace(/\bsector\s*(\d+)\b/g, 'sector $1')
+  return normText(text).replace(/\bsector\s*(\d+)\b/g, 'sector $1').replace(/\bgurugram\b/g, 'gurgaon')
+}
+
+function sectorContext(text: string) {
+  const normalized = normalizeSector(text)
+  const labels = new Set(normalized.match(/\bsector \d+\b/g))
+  const places = new Set(normalized.match(suburbs))
+  return { labels, places }
+}
+
+function qualifiedSector(extracted: string, raw: string) {
+  const source = sectorContext(raw)
+  const place = sectorContext(extracted)
+  if (place.labels.size > 1 || place.places.size > 1) return null
+  const [extractedLabel] = place.labels
+  const [extractedSuburb] = place.places
+  if (extractedLabel && extractedSuburb) {
+    if ((source.labels.size && !source.labels.has(extractedLabel)) ||
+      (source.places.size && !source.places.has(extractedSuburb))) return null
+    if (source.places.size > 1) {
+      const sectorWithSuburb = new RegExp(
+        suburbs.source + ' ' + extractedLabel + '\\b|\\b' + extractedLabel + '(?: in)? ' + suburbs.source, 'g',
+      )
+      const qualifiedMentions = normalizeSector(raw).match(sectorWithSuburb) ?? []
+      if (qualifiedMentions.some(mention => !sectorContext(mention).places.has(extractedSuburb))) return null
+    }
+    return extractedLabel + ' ' + extractedSuburb
+  }
+  if (source.labels.size > 1 || source.places.size > 1) return null
+  const [rawLabel] = source.labels
+  const [rawSuburb] = source.places
+  if (rawLabel && extractedLabel && rawLabel !== extractedLabel) return null
+  const label = rawLabel ?? extractedLabel
+  const suburb = rawSuburb ?? extractedSuburb
+  return label && suburb ? label + ' ' + suburb : null
+}
+
+function broadNcrMatch(extracted: string, raw: string, localities: readonly Locality[]) {
+  const places = sectorContext(extracted + ' ' + raw).places
+  if (places.size > 1) return null
+  const [suburb] = places
+  const broad = localities.filter(area => {
+    const name = normalizeSector(area.name)
+    return suburb ? name === suburb : broadNcr.test(name)
+  })
+  return matchLocality(extracted, broad) ?? matchLocality(raw, broad)
 }
 
 export function resolveIngestLocality(
-  extracted: string | null, text: string, localities: readonly Locality[], city: IngestCity,
+  extracted: string | null, text: string, localities: readonly Locality[], city: IngestCity, society: string | null = null,
 ) {
-  const ordinaryMatch = () => matchLocality(extracted ?? '', localities) ?? matchLocality(text, localities)
+  const place = extracted ?? ''
+  const ordinaryMatch = () => matchLocality(place, localities) ?? matchLocality(text, localities)
   if (city !== 'delhi_ncr') return ordinaryMatch()
 
-  const source = normalizeSector(text)
-  const sectorLabel = sector.exec(source)?.[0]
-  if (!sectorLabel) return ordinaryMatch()
+  const qualified = qualifiedSector(place, text)
+  const exact = qualified && localities.find(area => qualifiedSector(area.name, '') === qualified)
+  if (exact) return exact
+  const hasSector = sector.test(normalizeSector(place)) || sector.test(normalizeSector(text))
+  const specific = localities.filter(area => {
+    const name = normalizeSector(area.name)
+    return !broadNcr.test(name) && (!hasSector || !sector.test(name))
+  })
+  return matchLocality(place, specific) ?? matchLocality(text, specific) ??
+    (hasSector || specificFallbackPlaces(extracted, society, text, city).length ? null : ordinaryMatch())
+}
 
-  const isGenericSuburb = (area: Locality) => /^(?:gurgaon|noida|greater noida)$/i.test(area.name)
-  const mentionsGurgaon = gurgaon.test(source)
-  const outsideGreaterNoida = source.replace(greaterNoida, ' ')
-  const mentionsGreaterNoida = outsideGreaterNoida !== source
-  const mentionsNoida = noida.test(outsideGreaterNoida)
-  const padded = ' ' + source + ' '
-  const specific = localities.filter(area => !isGenericSuburb(area))
-  const qualified = specific.find(area => [area.name, ...area.aliases].some(alias => {
-    const name = normalizeSector(alias)
-    const sourceWithQualifier = noida.test(name.replace(greaterNoida, ' ')) ? ' ' + outsideGreaterNoida + ' ' : padded
-    return sector.exec(name)?.[0] === sectorLabel && name !== sectorLabel && sourceWithQualifier.includes(' ' + name + ' ')
-  }))
-  if (qualified) return qualified
-
-  const ordinaryArea = matchLocality(text, specific.filter(area => !sector.test(normalizeSector(area.name))))
-  if (mentionsGurgaon && (mentionsGreaterNoida || mentionsNoida)) return ordinaryArea
-  const suburb = mentionsGurgaon ? 'gurgaon' : mentionsGreaterNoida ? 'greater noida' : mentionsNoida ? 'noida' : null
-  if (!suburb) return ordinaryArea
-  return localities.find(area => normalizeSector(area.name) === sectorLabel + ' ' + suburb) ??
-    ordinaryArea ?? localities.find(area => normalizeSector(area.name) === suburb) ?? null
+function specificFallbackPlaces(locality: string | null, society: string | null, text: string, city: IngestCity) {
+  const places = city === 'delhi_ncr' ? [qualifiedSector(locality ?? '', text), locality, society] : [locality, society]
+  const distinct = new Map<string, string>()
+  for (const place of places) {
+    if (!place) continue
+    const key = city === 'delhi_ncr' ? normalizeSector(place) : normText(place)
+    if (key.length < 3 || key === normText(cities[city].name) ||
+      (city === 'delhi_ncr' && (broadNcr.test(key) || sector.test(key) && key !== places[0]))) continue
+    if (!distinct.has(key)) distinct.set(key, place)
+  }
+  return [...distinct.values()]
 }
 
 function isNumber(value: unknown): value is number {
   return typeof value === 'number' && Number.isFinite(value)
 }
 
-function withinLocality(locality: Locality, point: Point, city: IngestCity) {
+function withinCity(point: Point, city: IngestCity) {
   const [lng, lat] = point
   const [west, south, east, north] = cities[city].bounds
-  if (lng < west || lng > east || lat < south || lat > north) return false
+  return lng >= west && lng <= east && lat >= south && lat <= north
+}
+
+function withinLocality(locality: Locality, point: Point, city: IngestCity) {
+  if (!withinCity(point, city)) return false
+  const [lng, lat] = point
   const radians = Math.PI / 180
   const a = Math.sin((lat - locality.lat) * radians / 2) ** 2 +
     Math.cos(locality.lat * radians) * Math.cos(lat * radians) * Math.sin((lng - locality.lng) * radians / 2) ** 2
@@ -77,15 +126,15 @@ async function approximate(locality: Locality, seed: string, city: IngestCity): 
 }
 
 async function geoapify(
-  locality: Locality, name: string, key: string, fetcher: typeof fetch, city: IngestCity,
+  locality: Locality | null, name: string, key: string, fetcher: typeof fetch, city: IngestCity,
 ): Promise<{ point: Point | null; confidence: number | null } | null> {
   const params = new URLSearchParams({
-    text: name + ', ' + locality.name + ', ' + cities[city].name + ', India',
-    filter: 'rect:' + cities[city].bounds.join(','),
-    bias: 'proximity:' + locality.lng + ',' + locality.lat,
+    text: [name, locality?.name, cities[city].name, 'India'].filter(Boolean).join(', '),
+    filter: 'rect:' + cities[city].bounds.join(',') + '|countrycode:in',
     limit: '1',
     apiKey: key,
   })
+  if (locality) params.set('bias', 'proximity:' + locality.lng + ',' + locality.lat)
   let body: unknown
   try {
     const response = await fetcher('https://api.geoapify.com/v1/geocode/search?' + params, {
@@ -97,15 +146,55 @@ async function geoapify(
     return null
   }
   if (!isRecord(body) || !Array.isArray(body.features)) return null
+  if (!body.features.length) return { point: null, confidence: null }
   const feature: unknown = body.features[0]
-  const properties = isRecord(feature) && isRecord(feature.properties) ? feature.properties : {}
-  const geometry = isRecord(feature) && isRecord(feature.geometry) ? feature.geometry : {}
+  if (!isRecord(feature)) return null
+  const properties = isRecord(feature.properties) ? feature.properties : {}
+  const geometry = isRecord(feature.geometry) ? feature.geometry : {}
   const coordinates = Array.isArray(geometry.coordinates) ? geometry.coordinates : []
-  const { lon = coordinates[0], lat = coordinates[1], rank } = properties
+  const { lon = coordinates[0], lat = coordinates[1], rank, country_code, result_type } = properties
   const score = isRecord(rank) ? rank.confidence : null
   const confidence = isNumber(score) && score >= 0 && score <= 1 ? score : null
   const point: Point | null = isNumber(lon) && isNumber(lat) ? [lon, lat] : null
-  return { confidence, point: point && confidence !== null && confidence >= 0.75 && withinLocality(locality, point, city) ? point : null }
+  const broad = typeof result_type === 'string' &&
+    ['country', 'state', 'county', 'city', 'postcode'].includes(result_type)
+  const accepted = point && confidence !== null && confidence >= 0.75 &&
+    (country_code === undefined || country_code === 'in') &&
+    (locality ? withinLocality(locality, point, city) : !broad)
+  return { confidence, point: accepted ? point : null }
+}
+
+export async function resolvePlaceFallback(
+  extracted: string | null, society: string | null, text: string, localities: readonly Locality[],
+  city: IngestCity, rpc: Rpc, key: string | undefined, fetcher: typeof fetch,
+) {
+  function resolved(result: unknown) {
+    if (!isRecord(result) || result.status !== 'hit' || !isNumber(result.lng) || !isNumber(result.lat)) return null
+    const locality = localities.find(area => area.id === result.locality_id)
+    const point: Point = [result.lng, result.lat]
+    if (!locality || !withinCity(point, city)) return null
+    const pin: Pin = { point, precision: 'approx_area', society_id: null }
+    return { locality, pin }
+  }
+
+  const lookups = []
+  for (const place of specificFallbackPlaces(extracted, society, text, city)) {
+    const cached = await rpc('ingest_resolve_place_fallback', { p_city_slug: city, p_place: place })
+    const match = resolved(cached)
+    if (match) return match
+    if (isRecord(cached) && cached.status === 'lookup') lookups.push(place)
+  }
+  for (const place of lookups) {
+    if (!key || await rpc('ingest_reserve_budget', { p_scope: 'ingest_geocode', p_count: 1 }) !== true) break
+    const result = await geoapify(null, place, key, fetcher, city)
+    if (!result) continue
+    const match = resolved(await rpc('ingest_cache_locality_resolution', {
+      p_city_slug: city, p_place: place, p_lng: result.point?.[0] ?? null, p_lat: result.point?.[1] ?? null,
+    }))
+    if (match) return match
+  }
+  const locality = city === 'delhi_ncr' ? broadNcrMatch(extracted ?? '', text, localities) : null
+  return locality ? { locality, pin: null } : null
 }
 
 export async function resolvePin(
