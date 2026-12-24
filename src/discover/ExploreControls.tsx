@@ -6,7 +6,7 @@ import type { Hub } from '../commute/data'
 import { citySummaryOptions, type Filters, type Category } from './catalog'
 import { Icon } from './ExploreIcon'
 import { Link } from 'react-router-dom'
-import type { CityConfig } from '../cities'
+import { findCity, type CityConfig } from '../cities'
 
 export function normalizeLocation(value: string) {
   return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
@@ -100,7 +100,7 @@ export function ExploreControls({city:activeCity,category,filters,params,update,
   }
   const strict=Object.keys(filters).filter(k=>!['min_rent','max_rent'].includes(k)).length
   const city=<button className="city-pill" aria-expanded={pop==='city'} onClick={e=>open(e,'city')}>
-    <i className="dot"/>{activeCity.name}<span className="sep">·</span><span className="live">{cities.data?.find(c=>c.slug===activeCity.slug)?.live_count??'…'} live</span><Icon name="chevron"/></button>
+    <i className="dot"/>{activeCity.name}<span className="sep">·</span><span className="live">{cities.data?.find(c=>findCity(c.slug)?.slug===activeCity.slug)?.live_count??'…'} live</span><Icon name="chevron"/></button>
   const budget=filters.min_rent!==undefined||filters.max_rent!==undefined
   const social = filters.source_type === 'social'
   const query = params.get('q')?.trim()
@@ -168,9 +168,9 @@ export function ExploreControls({city:activeCity,category,filters,params,update,
       pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} inert={inert} className={'pop'+(pop==='office'?' location-pop':'')} role="dialog"
       aria-label={pop==='office'?'Location':pop} style={pop==='office'?{...pos,'--location-top':pos.top+'px'} as CSSProperties:pos}>
       {pop==='city'&&<><h4>Cities</h4>{cities.data?.map(c=><Link key={c.slug} className="city-row"
-        to={c.public_enabled?'/explore?city='+c.slug:'/#popular-cities'}
+        to={c.public_enabled?'/explore?city='+(findCity(c.slug)?.slug ?? c.slug):'/#popular-cities'}
         state={c.public_enabled?undefined:{waitlistCity:c.name}}
-        aria-current={c.slug===activeCity.slug?'page':undefined} onClick={close}>
+        aria-current={findCity(c.slug)?.slug===activeCity.slug?'page':undefined} onClick={close}>
         <b>{c.name}</b><span className={c.public_enabled?'tag-live':'soon'}>{c.public_enabled?c.live_count+' live':'Join waitlist'}</span>
       </Link>)}</>}
       {pop==='office'&&<form onSubmit={e=>{e.preventDefault();if(locationTerm)selectLocation(locationTerm)}}>

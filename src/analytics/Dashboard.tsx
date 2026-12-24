@@ -5,6 +5,7 @@ import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/session'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { Navbar } from '../components/Navbar'
+import { cityConfigs, findCity } from '../cities'
 import { supabase } from '../supabase'
 import { ComboBarLineChart, HorizontalStackedBars, MultiLineChart, seriesColor, StackedBarChart } from './charts'
 import { bucketDays, captureSource, captureTime, count, filterRows, groupRows, inBuckets, inventoryTrendPoints, labelFor, nextRefresh, pct, percent, ranges,
@@ -453,8 +454,9 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
   const [params, setParams] = useSearchParams()
   const requestedRange = params.get('range') ?? ''
   const range: Range = ranges.find(value => value === requestedRange) ?? '30d'
-  const cityOptions = [...new Set([...snapshot.dimensions.cities, 'hyderabad'])].sort()
-  const city = cityOptions.find(value => value === params.get('city')) ?? ''
+  const cityOptions = [...new Set([...snapshot.dimensions.cities, ...cityConfigs.map(({ slug }) => slug)])].sort()
+  const requestedCity = params.get('city')
+  const city = cityOptions.find(value => value === (findCity(requestedCity)?.slug ?? requestedCity)) ?? ''
   const sources = [...new Set([...snapshot.dimensions.sources,
     ...(captureQuery.data?.batches ?? []).map(batch => captureSource(batch.platform))
       .filter(platform => ['facebook', 'reddit', 'channel'].includes(platform)),

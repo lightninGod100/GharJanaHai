@@ -2,22 +2,31 @@ import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { LoadingStatus } from '../components/Skeleton'
 import { Navbar } from '../components/Navbar'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import { useQuery } from '@tanstack/react-query'
+import { useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { citySummaryOptions, type Card } from '../discover/catalog'
 import { prefetchExplore } from '../discover/loadExplore'
 import { useAuth } from '../auth/session'
 import { useSignIn } from '../auth/useSignIn'
 import { ProtectedLink } from '../auth/ProtectedLink'
-import { Featured, Flatmates, useFeatured, useFlatmates } from './Listings'
+import { Featured, Flatmates, featuredOptions, useFlatmates } from './Listings'
 import { Buddies, HomeDialog, useBuddies, WaitlistForm, type DialogState } from './People'
-import { cities, resolveCity, type CityConfig } from '../cities'
+import { cities, cityConfigs, findCity, resolveCity, type CityConfig, type CitySlug } from '../cities'
 import { useHubs } from '../commute/data'
 import './home.css'
 
-const cityNames = ['Pune','Bengaluru','Mumbai','Hyderabad','Delhi NCR','Chennai']
+const popularCities = [
+  { city: cities.pune, landmark: 'Shaniwar Wada landmark in Pune', background: '#3b2f24,#1d1916' },
+  { city: cities.bengaluru, landmark: 'Vidhana Soudha landmark in Bengaluru', background: '#2c3e50,#18222d' },
+  { city: cities.mumbai, landmark: 'Gateway of India landmark in Mumbai', background: '#4b382a,#241c17' },
+  { city: cities.hyderabad, landmark: 'Charminar landmark in Hyderabad', background: '#3f372c,#1d1a16' },
+  { city: cities.delhi_ncr, landmark: 'India Gate landmark in Delhi NCR', background: '#4f3b28,#221a13' },
+  { city: cities.chennai, landmark: 'Shore Temple heritage landmark near Chennai', background: '#3d362d,#1e1b18' },
+]
 const ListingDetail = lazy(() => import('../discover/ListingDetail').then(module => ({ default: module.ListingDetail })))
 
-function FeaturedSection({city, query, onOpen}: {city: CityConfig; query: ReturnType<typeof useFeatured>; onOpen: (card: Card, trigger: HTMLElement) => void}) {
+function FeaturedSection({city, query, onOpen}: {city: CityConfig; query: UseQueryResult<Card[]>; onOpen: (card: Card, trigger: HTMLElement) => void}) {
+  if (query.isSuccess && query.data.length === 0) return null
+
   const sectionId = city.slug === 'pune' ? 'explore' : 'featured-' + city.slug
   return <section className="wrap featured-homes" id={sectionId} aria-labelledby={sectionId+'-heading'}>
     <div className="between sectionTitle"><h2 id={sectionId+'-heading'}>Featured homes in {city.name}</h2>
@@ -38,29 +47,25 @@ export function Home() {
   const [nearOpen, setNearOpen] = useState(false)
   const [openListing, setOpenListing] = useState<{ card: Card; trigger: HTMLElement } | null>(null)
   const [dialog, setDialog] = useState<DialogState | null>(() =>
-    cityNames.includes(state?.waitlistCity) ? {kind:'city', city:state.waitlistCity} : null)
+    popularCities.some(({ city }) => city.name === state?.waitlistCity) ? {kind:'city', city:state.waitlistCity} : null)
   const heroConfig = resolveCity(heroCity)
   const hubs = useHubs(heroConfig.slug)
   const nearOptions = [...new Set([...(hubs.data?.hubs.map(hub => hub.name) ?? []), ...heroConfig.localities])]
   const matchedHubs = nearOptions.filter(h => !near.trim() || h.toLowerCase().includes(near.trim().toLowerCase()))
   const summary = useQuery(citySummaryOptions)
-  const cityInfo = (name: string) => summary.data?.find(city => city.name === name)
-  const isLive = (name: string) => cityInfo(name)?.public_enabled ?? name === 'Pune'
-  const bengaluruLive = isLive('Bengaluru')
-  const showBengaluru = summary.isPending || bengaluruLive
-  const hyderabadLive = isLive('Hyderabad')
-  const showHyderabad = summary.isPending || hyderabadLive
-  const pune = useFeatured(cities.pune)
-  const bengaluru = useFeatured(cities.bengaluru, bengaluruLive)
-  const hyderabad = useFeatured(cities.hyderabad, hyderabadLive)
+  const cityInfo = (slug: CitySlug) => summary.data?.find(city => findCity(city.slug)?.slug === slug)
+  const isLive = (slug: CitySlug) => cityInfo(slug)?.public_enabled ?? slug === 'pune'
+  const featuredCities = cityConfigs.filter(city => city.slug === 'pune' || summary.isPending || isLive(city.slug))
+  const featured = useQueries({
+    queries: featuredCities.map(city => featuredOptions(city, city.slug === 'pune' || isLive(city.slug))),
+  })
   const flatmates = useFlatmates()
   const buddies = useBuddies()
-  const loadingAboveBuddies = pune.isPending || summary.isPending || (bengaluruLive && bengaluru.isPending)
-    || (hyderabadLive && hyderabad.isPending) || flatmates.isPending
+  const loadingAboveBuddies = summary.isPending || featured.some(query => query.isPending) || flatmates.isPending
   const waitingForAnchor = hash === '#buddies' && loadingAboveBuddies
-  const cityStatus = (name: string) => isLive(name) ? 'Live' : summary.isPending ? 'Loading…' : 'Coming soon'
-  const liveCount = (name: string) => {
-    const city = cityInfo(name)
+  const cityStatus = (slug: CitySlug) => isLive(slug) ? 'Live' : summary.isPending ? 'Loading…' : 'Coming soon'
+  const liveCount = (slug: CitySlug) => {
+    const city = cityInfo(slug)
     if (city?.public_enabled) return city.live_count + ' live listings'
     return summary.isError ? 'Count unavailable' : summary.isPending ? 'Loading…' : 'Join waitlist'
   }
@@ -87,9 +92,9 @@ export function Home() {
     setOpenListing({ card, trigger })
   }
 
-  function openCity(city: string) {
-    if (isLive(city)) navigate('/explore?city='+resolveCity(city).slug)
-    else setDialog({kind: 'city', city})
+  function openCity(city: CityConfig) {
+    if (isLive(city.slug)) navigate('/explore?city=' + city.slug)
+    else setDialog({kind: 'city', city: city.name})
   }
   function openBuddy(next: DialogState) {
     if (user) setDialog(next)
@@ -98,9 +103,8 @@ export function Home() {
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
-    const city = String(data.get('city'))
-    if (!isLive(city)) return openCity(city)
-    const params = new URLSearchParams({city:resolveCity(city).slug})
+    if (!isLive(heroConfig.slug)) return openCity(heroConfig)
+    const params = new URLSearchParams({city: heroConfig.slug})
     for (const key of ['category','hub','max_rent']) {
       const value = String(data.get(key) ?? '').trim()
       if (value) params.set(key,value)
@@ -122,10 +126,12 @@ export function Home() {
 <div className="controls">
 <form className="search" id="search" onSubmit={search} onFocus={prefetchExplore} onMouseEnter={prefetchExplore}>
 <label>City<select id="city" name="city" aria-label="City" value={heroCity} onChange={e => {
-  const city = e.target.value
-  setHeroCity(city); setNear(''); setNearOpen(false)
-  if (!isLive(city)) openCity(city)
-}}>{cityNames.map(c => <option key={c} value={c} disabled={summary.isPending && c !== 'Pune'}>{c} · {cityStatus(c)}</option>)}</select></label>
+  const city = resolveCity(e.target.value)
+  setHeroCity(city.name); setNear(''); setNearOpen(false)
+  if (!isLive(city.slug)) openCity(city)
+}}>{popularCities.map(({ city }) => <option key={city.slug} value={city.name} disabled={summary.isPending && city.slug !== 'pune'}>
+  {city.name} · {cityStatus(city.slug)}
+</option>)}</select></label>
 <label>Looking for<select id="intent" name="category"><option value="">All</option><option value="room">Rooms &amp; Flatmates</option><option value="flat">Full Flats</option><option value="pg">PGs</option></select></label>
 <label className="near-field">Near<input type="search" autoComplete="off" id="near" name="hub" value={near} placeholder="Locality, society or IT hub"
   onFocus={() => setNearOpen(true)} onBlur={() => setNearOpen(false)}
@@ -144,16 +150,18 @@ export function Home() {
 </div>
 <section className="wrap popular-cities" id="popular-cities" aria-labelledby="popCitiesHeading">
 <div className="popular-cities-head"><h2 id="popCitiesHeading">View rooms in Popular Cities</h2><p>Select a city to browse live listings or join the launch waitlist.</p></div>
-<div className="pop-grid"><button type="button" className="pop-card" data-popcity="Pune" onClick={() => openCity("Pune")} aria-pressed="true" style={{background: "linear-gradient(145deg,#3b2f24,#1d1916)"}}><img src="/images/cities/pune.webp" alt="Shaniwar Wada landmark in Pune" loading="lazy" decoding="async" /><span className={'pop-badge '+(isLive('Pune')?'pop-live':'pop-soon')}>{cityStatus('Pune')}</span><span className="pop-overlay"><span className="pop-city">PUNE</span><span className="pop-count">{liveCount('Pune')}</span></span></button>
-<button type="button" className="pop-card" data-popcity="Bengaluru" disabled={summary.isPending} onClick={() => openCity("Bengaluru")} aria-pressed="false" style={{background: "linear-gradient(145deg,#2c3e50,#18222d)"}}><img src="/images/cities/bengaluru.webp" alt="Vidhana Soudha landmark in Bengaluru" loading="lazy" decoding="async" /><span className={'pop-badge '+(isLive('Bengaluru')?'pop-live':'pop-soon')}>{cityStatus('Bengaluru')}</span><span className="pop-overlay"><span className="pop-city">BENGALURU</span><span className="pop-count">{liveCount('Bengaluru')}</span></span></button>
-<button type="button" className="pop-card" data-popcity="Mumbai" onClick={() => openCity("Mumbai")} aria-pressed="false" style={{background: "linear-gradient(145deg,#4b382a,#241c17)"}}><img src="/images/cities/mumbai.webp" alt="Gateway of India landmark in Mumbai" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">MUMBAI</span><span className="pop-count">Join waitlist</span></span></button>
-<button type="button" className="pop-card" data-popcity="Hyderabad" disabled={summary.isPending} onClick={() => openCity("Hyderabad")} aria-pressed="false" style={{background: "linear-gradient(145deg,#3f372c,#1d1a16)"}}><img src="/images/cities/hyderabad.webp" alt="Charminar landmark in Hyderabad" loading="lazy" decoding="async" /><span className={'pop-badge '+(hyderabadLive?'pop-live':'pop-soon')}>{cityStatus('Hyderabad')}</span><span className="pop-overlay"><span className="pop-city">HYDERABAD</span><span className="pop-count">{liveCount('Hyderabad')}</span></span></button>
-<button type="button" className="pop-card" data-popcity="Delhi NCR" onClick={() => openCity("Delhi NCR")} aria-pressed="false" style={{background: "linear-gradient(145deg,#4f3b28,#221a13)"}}><img src="/images/cities/delhi-ncr.webp" alt="India Gate landmark in Delhi NCR" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">DELHI NCR</span><span className="pop-count">Join waitlist</span></span></button>
-<button type="button" className="pop-card" data-popcity="Chennai" onClick={() => openCity("Chennai")} aria-pressed="false" style={{background: "linear-gradient(145deg,#3d362d,#1e1b18)"}}><img src="/images/cities/chennai.webp" alt="Shore Temple heritage landmark near Chennai" loading="lazy" decoding="async" /><span className="pop-badge pop-soon">Coming soon</span><span className="pop-overlay"><span className="pop-city">CHENNAI</span><span className="pop-count">Join waitlist</span></span></button></div>
+<div className="pop-grid">{popularCities.map(({ city, landmark, background }) => <button
+  key={city.slug} type="button" className="pop-card" data-popcity={city.name}
+  disabled={summary.isPending && city.slug !== 'pune'} onClick={() => openCity(city)}
+  aria-pressed={city.slug === 'pune'} style={{background: 'linear-gradient(145deg,' + background + ')'}}>
+  <img src={'/images/cities/' + city.slug.replace('_', '-') + '.webp'} alt={landmark} loading="lazy" decoding="async" />
+  <span className={'pop-badge ' + (isLive(city.slug) ? 'pop-live' : 'pop-soon')}>{cityStatus(city.slug)}</span>
+  <span className="pop-overlay"><span className="pop-city">{city.name.toUpperCase()}</span>
+    <span className="pop-count">{liveCount(city.slug)}</span>
+  </span>
+</button>)}</div>
 </section>
-<FeaturedSection city={cities.pune} query={pune} onOpen={openFeaturedListing}/>
-{showBengaluru && <FeaturedSection city={cities.bengaluru} query={bengaluru} onOpen={openFeaturedListing}/>}
-{showHyderabad && <FeaturedSection city={cities.hyderabad} query={hyderabad} onOpen={openFeaturedListing}/>}
+{featuredCities.map((city, index) => <FeaturedSection key={city.slug} city={city} query={featured[index]!} onOpen={openFeaturedListing}/>)}
 <Flatmates query={flatmates} />
 <section className="lower-band" id="buddies" aria-labelledby="buddiesHeading">
     <div className="inside split-layout"><div className="editor-rail"><div>

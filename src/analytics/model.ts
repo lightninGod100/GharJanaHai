@@ -1,3 +1,5 @@
+import { findCity } from '../cities'
+
 const dayMs = 86_400_000
 const hourMs = 3_600_000
 const refreshOffset = 450_000
@@ -105,7 +107,7 @@ export function labelFor(key: string) {
     published: 'Published', signups: 'Signups', source_link_missing: 'Missing source link',
     total: 'Total live', added: 'Added', removed: 'Removed (churned)',
   }
-  return labels[key] ?? key.replace(/(^|[_-])(\w)/g, (_, separator: string, letter: string) =>
+  return labels[key] ?? findCity(key)?.name ?? key.replace(/(^|[_-])(\w)/g, (_, separator: string, letter: string) =>
     (separator ? ' ' : '') + letter.toUpperCase())
 }
 

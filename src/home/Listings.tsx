@@ -1,7 +1,7 @@
 import { Bone, Repeat } from '../components/Skeleton'
 import { formatBhk, formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { queryOptions, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ProtectedLink } from '../auth/ProtectedLink'
 import { categories, fetchCatalog, fetchDetail, formatCatalogDate, formatMoney, precisionLabel, PUNE_EXTENT, type Card } from '../discover/catalog'
@@ -9,8 +9,8 @@ import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { photoURL } from '../connect/data'
 import { cities, type CityConfig } from '../cities'
 
-function useVacancies(city: CityConfig, category: 'room' | null, limit: number, enabled = true) {
-  return useQuery({ queryKey: ['home','vacancies',city.slug,category,limit,true], enabled, queryFn: async ({signal}) => {
+function vacancyOptions(city: CityConfig, category: 'room' | null, limit: number, enabled = true) {
+  return queryOptions({ queryKey: ['home','vacancies',city.slug,category,limit,true], enabled, queryFn: async ({signal}) => {
     const cards: Card[] = []
     let cursor: Awaited<ReturnType<typeof fetchCatalog>>['next_cursor'] = null
     let pages = 0
@@ -68,15 +68,15 @@ function ListingCard({card, edge, visible, onOpen}: {card: Card; edge?: string; 
   </article>
 }
 
-export function useFeatured(city: CityConfig, enabled = true) {
-  return useVacancies(city, null, 10, enabled)
+export function featuredOptions(city: CityConfig, enabled = true) {
+  return vacancyOptions(city, null, 10, enabled)
 }
 
 export function useFlatmates() {
-  return useVacancies(cities.pune, 'room', 12)
+  return useQuery(vacancyOptions(cities.pune, 'room', 12))
 }
 
-export function Featured({city, query, onOpen}: {city: CityConfig; query: ReturnType<typeof useFeatured>; onOpen: (card: Card, trigger: HTMLElement) => void}) {
+export function Featured({city, query, onOpen}: {city: CityConfig; query: UseQueryResult<Card[]>; onOpen: (card: Card, trigger: HTMLElement) => void}) {
   const suffix = city.slug === 'pune' ? '' : '-' + city.slug
   const cards = query.data ?? []
   const total = cards.length + (cards.length > 0 ? 1 : 0)
@@ -119,9 +119,9 @@ export function Featured({city, query, onOpen}: {city: CityConfig; query: Return
         <h3>{city.slug === 'pune' ? 'See all Pune homes' : 'View all in ' + city.name}</h3>
         <span>Explore {city.name} &rarr;</span>
       </Link>}
-      {!cards.length && <p className="empty">{query.isError ? 'Homes could not be loaded.' : 'No priced homes available.'}</p>}
     </div></div>
     <button className="car-arrow car-next" hidden={current >= max} onClick={() => step(1)} aria-label="More properties">→</button>
+    {query.isError && <p className="empty" role="alert">Homes could not be loaded.</p>}
   </div>
 }
 

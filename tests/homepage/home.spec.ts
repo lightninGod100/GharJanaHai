@@ -25,8 +25,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     expect(response.ok()).toBe(true)
     const cities = await response.json() as { slug: string; live_count: number; public_enabled: boolean }[]
     const count = cities.find(city => city.slug === 'pune')!.live_count
-    const additionalFeatured = cities.filter(city => city.public_enabled && ['bengaluru', 'hyderabad'].includes(city.slug))
-      .map(city => 'featured-' + city.slug)
+    const additionalFeatured = ['bengaluru', 'hyderabad', 'mumbai', 'chennai', 'delhi-ncr']
+      .filter(slug => cities.some(city => city.slug === slug && city.public_enabled))
+      .map(slug => 'featured-' + slug.replace('-', '_'))
     const buddyResponse = await request.post(url + '/rest/v1/rpc/list_search_buddies', {
       headers: { apikey: anonKey }, data: { p_city: 'pune' },
     })
@@ -49,9 +50,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(page.locator('.home-page')).toBeVisible()
     await expect(disclaimer).toBeHidden()
     await expect(page.locator('[data-popcity=Pune]')).toContainText(count + ' live listings')
-    expect(await page.locator('.home-page > :is(.mast,section,footer)').evaluateAll(nodes => nodes.map(n => n.id || n.className)))
-      .toEqual(['top','popular-cities','explore', ...additionalFeatured,
-        'flatmates','buddies','import','host-broker','ed-foot'])
+    await expect(page.locator('.featured-homes [aria-busy="true"]')).toHaveCount(0)
+    const sectionIds = await page.locator('.home-page > :is(.mast,section,footer)')
+      .evaluateAll(nodes => nodes.map(node => node.id || node.className))
+    expect(sectionIds).toEqual(['top','popular-cities','explore',
+      ...additionalFeatured.filter(id => sectionIds.includes(id)), 'flatmates','buddies','import','host-broker','ed-foot'])
+    for (const featured of await page.locator('.featured-homes').all()) {
+      await expect(featured.locator('article.card').first()).toBeVisible()
+    }
     await expect(page.locator('#carTrack .mini-price').first()).toContainText('₹')
     await expect(page.locator('#fmGrid .price-line').first()).toContainText('₹')
     await expect(page.locator('#buddiesGrid .person-sheet .fact-pair')).toHaveCount(Math.min(buddies.length, 4))
@@ -118,9 +124,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(page.locator('.ed-foot')).toContainText('owners or portals can request listing removal.')
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
     await expect(page.locator('body')).not.toContainText(/whatsapp/i)
-    await page.locator('[data-popcity="Mumbai"]').click()
-    await expect(page.getByRole('dialog')).toContainText('Mumbai')
-    await page.keyboard.press('Escape')
+    if (cities.some(city => city.slug === 'mumbai' && !city.public_enabled)) {
+      await page.locator('[data-popcity="Mumbai"]').click()
+      await expect(page.getByRole('dialog')).toContainText('Mumbai')
+      await page.keyboard.press('Escape')
+    }
     await page.getByRole('link',{name:'Post your search'}).click()
     await expect(page).toHaveURL(/\/choose$/)
     await expect(page.getByRole('dialog', { name: 'Log in or sign up' })

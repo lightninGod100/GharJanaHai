@@ -1,3 +1,4 @@
+import { cityConfigs } from '../cities'
 import { Bone, LoadingStatus } from '../components/Skeleton'
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -17,7 +18,8 @@ const GENDER_OPTIONS: { value: GenderOption; label: string }[] = [
   { value: 'prefer_not_to_say', label: 'Prefer not to say' },
 ]
 
-const ACCOUNT_CITIES = ['Pune', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Delhi NCR', 'Chennai'] as const
+const ACCOUNT_CITIES = cityConfigs.map(({ name }) => name)
+const supportedCities = new Intl.ListFormat('en-IN').format(ACCOUNT_CITIES)
 
 type AccountProfile = {
   full_name: string | null
@@ -134,7 +136,7 @@ function AccountSettings({
                     {draft.default_city && !ACCOUNT_CITIES.some(city => city === draft.default_city) && <option>{draft.default_city}</option>}
                     {ACCOUNT_CITIES.map(city => <option key={city}>{city}</option>)}
                   </select>
-                  <small id="astra-city-note">Pune is live today.</small>
+                  <small id="astra-city-note">Explore listings in {supportedCities}.</small>
                 </label>
               </fieldset>
             </div>

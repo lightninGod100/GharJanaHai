@@ -4,7 +4,7 @@ import { formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, NavLink, useSearchParams } from 'react-router-dom'
-import { cities, type CitySlug } from '../cities'
+import { cities, findCity, type CitySlug } from '../cities'
 import { platforms, type Platform } from '../discover/catalog'
 import { curationKey, getIncompleteIngest, getQueue, isCurator, reportOptions, resolveReport, type QueueCursor, type QueueItem, type QueueStatus } from './data'
 import { categoryLabel, flagLabel, httpsUrl, postedLabel, rentLabel } from './presentation'
@@ -44,8 +44,8 @@ export function CuratorQueue({ owner }: { owner: string }) {
   const q = params.get('q') ?? ''
   const selectedPlatform = params.get('platform') ?? ''
   const platform = Object.hasOwn(platforms, selectedPlatform) ? selectedPlatform as Platform : undefined
-  const selectedCity = params.get('city') ?? ''
-  const city = Object.hasOwn(cities, selectedCity) ? selectedCity as CitySlug : undefined
+  const selectedCity = params.get('city')
+  const city = findCity(selectedCity)?.slug
   const flag = params.get('flag') ?? ''
   const showTest = params.get('show_test') === '1'
   const [input, setInput] = useState({ urlValue: q, value: q })
