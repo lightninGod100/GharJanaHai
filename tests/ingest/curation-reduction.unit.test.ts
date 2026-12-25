@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { fetchPortalSearch, type StructuredExtraction } from '../../supabase/functions/_shared/ingest/connectors.ts'
 import { createIngestPollHandler, createIngestProcessor } from '../../supabase/functions/_shared/ingest/runner.ts'
 import { probeListing, recheckPendingIngest } from '../../supabase/functions/_shared/ingest/listing-quality.ts'
-import { isCommercialPortalListing, isRentalRelevant, noBrokerJunk, parseSourceRent, rentInSource, safetyFlags } from '../../supabase/functions/_shared/ingest/normalize.ts'
+import { isCommercialPortalListing, isRentalRelevant, noBrokerJunk, parseSourceRent, rentInSource, safetyFlags, sourceRentEvidence } from '../../supabase/functions/_shared/ingest/normalize.ts'
 
 const noBroker = 'https://www.nobroker.in/property/pg/detail'
 const telegram = 'https://t.me/pune_rentals/42'
@@ -42,6 +42,54 @@ describe('curation verification signals', () => {
 })
 
 describe('rent and property type evidence', () => {
+  it.each([
+    ['💰 *Rent:* ₹36,000/month 🔧 *Maintenance:* ₹2,000/month', 36000, null],
+    ['**Rent:** 12,500', 12500, null],
+    ['_Rent:_ 18k', 18000, null],
+    ['₹10K Rent in Sector 57', 10000, null],
+    ['23,000 rent 3 BHK Sector 134 Noida', 23000, null],
+    ['💵 भाडे - 2500', 2500, null],
+    ['◾️ भाडे - around 3000 with light bill', 3000, null],
+    ['भाडे - 1920 rs +lightbiil (per person)', 1920, null],
+    ['💵 भाडे - 16500÷5=3300+electricity', 3300, 3300],
+    ['◾️ भाडे - total 18400÷7(2629)', 2629, 2629],
+    ['Rent: 16,000Househelp+Cook: 5,000', 16000, null],
+    ['LOCATED AT RAJOURI GARDEN,GATED COMMUNITY @30,000 NEGOTIABLE.', 30000, 30000],
+    ['2bhk fullyfurnished flat available near saket metro ... ,,,,34k asking', 34000, 34000],
+    ['1RK Saket 14k', 14000, 14000],
+    ['- rent: 9k/month\nDeposit: ₹30k\nHousehelp 2k\nCook 1k\nMaid 3k\nElectricity 1k\nWifi 1k\nWi-fi 1k\nWater 1k\nLightbill 1k\nLight bill 1k\nSetup 2k\nShifting 3k\nMove-in 4k', 9000, 9000],
+  ])('confirms the source amount in %s', (source, amount, knownRent) => {
+    expect(sourceRentEvidence(source, knownRent)).toEqual({ amount, ambiguous: false })
+  })
+
+  it.each([
+    ['Front side room 13k back side 12k', 13000],
+    ['Single 14k / Double 9k', 14000],
+    ['1 RK Starting ₹15K+, 1 BHK Starting ₹30K+', 15000],
+    ['15k-20k', 15000],
+    ['15k to 20k', 20000],
+    ['₹18,000/₹20,000', 18000],
+    ['15,000-20,000 rent', 20000],
+    ['1RK in Saket @14,000 / 16,000 negotiable', 14000],
+    ['भाडे - 16500÷5=3300 / 4k', 3300],
+  ])('keeps competing source prices ambiguous in %s', (source, knownRent) => {
+    expect(sourceRentEvidence(source, knownRent)).toEqual({ amount: null, ambiguous: true })
+  })
+
+  it.each([
+    ['1RK available in Saket\nMaintenance ₹3k/month\nDeposit ₹30k\nCook ₹2k', 3000],
+    ['1RK in Saket. Deposit @30,000 negotiable', 30000],
+    ['1RK in Saket. Setup: @10,000 negotiable', 10000],
+    ['1RK in Saket. PIN code: 110017', 110017],
+    ['1RK in Saket 110017', 110017],
+    ['1RK in Saket. Rent on request', 14000],
+    ['Located at Rajouri Garden @30,000 negotiable', 31000],
+    ['भाडे - 16500÷5=3300', 16500],
+    ['भाडे - 16500÷5=3500', 3500],
+  ])('does not confirm an unsupported extracted amount in %s', (source, knownRent) => {
+    expect(parseSourceRent(source, knownRent)).toBeNull()
+  })
+
   it.each([['𝟏𝟓𝟎𝟎𝟎', 15000], ['𝟭𝟱,𝟬𝟬𝟬', 15000], ['Rs30k', 30000], ['Rs.30k', 30000], ['₹30k', 30000], ['₹36.000', 36000], ['₹30.5k', 30500]])('confirms %s as %i', (text, rent) => {
     expect(rentInSource(text, rent)).toBe(true)
   })
@@ -357,8 +405,27 @@ describe('sale-only ingest', () => {
   })
 
   it.each([
+    ['💰 *Rent:* ₹36,000/month 🔧 *Maintenance:* ₹2,000/month', 36000],
+    ['💵 भाडे - 16500÷5=3300+electricity', 3300],
+    ['Rent: 16,000Househelp+Cook: 5,000', 16000],
+  ])('clears rent confirmation in fresh structured ingest for %s', async (suffix, rent) => {
+    const item = await capture('2 BHK flat for rent in Kharadi\n' + suffix, true, {
+      ...portalRental, charges: [{ type: 'rent', state: 'amount', amount_inr: rent }],
+    })
+    expect(item).toMatchObject({ stage: 'queued', rent_inr: rent })
+    expect(item.flags).not.toContain('rent_unconfirmed')
+  })
+
+  it.each([
     ['25000-30000 per month', 30000],
     ['Rent 12000 single, 8000 double', 12000],
+    ['Front side room 13k back side 12k', 13000],
+    ['1 RK Starting ₹15K+, 1 BHK Starting ₹30K+', 15000],
+    ['15k to 20k', 20000],
+    ['₹18,000/₹20,000', 18000],
+    ['Deposit ₹30k\nMaintenance ₹2k/month\nCook ₹1k', 1000],
+    ['Pin code: 411014', 411014],
+    ['Rent on request', 14000],
     ['Maintenance ₹3000 per month', 3000],
     ['411014', 411014],
     ['Rent ₹999', 999],

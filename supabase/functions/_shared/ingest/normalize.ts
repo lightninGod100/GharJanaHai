@@ -137,7 +137,7 @@ export function isPublishableRent(rent: unknown): rent is number {
 
 export function rentInSource(text: string, rent: number) {
   if (!isPublishableRent(rent)) return false
-  for (const [, value, thousands] of phoneText(text).matchAll(sourceAmount)) {
+  for (const [, value, thousands] of rentText(text).matchAll(sourceAmount)) {
     if (rentAmount(value!, thousands) === rent) return true
   }
   return false
@@ -152,53 +152,92 @@ const monthlyRent = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + 
 const rentRange = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + price +
   String.raw`[ \t]*(?:[-\u2013\u2014/]|\bor\b|\bto\b)[ \t]*(?:` + currency + ')?' + price, 'gi')
 
-const rentLabel = /\brent[ \t]*(?:is[ \t]+)?[:=-]?[ \t]*$/i
+const rentLabelEnding = String.raw`[ \t]*(?:is\b[ \t]*)?[:=\-–—]?[ \t]*(?:(?:about|around|approx(?:imately)?|total)\b[ \t]*)?`
+const rentLabel = new RegExp(String.raw`(?:\brent\b|${marathiRent.source})` + rentLabelEnding + '$', 'iu')
+const rentSuffix = /^[ \t]+rent\b(?![ \t]+(?:deposit|advance|agreement|receipts?)\b)/i
+const sharedRent = new RegExp(marathiRent.source + rentLabelEnding + price +
+  String.raw`[ \t]*÷[ \t]*(\d+)[ \t]*(?:=[ \t]*${price}|\([ \t]*${price}[ \t]*\))`, 'giu')
 const monthlySuffix = /^[ \t]*(?:\/\s*(?:mo(?:nth)?|mth)|per\s+month|monthly|pm)\b/i
 const sharingSuffix = /^[ \t]*\(?[ \t]*(?:(?:for|per)\s+)?(?:single|double|triple|twin)(?:\s+(?:sharing|occupancy))?[ \t]*(?=$|[),;./\-–—]|\band\b)/i
 const sharingLabel = /\b(?:single|double|triple|twin)(?:\s+(?:sharing|occupancy))?[ \t]*[:=-]?[ \t]*$/i
-const charge = String.raw`(?:maintenance|maint|token|security[ \t]+deposit|security(?![ \t]+deposit\b)|deposit|electricity|brokerage|commission|advance|sale price|pin[ -]?code)`
-const chargeQualifier = String.raw`(?:[ \t]+(?:amount|charges?|fees?|bill|is|of|about|around|approx(?:imately)?|costs?|monthly)){0,3}`
-const chargeLabel = new RegExp(String.raw`\b` + charge + String.raw`\b\.?` + chargeQualifier + String.raw`[ \t]*[:=-]?[ \t]*$`, 'i')
+const chargeName = String.raw`(?:maintenance|maint|token|security[ \t]+deposit|security(?![ \t]+deposit\b)|deposit|electricity|brokerage|commission|advance|sale price|pin[ -]?code|house[ -]?help|cooks?|maids?|wi-?fi|water|light[ -]?bi[li]l|set[ -]?up|shifting|move[ -]?in)\b`
+const charge = chargeName + String.raw`(?:[ \t]*\+[ \t]*` + chargeName + ')*'
+const chargeQualifier = String.raw`(?:[ \t]+(?:amount|charges?|fees?|bill|is|of|about|around|approx(?:imately)?|costs?|monthly|asking|price)){0,3}`
+const chargePricePrefix = String.raw`\.?` + chargeQualifier + String.raw`[ \t]*(?:[:=-][ \t]*)?@?[ \t]*`
+const chargeLabel = new RegExp(String.raw`\b` + charge + chargePricePrefix + '$', 'i')
+const chargeAmountStart = chargePricePrefix + '(?:' + currency + String.raw`)?\d`
 // A charge label that introduces another amount starts a new clause.
-const chargeSuffix = new RegExp(String.raw`^[ \t]*(?:[%:-]\s*)?(?:for\s+)?` + charge +
-  String.raw`\b(?![ \t]+(?:applies|extra|included|separate)\b)(?!\.?` + chargeQualifier +
-  String.raw`[ \t]*[:=-]?[ \t]*(?:₹|rs\.?|inr)?[ \t]*\d)`, 'i')
+const chargeSuffix = new RegExp(String.raw`^[ \t]*(?:[%:-]\s*)?(?:for\s+(?:the\s+)?)?` + charge +
+  String.raw`(?![ \t]*\+[ \t]*` + chargeName + String.raw`)(?![ \t]+(?:applies|extra|included|separate)\b)(?!` +
+  chargeAmountStart + ')', 'i')
+const attachedCharge = new RegExp(String.raw`(?<=\d)(?=` + charge + chargeAmountStart + ')', 'gi')
 const currencyMarker = new RegExp('^' + currency, 'i')
 const currencySuffix = /^[ \t]*(?:rs|inr)\b/i
+
+function rentText(text: string) {
+  return phoneText(text).replace(indianPhone, ' ').replace(/https?:\/\/\S+/g, ' ')
+    .replace(/[*_]+/g, ' ').replace(/(?<![\d,]),{2,}/g, ' ').replace(attachedCharge, ' ')
+}
+
+function contextualPrice(line: string, prefix: string, suffix: string) {
+  const hasHousing = housing.test(line)
+  return (/@[ \t]*$/.test(prefix) && (hasHousing || /^[ \t]*negotiable\b/i.test(suffix))) ||
+    (hasHousing && /^[ \t]+asking\b/i.test(suffix))
+}
 
 export function sourceRentEvidence(text: string, knownRent: number | null = null) {
   const ambiguous = { amount: null, ambiguous: true }
   const explicit = new Set<number>()
   const quoted = new Set<number>()
-  for (const line of phoneText(text).replace(indianPhone, ' ').replace(/https?:\/\/\S+/g, ' ').split('\n')) {
-    for (const range of line.matchAll(rentRange)) {
+  const contextual = new Set<number>()
+  for (const sourceLine of rentText(text).split('\n')) {
+    for (const range of sourceLine.matchAll(rentRange)) {
       const [quote, low, lowUnit, high, highUnit] = range
-      const prefix = line.slice(0, range.index)
-      const suffix = line.slice(range.index + quote.length)
+      const prefix = sourceLine.slice(0, range.index)
+      const suffix = sourceLine.slice(range.index + quote.length)
       if (chargeLabel.test(prefix) || chargeSuffix.test(suffix)) continue
       if (!lowUnit && !highUnit && !/[\u20b9]|\b(?:rs|inr)/i.test(quote) &&
-        !rentLabel.test(prefix) && !monthlySuffix.test(suffix) && !currencySuffix.test(suffix) && !sharingSuffix.test(suffix)) continue
+        !rentLabel.test(prefix) && !rentSuffix.test(suffix) && !monthlySuffix.test(suffix) && !currencySuffix.test(suffix) &&
+        !sharingSuffix.test(suffix) && !contextualPrice(sourceLine, prefix, suffix)) continue
       const left = rentAmount(low!, lowUnit ?? (Number(low) < 100 ? highUnit : undefined))
       const right = rentAmount(high!, highUnit)
       if (left >= 1000 && right >= 1000 && left !== right) return ambiguous
     }
+    // Corroborate the stated share and keep the total and divisor out of the price scan.
+    let unconfirmedShare = false
+    const line = sourceLine.replace(sharedRent, (_, total, totalUnit, people, equal, equalUnit, grouped, groupedUnit) => {
+      const share = rentAmount(equal ?? grouped, equalUnit ?? groupedUnit)
+      if (knownRent === share && isPublishableRent(share) && share === Math.round(rentAmount(total, totalUnit) / Number(people))) {
+        explicit.add(share)
+      } else {
+        unconfirmedShare = true
+      }
+      return ' '
+    })
+    if (unconfirmedShare) return ambiguous
     for (const match of line.matchAll(sourceAmount)) {
       const [quote, amount, unit] = match
       const prefix = line.slice(0, match.index)
       const suffix = line.slice(match.index + quote.length)
       if (chargeLabel.test(prefix) || chargeSuffix.test(suffix)) continue
       const rent = rentAmount(amount!, unit)
-      if (rentLabel.test(prefix) || monthlySuffix.test(suffix) || sharingSuffix.test(suffix) || sharingLabel.test(prefix)) {
+      const barePinShape = /^\d{6}$/.test(quote)
+      if (rentLabel.test(prefix) || (!barePinShape && rentSuffix.test(suffix)) || monthlySuffix.test(suffix) ||
+        sharingSuffix.test(suffix) || sharingLabel.test(prefix)) {
         explicit.add(rent)
       } else if (unit || currencyMarker.test(quote) || currencySuffix.test(suffix)) {
         quoted.add(rent)
+      } else if (!barePinShape && isPublishableRent(rent) && contextualPrice(line, prefix, suffix)) {
+        contextual.add(rent)
       }
     }
   }
-  if (explicit.size > 1 || quoted.size > 1) return ambiguous
-  if (knownRent !== null && quoted.has(knownRent) && explicit.size && !explicit.has(knownRent)) return ambiguous
-  const amounts = explicit.size ? explicit : quoted
-  return { amount: amounts.values().next().value ?? null, ambiguous: false }
+  const alternatives = new Set([...quoted, ...contextual])
+  if (explicit.size > 1 || alternatives.size > 1) return ambiguous
+  if (knownRent !== null && alternatives.has(knownRent) && explicit.size && !explicit.has(knownRent)) return ambiguous
+  const amount = explicit.values().next().value ?? quoted.values().next().value ??
+    (knownRent !== null && contextual.has(knownRent) ? knownRent : null)
+  return { amount, ambiguous: false }
 }
 
 export function parseSourceRent(text: string, knownRent: number | null = null) {
