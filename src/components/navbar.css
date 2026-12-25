@@ -106,8 +106,9 @@
   transition: height 0.34s var(--o1-ease);
 }
 
-.ghj-nav-root[data-nav-surface='hero'] .o1-inner {
-  width: min(88%, 1280px);
+.ghj-nav-root[data-nav-surface='hero'] .o1-inner,
+.buddies-page .ghj-nav-root .o1-inner {
+  width: var(--home-rail-width);
 }
 
 :is(.explore-page, .skel-explore) .ghj-nav-root .o1-inner {

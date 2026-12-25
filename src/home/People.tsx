@@ -1,5 +1,4 @@
 import { Link } from 'react-router-dom'
-import { findCity } from '../cities'
 import { useSignIn } from '../auth/useSignIn'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -92,25 +91,41 @@ export function BuddyModeBadge({mode}: {mode: SeekerMode}) {
   return <span className="buddy-mode">{seekerModeLabels[mode] ?? seekerModeLabels.team_up}</span>
 }
 
-export function BuddyProfileCard({buddy: b, onConnect, showCity = false}: {
-  buddy: BuddyCard; onConnect: (buddy: BuddyCard) => void; showCity?: boolean
+export function BuddyCardActions({ buddy, onConnect, directory = false }: {
+  buddy: BuddyCard; onConnect: (buddy: BuddyCard) => void; directory?: boolean
+}) {
+  if (buddy.source_url) {
+    const source = buddy.source_label || 'From social media'
+    const shortSource = /reddit/i.test(source) ? 'Reddit' : /facebook/i.test(source) ? 'Facebook' : source
+    return <>
+      <span className="private-note" title={directory ? source : undefined}>{directory ? shortSource : source}</span>
+      <a className="people-action" href={buddy.source_url} target="_blank" rel="noopener noreferrer">
+        {directory ? 'Open original post ↗' : 'View post ↗'}
+      </a>
+    </>
+  }
+  return <>
+    <span className="private-note" data-direct={directory || undefined}>{directory ? 'Direct' : 'Phone stays private'}</span>
+    <button type="button" className="people-action" disabled={buddy.is_owner || !!buddy.connection_state}
+      onClick={() => onConnect(buddy)}>
+      {buddy.is_owner ? 'Your search' : buddy.connection_state ?? 'Connect'}
+    </button>
+  </>
+}
+
+function BuddyProfileCard({buddy: b, onConnect}: {
+  buddy: BuddyCard; onConnect: (buddy: BuddyCard) => void
 }) {
   return <article className="person-sheet">
       <div className="person-top"><BuddyAvatar buddy={b}/>
         <div><h3 className="person-name">{b.display_name}</h3><p className="role-line">{b.role_blurb}</p></div></div>
       <div className="buddy-area">
-        <p className="buddy-meta"><BuddyModeBadge mode={b.seeker_mode} />{showCity && <span>{findCity(b.city_slug)?.name ?? b.city_slug}</span>}</p>
+        <p className="buddy-meta"><BuddyModeBadge mode={b.seeker_mode} /></p>
         <ul className="area-list" aria-label="Preferred areas">{b.preferred_areas.map(a => <li key={a}>{a}</li>)}</ul>
       </div>
       <dl className="fact-pair"><div><dt>Budget / person</dt><dd>{formatBuddyBudget(b)}</dd></div><div><dt>Move-in</dt><dd>{b.move_in}</dd></div></dl>
       <ul className="traits" aria-label="Preferences">{b.tags.map(t => <li key={t}>{t}</li>)}</ul>
-      <div className="person-end">{b.source_url ? <>
-        <span className="private-note">{b.source_label || 'From social media'}</span>
-        <a className="people-action" href={b.source_url} target="_blank" rel="noopener noreferrer">{showCity ? 'Open original post ↗' : 'View post ↗'}</a>
-      </> : <>
-        <span className="private-note">Phone stays private</span><button className="people-action" disabled={b.is_owner || !!b.connection_state} onClick={() => onConnect(b)}>
-          {b.is_owner ? 'Your search' : b.connection_state ?? 'Connect'}</button>
-      </>}</div>
+      <div className="person-end"><BuddyCardActions buddy={b} onConnect={onConnect} /></div>
     </article>
 }
 

@@ -16,6 +16,15 @@
   --accent: #9e4316;
   --paper: #fffefa;
   --line: #dcded4;
+  --home-rail-width: min(88%, 1280px);
+}
+
+@media (max-width: 1130px) {
+  :root { --home-rail-width: 92%; }
+}
+
+@media (max-width: 660px) {
+  :root { --home-rail-width: calc(100% - 36px); }
 }
 
 * { box-sizing: border-box; }

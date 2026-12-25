@@ -53,6 +53,31 @@ async function call<T>(name: string, args: Record<string, unknown>, signal?: Abo
 export const listSearchBuddies = (city = 'pune', mode?: SeekerMode, signal?: AbortSignal) =>
   call<BuddyCard[]>('list_search_buddies', { p_city: city, p_mode: mode ?? null }, signal)
 
+export type BuddySort = 'newest' | 'budget-asc' | 'budget-desc'
+
+type BuddyPageCursor = {
+  scope: Record<string, string | number | null>
+  sort_budget: number
+  created_at: string
+  id: string
+}
+
+export type BuddyPageQuery = {
+  city: string
+  mode: SeekerMode | null
+  area: string
+  gender: 'female' | 'male' | null
+  max_budget: number | null
+  sort: BuddySort
+  page_size: number
+  cursor: BuddyPageCursor | null
+}
+
+export type BuddyPage = { items: BuddyCard[]; total: number; next_cursor: BuddyPageCursor | null }
+
+export const listSearchBuddiesPage = (query: BuddyPageQuery, signal?: AbortSignal) =>
+  call<BuddyPage>('list_search_buddies_page', { p_query: query }, signal)
+
 export const postSearchBuddy = (input: BuddyInput) =>
   call<{ id: string }>('post_search_buddy', { p_input: input })
 

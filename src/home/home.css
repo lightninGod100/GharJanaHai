@@ -14,7 +14,7 @@ button:active{transform:scale(.97)}
 :focus-visible{outline:3px solid #da8615;outline-offset:3px}
 svg{flex:none;width:19px;height:19px;vertical-align:middle}
 [hidden]{display:none!important}
-.wrap{width:min(88%,1280px);margin:auto}
+.wrap{width:var(--home-rail-width);margin:auto}
 header,nav,.between,.brand,.actions,footer,.bar,.prices,.tray,.notify{display:flex;align-items:center;gap:24px}
 header,.between,footer,.tray{justify-content:space-between}
 header{height:84px;font-size:14px;font-weight:600;position:relative;z-index:4}
@@ -102,7 +102,7 @@ td,th{padding:14px 10px;border-bottom:1px solid var(--line);min-width:144px;vert
 th{background:white;position:sticky;left:0;min-width:100px}
 @media(max-width:1130px){
 .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:32px}
-.wrap{width:92%}nav,.actions{gap:16px}
+nav,.actions{gap:16px}
 }
 @media(max-width:850px){
 header{height:68px}.brand{font-size:20px}.brand svg{width:30px}
@@ -112,7 +112,6 @@ nav.open{display:flex;position:absolute;top:95%;right:0;background:white;color:v
 .import{grid-template-columns:1fr;gap:26px;padding:26px}
 }
 @media(max-width:660px){
-.wrap{width:calc(100% - 36px)}
 h2{font-size:25px}.intro p{font-size:15px;margin:14px 0 20px}
 .tabs{gap:0;font-size:12px;justify-content:space-between;width:100%}
 .tabs button{padding:10px 8px}

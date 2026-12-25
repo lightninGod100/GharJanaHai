@@ -583,10 +583,26 @@ Following locked single-screen HTML templates, Codex ported all seven screens on
 
 - Explore supports URL-synced category, locality and furnishing selections. Localities match any selected term, commute destinations remain independently removable, and Not stated includes listings with NULL furnishing.
 - The additive discover migration accepts older scalar requests and scopes new cursors to the category selection and furnishing filter. A rollback-only suite on disposable PostgreSQL 17.5 with PostGIS verified combined filters, validation and pagination as anon.
-- Local verification passed with 33 focused Vitest tests, three Chromium control checks at 1440 px and 390 px, typecheck, build and diff checks. Migration `20261226010000` is live on hosted Supabase.
+- Local verification passed with 33 focused Vitest tests, three Chromium control checks at 1440 px and 390 px, typecheck, build and diff checks. The rollout report confirms `20261226010000_discover_multiselect_category_furnishing.sql` is live on hosted Supabase.
 
 ### Server-side Explore location filtering
 
-- Discover applies normalized Location selections to cards, pins, first-page totals, and cursor scope. The partial index covers ingest URLs with phone hashes for the contact filter.
+- Discover OR-matches normalized Location selections at word starts and applies the same filter to cards, pins, first-page totals, and cursor scope. The partial index covers ingest URLs with phone hashes for the contact filter.
 - Rollback-only SQL suites passed as anon on local PostgreSQL 17.5 with PostGIS 3.5.3. They covered OR matching, exact totals, pagination, location boundaries and aliases, input validation, contact eligibility, and unstated furnishing for directory PGs. The catalog reader retained its grants and could use the partial index in a local query plan.
-- Typecheck, production build, changed-file ESLint, and 35 focused Vitest tests passed. Vite reported its chunk-size warning. Migration `20261226020000` is pending push.
+- Typecheck, production build, changed-file ESLint, and 35 focused Vitest tests passed. Vite reported its chunk-size warning. The rollout report confirms `20261226020000_discover_locations_and_contact_index.sql` is live on hosted Supabase.
+
+### Astra-A Buddies directory
+
+- Ported the approved Astra-A design to `/buddies` with a solid-white canvas, skyline, compact filters, and a responsive grid that reaches four columns. The grid uses a `24px` row gap. The layout check reported a `0px` edge difference against the Homepage rail. Cards offer `Open original post ↗` for social posts and `Connect` for direct posts.
+- Ten focused Chromium tests passed across the directory, search composer, and Home. A local preview check found zero horizontal overflow and verified Navbar alignment at 21 widths from 320 to 1440 px. The hosted dev check exercised guest sign-in, ownership, the Connect modal, and pending and accepted states for one disposable search and then deleted it.
+- Typecheck, the production build, changed-file ESLint, eight focused Vitest tests, and diff checks passed. Vite reported its existing chunk-size warning. The frontend is ready for local preview.
+
+### Buddies pagination and loading skeletons
+
+- `list_search_buddies_page` returns 24 searches at a time with keyset cursors and the exact matching total. An `IntersectionObserver` fetches the next page near the end of the grid. Matching subgrid card skeletons cover the initial load and later pages. Home uses the original RPC.
+- Four Chromium directory tests passed against disposable PostgreSQL 17.5 through a loopback RPC adapter. The rollback-only SQL suite passed for filters, exact totals, invalid cursors, and all three sort orders. The rollout report lists the hosted push of `20261226030000_search_buddies_pagination.sql` as in progress.
+- Typecheck, build, changed-file ESLint, 38 focused Vitest tests, and diff checks passed. Full ESLint flagged an existing unnecessary escape in `supabase/functions/_shared/ingest/richness.ts`. Vite reported its existing chunk-size warning.
+
+### Product decisions and engineering lessons
+
+- [LEARNING.md](LEARNING.md) records the partial-page filtering and subgrid spacing lessons. [DESIGN-DECISIONS.md](DESIGN-DECISIONS.md) summarizes cost and pin transparency, Direct-first discovery, Explore filters, Buddies, and six-city ingest.
