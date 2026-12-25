@@ -182,34 +182,41 @@ export async function recheckPendingIngest(
 
     const parsedRent = parseSourceRent(text, knownRent)
     if ((knownRent !== null && knownRent > 500000) || !isPublishableRent(parsedRent)) return 'kept_pending'
-    const storedDate = row.date_from_connector === true && typeof row.posted_at === 'string' ? row.posted_at : null
-    if (/^(?:www\.)?facebook\.com$/.test(host) && !storedDate) return 'kept_pending'
     if (flags.includes('source_unverified') && kind !== 'tg_channel' && kind !== 'portal_search') return 'kept_pending'
+    // The extension captured the post directly. Server probes can hit a login wall.
+    const skipSourceFetch = kind === 'chrome_push'
+    const storedDate = (row.date_from_connector === true || skipSourceFetch) && typeof row.posted_at === 'string'
+      ? row.posted_at : null
+    const allowDateEstimate = row.allow_date_estimate === true || (skipSourceFetch && flags.includes('date_estimated'))
 
-    if (blockedHosts.has(host)) return 'kept_pending'
-    if (probed) await new Promise(resolve => setTimeout(resolve, probeDelay))
-    signal?.throwIfAborted()
-    probed = true
-    const source = await probeListing(url, fetcher, text)
-    signal?.throwIfAborted()
-    if (source.blocked) blockedHosts.add(host)
-    if (source.confirmedRemoval) {
-      return apply({ p_dismiss_reason: 'recheck_source_gone' })
+    let date = storedDate
+    if (!skipSourceFetch) {
+      if (/^(?:www\.)?facebook\.com$/.test(host) && !storedDate) return 'kept_pending'
+      if (blockedHosts.has(host)) return 'kept_pending'
+      if (probed) await new Promise(resolve => setTimeout(resolve, probeDelay))
+      signal?.throwIfAborted()
+      probed = true
+      const source = await probeListing(url, fetcher, text)
+      signal?.throwIfAborted()
+      if (source.blocked) blockedHosts.add(host)
+      if (source.confirmedRemoval) return apply({ p_dismiss_reason: 'recheck_source_gone' })
+      if (!source.verifiedRental || source.retry) return 'kept_pending'
+
+      date = (typeof sourceHandle === 'string' && sourceHandle.startsWith('nextflat_')
+        ? storedDate ?? source.postedAt : source.postedAt ?? storedDate) ?? null
     }
-    if (!source.verifiedRental || source.retry) return 'kept_pending'
 
-    const date = typeof sourceHandle === 'string' && sourceHandle.startsWith('nextflat_')
-      ? storedDate ?? source.postedAt : source.postedAt ?? storedDate
     const now = Date.now()
     const seen = Date.parse(typeof row.seen_at === 'string' ? row.seen_at : '')
     const posted = Date.parse(date ?? '')
-    if (date ? !(posted <= now && posted >= now - 29 * 86_400_000)
-      : !(row.allow_date_estimate === true && seen <= now && seen >= now - 7 * 86_400_000)) return 'kept_pending'
+    if (date !== null ? !(posted <= now && posted >= now - 29 * 86_400_000)
+      : !(allowDateEstimate && seen <= now && seen >= now - 7 * 86_400_000)) return 'kept_pending'
 
+    signal?.throwIfAborted()
     const moderation = await checkListingText(text, key, fetcher)
     signal?.throwIfAborted()
     if (moderation.reason || moderation.retry) return 'kept_pending'
-    return apply({ p_posted_at: date ?? null, p_rent: parsedRent })
+    return apply({ p_posted_at: date, p_rent: parsedRent })
   }
 
   for (const row of rows.slice(0, limit)) {

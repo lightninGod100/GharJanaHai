@@ -559,3 +559,9 @@ Following locked single-screen HTML templates, Codex ported all seven screens on
 
 - The shared rent parser recognizes formatted and Marathi labels, amounts before the rent label, and rents adjacent to a charge label. It corroborates contextual prices and verifies displayed per-person calculations against the extracted amount. Ranges, competing prices, fee-only figures, PIN codes, and unsupported extracted amounts retain regression coverage.
 - Local verification passed with 620 Vitest tests across all 10 ingest unit files, `npm run typecheck`, ESLint on both changed TypeScript files, and `git diff --check`. An earlier broad Vitest run also selected hosted SQL-backed tests and reported two failures in the listing-quality and RentMeUp archive suites. The patch is local and uncommitted.
+
+### Chrome-push pending rent recheck
+
+- Eligible Facebook and Reddit captures recheck stored rent and date evidence, then pass OpenAI moderation before publication. Fixtures verify that these captures skip server-side source probes and that portal and Telegram rechecks still probe their sources. Missing or unverified links, unconfirmed rent, invalid dates, and flagged moderation leave Chrome captures pending.
+- The rollback-only pending-recheck SQL suite reproduced the estimated-date publication failure on the baseline. It passed after both applications of the migration on disposable PostgreSQL 17.5 with PostGIS 3.5.3. Recent Chrome estimates retained their `date_estimated` flag, while stale, unmarked, and source-unverified estimates stayed pending.
+- All 635 ingest unit tests across 11 files passed. `npm run typecheck`, ESLint on the three changed TypeScript files, and `git diff --check` passed. Verification was local.

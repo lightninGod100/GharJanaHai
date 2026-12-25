@@ -272,6 +272,7 @@ it('screens, dismisses, preserves human review and isolates errors across a pend
     row('no-link', ['source_link_missing'], { canonical_url: null }),
     row('facebook', ['date_unconfirmed'], {
       source_kind: 'chrome_push', source_handle: 'fb_chrome_pune', canonical_url: 'https://www.facebook.com/groups/a/posts/b',
+      allow_date_estimate: false,
     }),
     row('missing', [], { raw_text: 'Flat for rent. Deposit \u20b942,000' }),
     row('luxury', [], { raw_text: 'Rent 6 lakh' }),

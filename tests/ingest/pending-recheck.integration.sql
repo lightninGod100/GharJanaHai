@@ -82,4 +82,56 @@ begin
 end
 $test$;
 
+do $test$
+declare
+  actor uuid := (select user_id from private.curator_roles where user_id = (
+    select id from auth.users where email = 'pending-recheck@example.invalid'));
+  area uuid := (select id from private.localities where name = 'Kharadi' limit 1);
+  source_id uuid := (select id from private.ingest_sources where handle = 'fb_chrome_pune');
+  item_id uuid;
+  request_id uuid;
+  candidate jsonb;
+  flags text[];
+  url text;
+  result text;
+begin
+  for scenario in 1..4 loop
+    item_id := gen_random_uuid();
+    url := 'https://www.facebook.com/groups/123456789/posts/98765432' || scenario;
+    flags := array['rent_unconfirmed'];
+    if scenario <> 3 then flags := flags || array['date_estimated']; end if;
+    if scenario = 4 then flags := flags || array['source_unverified']; end if;
+    insert into private.ingest_items (id, source_id, external_id, canonical_url, stage, flags, locality_id, raw_text, seen_at)
+    values (item_id, source_id, item_id::text, url, 'queued', flags, area, 'Flat for rent Rs 42000',
+      now() - case when scenario = 2 then interval '8 days' else interval '1 day' end);
+    insert into private.share_requests (owner_id, create_key, state, input_kind, ingest_item_id, preview, flags)
+    values (actor, gen_random_uuid(), 'pending', 'paste', item_id, jsonb_build_object(
+      'title','Chrome recheck fixture in Kharadi','locality_id',area,'category','flat','rent_basis','flat',
+      'precision','approx_area','point',jsonb_build_array(73.94,18.55),'source_url',url,
+      'charges','[{"type":"rent","state":"unknown"}]'::jsonb), flags)
+    returning id into request_id;
+    update private.ingest_items set share_request_id = request_id where id = item_id;
+
+    set local role service_role;
+    select row into candidate from jsonb_array_elements(public.ingest_pending_recheck_batch('fb_chrome_pune')) row
+      where row->>'id' = item_id::text;
+    if candidate is null or not (candidate @> '{"source_kind":"chrome_push","posted_at":null,"date_from_connector":false,"allow_date_estimate":false}')
+      or (candidate->'flags' ? 'date_estimated') is distinct from (scenario <> 3)
+    then raise exception 'Unexpected Chrome recheck batch payload: %', candidate; end if;
+    result := public.ingest_apply_pending_recheck(item_id, candidate->>'version', p_rent => 42000);
+    reset role;
+
+    if scenario = 1 then
+      if result is distinct from 'published' or not exists (
+        select 1 from private.share_requests r join private.listings l on l.id = r.listing_id
+        where r.id = request_id and r.state = 'approved' and r.flags = array['date_estimated']
+          and l.posted_at is null and l.last_confirmed_at is not null
+      ) then raise exception 'Chrome recheck did not preserve and publish a recent estimate'; end if;
+    elsif result is not null or not exists (
+      select 1 from private.share_requests where id = request_id and state = 'pending'
+    ) then raise exception 'Ineligible Chrome estimate changed in scenario %', scenario; end if;
+  end loop;
+end
+$test$;
+
 rollback;
