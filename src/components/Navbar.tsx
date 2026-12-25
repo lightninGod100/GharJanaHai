@@ -471,6 +471,7 @@ export function Navbar({ surface = 'app', signInIntent }: NavbarProps) {
           <nav className="o1-nav" aria-label="Primary">
             <ul>
               <li><Link to="/explore" className="o1-link" aria-current={current(exploreOn)} onClick={leaveAuth}>Explore</Link></li>
+              <li><Link to="/buddies" className="o1-link" aria-current={current(location.pathname === '/buddies')} onClick={leaveAuth}>Buddies</Link></li>
               <li><Link to="/#popular-cities" className="o1-link" onClick={onCities}>Cities</Link></li>
             </ul>
           </nav>
@@ -570,10 +571,15 @@ export function Navbar({ surface = 'app', signInIntent }: NavbarProps) {
                     <span className="o1-big-num">02</span>Cities<Icon name="pin" className="o1-big-icon" />
                   </Link>
                 </li>
+                <li>
+                  <Link to="/buddies" aria-current={current(location.pathname === '/buddies')} onClick={() => { sheet.setOpen(false); leaveAuth() }}>
+                    <span className="o1-big-num">03</span>Buddies<Icon name="people" className="o1-big-icon" />
+                  </Link>
+                </li>
                 {isAuthenticated && (
                   <li>
                     <Link to="/hunt" aria-current={current(huntOn)} onClick={() => sheet.setOpen(false)}>
-                      <span className="o1-big-num">03</span>My Hunt
+                      <span className="o1-big-num">04</span>My Hunt
                       <span className="o1-count" data-zero={savedCount === 0 || undefined}>{savedCount}</span>
                       <Icon name="bookmark" className="o1-big-icon" />
                     </Link>

@@ -5,11 +5,9 @@ import { Link, useLocation, useNavigate } from 'react-router-dom'
 import { useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { citySummaryOptions, type Card } from '../discover/catalog'
 import { prefetchExplore } from '../discover/loadExplore'
-import { useAuth } from '../auth/session'
-import { useSignIn } from '../auth/useSignIn'
 import { ProtectedLink } from '../auth/ProtectedLink'
 import { Featured, Flatmates, featuredOptions, useFlatmates } from './Listings'
-import { Buddies, HomeDialog, useBuddies, WaitlistForm, type DialogState } from './People'
+import { Buddies, HomeDialog, useBuddies, useBuddyDialog, WaitlistForm } from './People'
 import { cities, cityConfigs, findCity, resolveCity, type CityConfig, type CitySlug } from '../cities'
 import { useHubs } from '../commute/data'
 import './home.css'
@@ -38,15 +36,13 @@ function FeaturedSection({city, query, onOpen}: {city: CityConfig; query: UseQue
 
 export function Home() {
   const navigate = useNavigate()
-  const signIn = useSignIn()
   const { hash, state } = useLocation()
-  const { user } = useAuth()
   const [output, setOutput] = useState(false)
   const [heroCity, setHeroCity] = useState('Pune')
   const [near, setNear] = useState('')
   const [nearOpen, setNearOpen] = useState(false)
   const [openListing, setOpenListing] = useState<{ card: Card; trigger: HTMLElement } | null>(null)
-  const [dialog, setDialog] = useState<DialogState | null>(() =>
+  const { dialog, setDialog, connect } = useBuddyDialog(() =>
     popularCities.some(({ city }) => city.name === state?.waitlistCity) ? {kind:'city', city:state.waitlistCity} : null)
   const heroConfig = resolveCity(heroCity)
   const hubs = useHubs(heroConfig.slug)
@@ -95,10 +91,6 @@ export function Home() {
   function openCity(city: CityConfig) {
     if (isLive(city.slug)) navigate('/explore?city=' + city.slug)
     else setDialog({kind: 'city', city: city.name})
-  }
-  function openBuddy(next: DialogState) {
-    if (user) setDialog(next)
-    else signIn()
   }
   function search(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -163,15 +155,15 @@ export function Home() {
 </section>
 {featuredCities.map((city, index) => <FeaturedSection key={city.slug} city={city} query={featured[index]!} onOpen={openFeaturedListing}/>)}
 <Flatmates query={flatmates} />
-<section className="lower-band" id="buddies" aria-labelledby="buddiesHeading">
+<section className="lower-band buddy-card-surface" id="buddies" aria-labelledby="buddiesHeading">
     <div className="inside split-layout"><div className="editor-rail"><div>
         <p className="eyeline">People looking for flats</p>
         <h2 className="section-title" id="buddiesHeading">House-hunt together</h2>
-        <p className="lead-copy">Connect with people also looking for flats. Find renters who share your budget, preferred areas, and move-in date for a 2BHK or 3BHK.</p>
+        <p className="lead-copy">Meet renters looking for a room or find someone to house-hunt with. See where they want to live, their budget, and when they plan to move.</p>
       </div>
       <ProtectedLink to="/post-search" className="main-cta">Post your search</ProtectedLink>
     </div>
-    <Buddies query={buddies} onConnect={buddy => openBuddy({kind: "connect", buddy})} />
+    <Buddies query={buddies} onConnect={connect} />
   </div>
 </section>
 <section className="lower-band ai-section" id="import">

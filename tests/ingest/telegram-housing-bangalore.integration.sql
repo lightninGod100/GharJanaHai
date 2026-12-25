@@ -72,11 +72,11 @@ begin
   set local role authenticated;
   roi := public.dev_channel_roi();
   reset role;
-  if not roi->'channels' @> '[{"platform":"telegram","channel_key":"housingbangalore","label":"Housing Bangalore"}]'
+  if not roi->'channels' @> '[{"platform":"telegram","channel_key":"housingbangalore_bengaluru","label":"Housing Bangalore (Telegram)"}]'
     or not roi->'rows' @> '[
-      {"platform":"telegram","city":"bengaluru","channel_key":"housingbangalore","scanned":2,"needs_review":1,"linkless":1},
+      {"platform":"telegram","city":"bengaluru","channel_key":"housingbangalore_bengaluru","scanned":2,"needs_review":1,"linkless":1},
       {"platform":"telegram","city":"pune","channel_key":"pune_flats_pg_room","scanned":1,"wasted":1}
-    ]'::jsonb or roi->'rows' @> '[{"platform":"telegram","city":"pune","channel_key":"housingbangalore"}]'::jsonb
+    ]'::jsonb or roi->'rows' @> '[{"platform":"telegram","city":"pune","channel_key":"housingbangalore_bengaluru"}]'::jsonb
   then raise exception 'Channel ROI attribution failed %', roi; end if;
   if has_table_privilege('anon', 'private.ingest_sources', 'select')
     or has_table_privilege('authenticated', 'private.capture_channels', 'select')

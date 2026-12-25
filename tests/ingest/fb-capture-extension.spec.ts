@@ -12,9 +12,9 @@ async function mount(page: Page, cards: string, stories: object[] = [], storedPo
     ? route.fulfill({ json: { data: { stories } } })
     : route.fulfill({ contentType: 'text/html', body: metadata + '<main role="feed">' + cards + '</main>' }))
   await page.goto(url)
-  await page.evaluate(({ posts, responses }) => {
+  await page.evaluate(({ posts, responses, store }) => {
     Reflect.set(window, 'chrome', {
-      storage: { local: { get: async () => ({ gjhFbCapture: { posts } }), set: async () => undefined } },
+      storage: { local: { get: async () => ({ [store]: { posts } }), set: async () => undefined } },
       runtime: {
         onMessage: { addListener: (listener: (msg: object) => void) => listener({ type: 'gjh-toggle' }) },
         sendMessage: async (message: object) => {
@@ -23,7 +23,7 @@ async function mount(page: Page, cards: string, stories: object[] = [], storedPo
         },
       },
     })
-  }, { posts: storedPosts, responses })
+  }, { posts: storedPosts, responses, store: new URL(url).hostname.endsWith('.reddit.com') ? 'gjhCapture:reddit' : 'gjhFbCapture' })
   await page.addStyleTag({ path: resolve(extension, 'overlay.css') })
   await page.addScriptTag({ path: resolve(extension, 'fb-text-match.js') })
   await page.addScriptTag({ path: resolve(extension, 'fb-main.js') })
@@ -44,7 +44,9 @@ const card = (text: string, links = '') =>
   '<div role="article"><div data-ad-preview="message">' + text + '</div>' + links + '</div>'
 const status = (page: Page) => page.getByRole('status')
 async function send(page: Page) {
+  await page.evaluate(() => Reflect.deleteProperty(window, 'captured'))
   await page.getByRole('button', { name: 'Send to GJH' }).click()
+  await page.waitForFunction(() => Reflect.has(window, 'captured'))
   return page.evaluate(() => Reflect.get(window, 'captured').posts as Array<{ text: string; url: string; postedAt: string; city: string }>)
 }
 
@@ -233,6 +235,190 @@ for (const [label, citySlug, subreddit] of [
       }
     })
   }
+}
+
+const redditFeed = '/r/mumbairentals/'
+const redditTitle = 'Single occupancy room for rent'
+const redditPath = redditFeed + 'comments/abc123/single_occupancy/'
+const redditDetail = redditPath.slice(0, -1) + '.json?raw_json=1'
+const redditCard = (path = redditPath, title = redditTitle) =>
+  `<shreddit-post permalink="${path}" post-title="${title}" created-timestamp="2026-12-01T10:00:00Z"></shreddit-post>`
+
+function browserErrors(page: Page) {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    // Chromium can report an HTTP failure even when the application handles it.
+    if (message.type() === 'error' &&
+        !(message.location().url.endsWith(redditDetail) && message.text().includes('429'))) {
+      errors.push(message.text())
+    }
+  })
+  return errors
+}
+
+test('hydrates a Reddit feed card before sending and deduplicates rescans', async ({ page }) => {
+  const origin = 'https://www.reddit.com'
+  const errors = browserErrors(page)
+  const body = 'Goregaon West. Rent: INR 25,000.\n\nDM for a viewing.'
+  const gallery = 'https://preview.redd.it/room.jpg?width=1200&format=pjpg'
+  const preview = 'https://preview.redd.it/kitchen.jpg'
+  const image = 'https://i.redd.it/balcony.jpg'
+  const timestamp = Date.UTC(2026, 11, 1, 10, 0, 23) / 1000
+  await mount(page, redditCard(), [], [], { url: origin + redditFeed })
+  let requests = 0
+  let release!: () => void
+  const responseReady = new Promise<void>(resolve => { release = resolve })
+  await page.route(origin + redditDetail, async route => {
+    requests++
+    await responseReady
+    await route.fulfill({ json: [{ data: { children: [{ data: {
+      id: 'abc123', title: redditTitle, selftext: body, created_utc: timestamp,
+      gallery_data: { items: [{ media_id: 'room' }] },
+      media_metadata: { room: { s: { u: gallery.replace('&', '&amp;') } } },
+      preview: { images: [{ source: { url: gallery } }, { source: { url: preview } }] },
+      url_overridden_by_dest: image,
+    } }] } }] })
+  })
+  await start(page, 'Mumbai')
+  await expect.poll(() => requests).toBe(1)
+  await expect(status(page)).toContainText('1 title-only (fetching bodies)')
+  await page.getByRole('button', { name: 'Send to GJH' }).click()
+  await expect(page.getByRole('button', { name: 'Sending...' })).toBeDisabled()
+  expect(await page.evaluate(() => Reflect.has(window, 'captured'))).toBe(false)
+  release()
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'captured')?.posts)).toMatchObject([{
+    text: redditTitle + '\n' + body,
+    photos: [gallery, preview, image],
+    postedAt: new Date(timestamp * 1000).toISOString(),
+    url: origin + redditPath,
+  }])
+  await expect(status(page)).toContainText('0 captured')
+  await start(page, 'Mumbai')
+  await expect(page.getByRole('button', { name: 'Send to GJH' })).toBeDisabled()
+  expect(requests).toBe(1)
+  expect(errors).toEqual([])
+})
+
+test('paces Reddit detail requests and uses the existing DOM body when available', async ({ page }) => {
+  const origin = 'https://www.reddit.com'
+  const errors = browserErrors(page)
+  const secondPath = redditFeed + 'comments/def456/private_room/'
+  const thirdPath = redditFeed + 'comments/ghi789/shared_room/'
+  const localBody = 'Available now for INR 20,000.'
+  const secondText = 'Private room for rent. Available from January.'
+  const cards = redditCard().replace('</shreddit-post>', `<div class="md">${localBody}</div></shreddit-post>`) +
+    redditCard(secondPath, 'Private room for rent') + redditCard(thirdPath, 'Shared room for rent')
+  await mount(page, cards, [], [], { url: origin + redditFeed })
+  const requests: string[] = []
+  let secondResponseAt = 0
+  let thirdRequestAt = 0
+  await page.route(origin + redditFeed + 'comments/**/*.json?raw_json=1', async route => {
+    requests.push(new URL(route.request().url()).pathname)
+    const second = route.request().url().includes('/def456/')
+    if (second) secondResponseAt = Date.now()
+    else thirdRequestAt = Date.now()
+    await route.fulfill({ json: [{ data: { children: [{ data: {
+      selftext: second ? secondText : '',
+    } }] } }] })
+  })
+  await start(page, 'Mumbai')
+  await expect(status(page)).toContainText(/1 title-only$/)
+  expect((await send(page)).map(post => post.text)).toEqual([
+    redditTitle + '\n' + localBody, secondText, 'Shared room for rent',
+  ])
+  expect(requests).toEqual([secondPath.slice(0, -1) + '.json', thirdPath.slice(0, -1) + '.json'])
+  expect(thirdRequestAt - secondResponseAt).toBeGreaterThanOrEqual(350)
+  expect(errors).toEqual([])
+})
+
+test('retries a transient Reddit 429, then resumes hydrating later posts', async ({ page }) => {
+  const origin = 'https://www.reddit.com'
+  const errors = browserErrors(page)
+  const secondPath = redditFeed + 'comments/def456/another_room/'
+  await mount(page, redditCard() + redditCard(secondPath, 'Another room for rent'), [], [], { url: origin + redditFeed })
+  const requests: Array<{ path: string; at: number }> = []
+  const bodies = ['Goregaon West. Rent: INR 25,000.', 'Andheri East. Rent: INR 22,000.']
+  await page.route(origin + redditFeed + 'comments/**/*.json?raw_json=1', route => {
+    const path = new URL(route.request().url()).pathname
+    requests.push({ path, at: Date.now() })
+    if (requests.length === 1) return route.fulfill({ status: 429, headers: { 'Retry-After': '3' } })
+    const selftext = path.includes('/abc123/') ? bodies[0] : bodies[1]
+    return route.fulfill({ json: [{ data: { children: [{ data: { selftext } }] } }] })
+  })
+  await start(page, 'Mumbai')
+  await expect(status(page)).toContainText('2 title-only (Reddit throttled)')
+  expect((await send(page)).map(post => post.text)).toEqual([
+    redditTitle + '\n' + bodies[0], 'Another room for rent\n' + bodies[1],
+  ])
+  expect(requests.map(({ path }) => path)).toEqual([
+    redditPath.slice(0, -1) + '.json', redditPath.slice(0, -1) + '.json', secondPath.slice(0, -1) + '.json',
+  ])
+  expect(requests[1]!.at - requests[0]!.at).toBeGreaterThanOrEqual(3000)
+  expect(requests[2]!.at - requests[1]!.at).toBeGreaterThanOrEqual(600)
+  expect(errors).toEqual([])
+})
+
+test('pauses hydration after three consecutive 429s and can send remaining titles', async ({ page }) => {
+  const origin = 'https://www.reddit.com'
+  const errors = browserErrors(page)
+  const secondPath = redditFeed + 'comments/def456/another_room/'
+  await mount(page, redditCard() + redditCard(secondPath, 'Another room for rent'), [], [], { url: origin + redditFeed })
+  const requests: string[] = []
+  await page.route(origin + redditFeed + 'comments/**/*.json?raw_json=1', route => {
+    const url = route.request().url()
+    requests.push(url)
+    if (url !== origin + redditDetail) return route.fulfill({ json: [] })
+    return route.fulfill({ status: 429, headers: { 'Retry-After': '2' } })
+  })
+  await start(page, 'Mumbai')
+  await expect(status(page)).toContainText('2 title-only (Reddit throttled)')
+  expect((await send(page)).map(post => post.text)).toEqual([redditTitle, 'Another room for rent'])
+  expect(requests).toEqual([origin + redditDetail, origin + redditDetail, origin + redditDetail])
+  expect(errors).toEqual([])
+})
+
+for (const failure of ['429', 'network'] as const) {
+  test('keeps a Reddit post capturable after detail ' + failure, async ({ page }) => {
+    const origin = failure === '429' ? 'https://www.reddit.com' : 'https://old.reddit.com'
+    const errors = browserErrors(page)
+    const secondPath = redditFeed + 'comments/def456/another_room/'
+    const cards = failure === '429'
+      ? redditCard() + redditCard(secondPath, 'Another room for rent')
+      : `<div class="thing link" data-fullname="t3_abc123"><a class="title" href="/">${redditTitle}</a>
+          <a class="comments" href="${redditPath}">comments</a></div>`
+    await mount(page, cards, [], [], { url: origin + redditFeed })
+    let rejectedRequests = 0
+    let extraRequests = 0
+    if (failure === '429') {
+      await page.route(origin + redditDetail, route => {
+        rejectedRequests++
+        return route.fulfill({ status: 429, headers: { 'Retry-After': '60' } })
+      })
+      await page.route(origin + secondPath.slice(0, -1) + '.json?raw_json=1', async route => {
+        extraRequests++
+        await route.fulfill({ json: [] })
+      })
+    } else {
+      await page.evaluate(detail => {
+        const originalFetch = window.fetch.bind(window)
+        window.fetch = (input, options) => {
+          if (String(input) !== location.origin + detail) return originalFetch(input, options)
+          Reflect.set(window, 'redditRequestFailed', options?.credentials)
+          return Promise.reject(new TypeError('Failed to fetch'))
+        }
+      }, redditDetail)
+    }
+    await start(page, 'Mumbai')
+    await expect(status(page)).toContainText(failure === '429' ? '2 title-only (Reddit throttled)' : '1 title-only')
+    expect((await send(page)).map(post => post.text)).toEqual(failure === '429'
+      ? [redditTitle, 'Another room for rent']
+      : [redditTitle])
+    if (failure === '429') expect(rejectedRequests).toBe(1)
+    else expect(await page.evaluate(() => Reflect.get(window, 'redditRequestFailed'))).toBe('same-origin')
+    expect(extraRequests).toBe(0)
+    expect(errors).toEqual([])
+  })
 }
 
 for (const [label, city] of [

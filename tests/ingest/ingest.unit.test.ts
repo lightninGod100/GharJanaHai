@@ -1435,10 +1435,10 @@ describe('ingest poll handler', () => {
     { city: 'mumbai', area: { id: 'powai', name: 'Powai', aliases: [], lng: 72.91, lat: 19.12 } },
     { city: 'chennai', area: { id: 'adyar', name: 'Adyar', aliases: [], lng: 80.25, lat: 13.01 } },
     { city: 'delhi_ncr', area: { id: 'saket', name: 'Saket', aliases: [], lng: 77.21, lat: 28.52 } },
-  ])('keeps wanted seeker routing scoped for city $city', async ({ city, area }) => {
+  ])('routes clean wanted seeker posts to the buddy feed for city $city', async ({ city, area }) => {
     const secret = 'test-secret-for-ingest-poll-only'
     const posts = [
-      `Looking for a 1 BHK flat for rent in ${area.name}`,
+      `Looking for a 1 BHK flat for rent in ${area.name}${city === 'bengaluru' ? ' and hoping to team up' : ''}`,
       city === 'chennai' ? `Looking for co-living with 2 & 3 sharing options in ${area.name}`
         : `Looking for a 1 BHK flat for rent in ${area.name}, join on below`,
     ]
@@ -1492,14 +1492,17 @@ describe('ingest poll handler', () => {
     }))
     expect(await res.json()).toMatchObject({ skipped_items: 2, llm_calls: 2, errors: [] })
     expect(saveStage.mock.calls).toEqual([['rejected_intent'], ['rejected_intent']])
-    if ((city ?? 'pune') !== 'pune') expect(upsert).not.toHaveBeenCalled()
-    else expect(upsert).toHaveBeenCalledExactlyOnceWith({
-      city_slug: 'pune',
-      display_name: 'Female seeker', role_blurb: 'Looking for 1 BHK in Kharadi',
-      preferred_areas: ['Kharadi'], budget_max_inr: null, move_in: 'Flexible', gender: 'female',
+    expect(upsert).toHaveBeenCalledTimes(city === 'chennai' ? 2 : 1)
+    expect(upsert).toHaveBeenNthCalledWith(1, {
+      city_slug: city ?? 'pune', seeker_mode: city === 'bengaluru' ? 'team_up' : 'room_seeker',
+      display_name: 'Female seeker', role_blurb: 'Looking for 1 BHK in ' + area.name,
+      preferred_areas: [area.name], budget_max_inr: null, move_in: 'Flexible', gender: 'female',
       tags: ['Semi-furnished', 'Veg only', 'Peaceful', 'Non-smoker'],
       source_url: 'https://t.me/test/1', source_label: 'Public Telegram channel post',
     })
+    if (city === 'chennai') expect(upsert).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      city_slug: 'chennai', seeker_mode: 'room_seeker', source_url: 'https://t.me/test/2',
+    }))
   })
 
   it.each([

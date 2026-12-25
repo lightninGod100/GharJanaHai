@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { BuddyAvatar } from '../home/People'
+import { BuddyAvatar, BuddyModeBadge, useBuddies } from '../home/People'
+import { cities, cityConfigs, type CitySlug } from '../cities'
 import { HuntAccess } from '../hunt/Hunt'
-import { formatBuddyBudget, listSearchBuddies, mySearchBuddies, postSearchBuddy, type BuddyInput } from './data'
-import { puneLocalities as allAreas, puneLocalityGroups as corridors } from '../puneLocalities'
+import { formatBuddyBudget, mySearchBuddies, postSearchBuddy, type BuddyInput, type SeekerMode } from './data'
+import { puneLocalityGroups } from '../puneLocalities'
 import './post-search.css'
 
 const tagGroups = [
@@ -25,13 +26,13 @@ const channels = [
 ] as const
 const chapters = [
   ['Identity', 'About you', 'About you', 'Name & short bio', 'displayName', 'Keep it human and scannable — just enough for a co-renter to know your weekday rhythm.'],
-  ['Search parameters', 'Areas, monthly budget & move-in', 'Areas & budget', '1–6 Pune localities', 'areaSearch', 'Pick 2–4 nearby localities to get stronger flatmate matches without sacrificing your commute.'],
+  ['Search parameters', 'Areas, monthly budget & move-in', 'Areas & budget', '1–6 localities', 'areaSearch', 'Pick 2–4 nearby localities to get stronger flatmate matches without sacrificing your commute.'],
   ['Compatibility', 'Flatmate & house preferences', 'Flat & lifestyle', 'Gender & up to 5 tags', 'gender-any', 'Set expectations upfront so intros come from people who want the same kind of home.'],
   ['Private handoff', 'Private contact & safety', 'Private contact', 'Hidden until approved', 'contactHandle', 'Never shown publicly. Shared only after you read and accept someone’s short intro.'],
 ] as const
 const modes = [['range', 'Min–Max range'], ['max', 'Up to max'], ['open', 'Open / flexible']] as const
 const initial = {
-  display_name: '', role_blurb: '', city_slug: 'pune', preferred_areas: [] as string[],
+  display_name: '', role_blurb: '', city_slug: 'pune' as CitySlug, seeker_mode: 'team_up' as SeekerMode, preferred_areas: [] as string[],
   budget_min_inr: null as number | null, budget_max_inr: null as number | null,
   move_in: '', gender: 'any' as typeof genders[number][0], tags: [] as string[],
   contact_channel: 'telegram' as BuddyInput['contact_channel'], contact_handle: '',
@@ -52,6 +53,7 @@ function Preview({ data, sample = false, published = false }: { data: typeof ini
   return <article className={'person-sheet' + (sample ? ' is-example' : '')} aria-label={published ? 'Your published flat search' : 'Live preview of your flat search card'}>
     <div className="person-top"><BuddyAvatar buddy={data} inferGender={false} />
       <div className="person-id"><h3 className="person-name">{data.display_name}</h3><p className="role-line">{data.role_blurb}</p></div></div>
+    <p className="buddy-meta"><BuddyModeBadge mode={data.seeker_mode} /><span>{cities[data.city_slug].name}</span></p>
     <ul className="area-list" aria-label="Preferred areas">{data.preferred_areas.map(area => <li key={area}>{area}</li>)}</ul>
     <dl className="fact-pair"><div><dt>Budget / person</dt><dd>{formatBuddyBudget(data)}</dd></div><div><dt>Move-in</dt><dd>{data.move_in || '—'}</dd></div></dl>
     <ul className="traits" aria-label="Preferences">{data.tags.map(tag => <li key={tag}>{tag}</li>)}</ul>
@@ -77,13 +79,12 @@ function PostSearch({ owner }: { owner: string }) {
   const preview = useRef<HTMLDialogElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const frame = useRef(0)
+  const submitting = useRef(false)
   useEffect(() => () => cancelAnimationFrame(frame.current), [])
-  const buddies = useQuery({
-    queryKey: ['home', 'buddies', owner],
-    queryFn: ({ signal }) => listSearchBuddies('pune', signal),
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-  })
+  const buddies = useBuddies(draft.city_slug)
+  const city = cities[draft.city_slug]
+  const allAreas = city.localities
+  const corridors = city.slug === 'pune' ? puneLocalityGroups : []
   const owned = useQuery({
     queryKey: ['hunt', owner, 'owned-buddies'],
     queryFn: ({ signal }) => mySearchBuddies(signal),
@@ -92,6 +93,7 @@ function PostSearch({ owner }: { owner: string }) {
   })
   const publish = useMutation({
     mutationFn: (search: typeof initial) => postSearchBuddy(search),
+    onError: () => { submitting.current = false },
     onSuccess: (_, search) => {
       void client.invalidateQueries({ queryKey: ['home', 'buddies'] })
       void client.invalidateQueries({ queryKey: ['hunt', owner, 'owned-buddies'] })
@@ -142,7 +144,7 @@ function PostSearch({ owner }: { owner: string }) {
   const errors = [
     { index: 0, id: 'displayName', message: data.display_name ? '' : 'Add your first name and age (e.g. Riya, 26).' },
     { index: 0, id: 'roleBlurb', message: data.role_blurb ? '' : 'Add a short line about your work, college, or weekday routine.' },
-    { index: 1, id: 'areaSearch', message: data.preferred_areas.length ? '' : 'Choose at least 1 preferred Pune locality (up to 6).' },
+    { index: 1, id: 'areaSearch', message: data.preferred_areas.length ? '' : 'Choose at least 1 preferred locality (up to 6).' },
     { index: 1, id: budgetTarget, message: badAmount ? 'Enter a whole rupee amount from ₹0 to ₹2,00,000.' : badRange ? 'Minimum budget cannot be higher than maximum budget.' : '' },
     { index: 1, id: 'moveInCustom', message: data.move_in ? '' : 'Select a move-in timeline or type a target month/date.' },
     { index: 3, id: 'contactHandle', message: data.contact_handle ? '' : 'Enter your private contact details.' },
@@ -154,7 +156,7 @@ function PostSearch({ owner }: { owner: string }) {
   const lifestyleReady = lifestyleVisited || data.gender !== 'any' || data.tags.length > 0
   const checks = [
     { name: 'Name & bio', index: 0, target: data.display_name ? 'roleBlurb' : 'displayName', ok: identityReady, value: identityReady ? 'Ready' : data.display_name ? 'Add short bio' : 'Add name & bio' },
-    { name: 'Pune localities', index: 1, target: 'areaSearch', ok: areasReady, value: areasReady ? data.preferred_areas.length + ' / 6 picked' : 'Pick 1–6 areas' },
+    { name: city.name + ' localities', index: 1, target: 'areaSearch', ok: areasReady, value: areasReady ? data.preferred_areas.length + ' / 6 picked' : 'Pick 1–6 areas' },
     { name: 'Budget & move-in', index: 1, target: badRange || badAmount ? budgetTarget : 'moveInCustom', ok: budgetReady, value: badRange || badAmount ? 'Check budget' : data.move_in ? budget + ' · ' + data.move_in : 'Pick move-in' },
     { name: 'Flat & lifestyle', index: 2, target: 'customTagInput', ok: lifestyleReady, value: lifestyleReady ? genderLabel + ' · ' + data.tags.length + '/5 tags' : 'Optional' },
     { name: 'Private contact', index: 3, target: 'contactHandle', ok: contactReady, value: channel[1] + (contactReady ? ' · Hidden' : ' needed') },
@@ -164,7 +166,7 @@ function PostSearch({ owner }: { owner: string }) {
   const summaries = [
     [data.display_name, data.role_blurb].filter(Boolean).join(' · ') || 'Add your first name and a short bio',
     areasReady || data.move_in || budget !== 'Open'
-      ? [data.preferred_areas.join(', '), budget, data.move_in].filter(Boolean).join(' · ') : 'Choose 1–6 Pune localities, budget & move-in',
+      ? [data.preferred_areas.join(', '), budget, data.move_in].filter(Boolean).join(' · ') : 'Choose 1–6 localities, budget & move-in',
     [genderLabel + ' flatmate preference', ...data.tags].join(' · '),
     channel[1] + (contactReady ? ' · Hidden until approved' : ' · Add private contact details'),
   ]
@@ -173,8 +175,8 @@ function PostSearch({ owner }: { owner: string }) {
   const peers = (buddies.data ?? []).filter(buddy => !buddy.is_owner && !buddy.is_demo)
     .map(buddy => ({ buddy, overlap: buddy.preferred_areas.filter(matches).length }))
     .sort((a, b) => b.overlap - a.overlap).slice(0, 2)
-  const sample = !data.display_name && !data.role_blurb && !areasReady && budget === 'Open' && !data.move_in && !data.tags.length && data.gender === 'any'
-  const display = sample ? example : { ...data, display_name: data.display_name || 'Your name', role_blurb: data.role_blurb || 'Your short bio appears here' }
+  const sample = city.slug === 'pune' && !data.display_name && !data.role_blurb && !areasReady && budget === 'Open' && !data.move_in && !data.tags.length && data.gender === 'any'
+  const display = sample ? { ...example, seeker_mode: data.seeker_mode } : { ...data, display_name: data.display_name || 'Your name', role_blurb: data.role_blurb || 'Your short bio appears here' }
 
   function fieldError(id: string) {
     const error = attempted && errors.find(field => field.id === id)
@@ -182,12 +184,16 @@ function PostSearch({ owner }: { owner: string }) {
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (publish.isPending) return
+    if (submitting.current) return
     setAttempted(true)
     if (errors[0]) jump(errors[0].index, errors[0].id)
-    else publish.mutate(data)
+    else {
+      submitting.current = true
+      publish.mutate(data)
+    }
   }
   function reset() {
+    submitting.current = false
     setDraft(initial)
     setExpanded([0])
     setLifestyleVisited(false)
@@ -261,19 +267,19 @@ function PostSearch({ owner }: { owner: string }) {
 
   return <div className="post-search-root" ref={root}>
     <div className="wrap">
-      <div className="crumb-row"><Link className="crumb" to="/#buddies">← Back to House-hunt together</Link></div>
+      <div className="crumb-row"><Link className="crumb" to="/buddies">← Back to House-hunt together</Link></div>
       <div className="page-head">
-        <div><p className="eyebrow">House-hunt together · Pune</p><h1>Post your flat search</h1>
-          <p className="sub">Team up with renters hunting in the same Pune areas and budget to split a 2BHK or 3BHK. Your contact stays private until you accept an intro.</p></div>
+        <div><p className="eyebrow">House-hunt together</p><h1>Post your flat search</h1>
+          <p className="sub">Share where you want to live and whether you want to house-hunt together or find a room. Your contact stays private until you accept an intro.</p></div>
         <nav className="ws-tabs" aria-label="Flat search workspace">
           <Link to="/post-search" aria-current="page">Post your search</Link>
           <Link to="/requests">My flat searches {owned.data && <span className="ws-badge">{owned.data.length}</span>}</Link>
         </nav>
       </div>
       {published ? <section className="confirm-shell" aria-labelledby="confirmHeading">
-        <div className="confirm-head"><span className="confirm-badge">✓ Live in Pune · Active for 30 days</span>
+        <div className="confirm-head"><span className="confirm-badge">✓ Live in {cities[published.search.city_slug].name} · Active for 30 days</span>
           <h2 id="confirmHeading" tabIndex={-1}>Your flat search is live on House-hunt together</h2>
-          <p>Other Pune renters looking in your areas can now send you a short intro. Your private contact stays hidden until you accept.</p></div>
+          <p>Other renters looking in your areas can now send you a short intro. Your private contact stays hidden until you accept.</p></div>
         <div className="confirm-stage"><Preview data={published.search} published /></div>
         <div className="confirm-receipt">
           <div><small>Private contact</small><strong>{channel[1]} · {published.search.contact_handle}</strong></div>
@@ -281,7 +287,7 @@ function PostSearch({ owner }: { owner: string }) {
           <div><small>Auto-expires</small><strong>{new Date(published.at.getTime() + 30 * 86400000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong></div>
         </div>
         <div className="confirm-actions">
-          <Link className="btn dark" to="/#buddies">See on homepage ↗</Link>
+          <Link className="btn dark" to={'/buddies?city=' + published.search.city_slug}>Browse searches ↗</Link>
           <Link className="btn gold" to="/requests">Manage my searches</Link>
           <button type="button" className="btn line" onClick={reset}>Post another search</button>
         </div>
@@ -307,8 +313,21 @@ function PostSearch({ owner }: { owner: string }) {
                   <span className="char-count">{draft.display_name.length} / 80</span></div>
                   <input id="displayName" className="text-in" required maxLength={80} autoComplete="name" placeholder="e.g. Riya, 26"
                     value={draft.display_name} onChange={event => update('display_name', event.target.value)} />{fieldError('displayName')}</div>
-                <div className="fld"><div className="fld-top"><label htmlFor="cityLocked">City</label><span className="char-count">Live today</span></div>
-                  <input className="text-in" id="cityLocked" value="Pune" readOnly /></div>
+                <div className="fld"><label htmlFor="buddyCity">City</label>
+                  <select className="text-in" id="buddyCity" value={draft.city_slug} onChange={event => {
+                    const city_slug = event.target.value as CitySlug
+                    setDraft(current => ({ ...current, city_slug, preferred_areas: [] }))
+                    setCorridor(-1)
+                    setAreaQuery('')
+                  }}>
+                    {cityConfigs.map(({ slug, name }) => <option key={slug} value={slug}>{name}</option>)}
+                  </select></div>
+                <div className="fld full"><label htmlFor="seekerMode">I’m looking to</label>
+                  <select id="seekerMode" className="text-in" value={draft.seeker_mode}
+                    onChange={event => update('seeker_mode', event.target.value as SeekerMode)}>
+                    <option value="team_up">Team up (hunt together)</option>
+                    <option value="room_seeker">Looking for a room</option>
+                  </select></div>
                 <div className="fld full"><div className="fld-top">
                   <label htmlFor="roleBlurb">Work, college or weekday routine <span className="req-star" aria-hidden="true">*</span></label>
                   <span className="char-count">{draft.role_blurb.length} / 120</span></div>
@@ -319,34 +338,30 @@ function PostSearch({ owner }: { owner: string }) {
                     <button key={label} type="button" className="prompt-chip" onClick={() => update('role_blurb', bio)}>+ {label}</button>)}</div>
                   {fieldError('roleBlurb')}</div>
               </div>
-              <div className="city-strip" aria-label="City availability"><div className="city-row"><span className="city-pill live">Pune · Live</span>
-                {['Bengaluru', 'Mumbai', 'Hyderabad', 'Delhi NCR', 'Chennai'].map(city => <span key={city} className="city-pill soon">{city} · Soon</span>)}</div>
-                <p className="city-note">Search Buddies is available in Pune only.</p>
-              </div>
             </>)}
 
             {chapter(1, <>
               <div className="sub-block">
-                <div className="sub-head"><h3>Preferred Pune localities <span className="req-star" aria-hidden="true">*</span></h3><span className="fld-help">Choose 1 to 6 areas</span></div>
+                <div className="sub-head"><h3>Preferred {city.name} localities <span className="req-star" aria-hidden="true">*</span></h3><span className="fld-help">Choose 1 to 6 areas</span></div>
                 <div className={'selected-tray' + (areasReady ? ' has-items' : '')} aria-live="polite">
                   {areasReady ? data.preferred_areas.map(area => <span className="sel-chip" key={area}>{area}
                     <button type="button" aria-label={'Remove ' + area} onClick={() => togglePick('preferred_areas', area, 6)}>×</button></span>)
-                    : <span className="tray-empty">No localities picked yet — tap chips below or add a custom Pune area.</span>}
+                    : <span className="tray-empty">No localities picked yet — pick an area below or add your own.</span>}
                 </div>
                 {fieldError('areaSearch')}
                 <div className="area-search-row"><div className="search-wrap">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
-                  <input className="text-in" id="areaSearch" type="search" maxLength={48} autoComplete="off" aria-label="Search Pune localities"
-                    placeholder="Search Pune localities or type custom area (e.g. Sus, Pimple Saudagar)…"
+                  <input className="text-in" id="areaSearch" type="search" maxLength={48} autoComplete="off" aria-label={'Search ' + city.name + ' localities'}
+                    placeholder="Search localities or type a custom area…"
                     value={areaQuery} onChange={event => setAreaQuery(event.target.value)}
                     onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); addPick('preferred_areas') } }} />
                 </div><button type="button" className="btn line" disabled={!areaQuery.trim() || data.preferred_areas.length === 6} onClick={() => addPick('preferred_areas')}>+ Add area</button></div>
-                <div className="corridor-tabs" role="group" aria-label="Filter Pune localities by corridor">
+                {corridors.length > 0 && <div className="corridor-tabs" role="group" aria-label="Filter Pune localities by corridor">
                   {['All (' + allAreas.length + ')', ...corridors.map(([label]) => label)].map((label, index) =>
                     <button type="button" key={label} className="corridor-btn" aria-pressed={corridor === index - 1} onClick={() => setCorridor(index - 1)}>{label}</button>)}
-                </div>
+                </div>}
                 {pickPool((corridors[corridor]?.[1] ?? allAreas).filter(area => normalize(area).includes(normalize(areaQuery))),
-                  'Popular Pune localities', 'preferred_areas', 6)}
+                  'Popular ' + city.name + ' localities', 'preferred_areas', 6)}
               </div>
               <div className="sub-block">
                 <div className="sub-head"><h3>Monthly budget per person (₹)</h3><span className="fld-help">Shown on card: {budget}</span></div>
@@ -453,7 +468,7 @@ function PostSearch({ owner }: { owner: string }) {
                 {(['check', 'peek'] as const).map(value => <button key={value} type="button" className="rail-tab"
                   role="tab" id={'tab-' + value} aria-controls={'panel-' + value} aria-selected={tab === value}
                   tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)}>
-                  {value === 'check' ? 'Publish checklist (' + readyCount + '/5)' : 'Pune overlap peek'}</button>)}
+                  {value === 'check' ? 'Publish checklist (' + readyCount + '/5)' : city.name + ' overlap peek'}</button>)}
               </div>
               <div className="rail-stage">
                 <div className="rail-panel" id="panel-check" role="tabpanel" aria-labelledby="tab-check" aria-hidden={tab !== 'check'} inert={tab !== 'check'}>
@@ -464,9 +479,9 @@ function PostSearch({ owner }: { owner: string }) {
                   </li>)}</ul>
                 </div>
                 <div className="rail-panel" id="panel-peek" role="tabpanel" aria-labelledby="tab-peek" aria-hidden={tab !== 'peek'} inert={tab !== 'peek'}>
-                  <p className="peek-note">{buddies.isError ? 'Pune searches could not be loaded.' : buddies.isPending ? 'Loading Pune searches…'
-                    : !peers.length ? 'No active Pune searches to compare yet.' : peers.some(peer => peer.overlap)
-                      ? 'Highlighted localities overlap with your current picks.' : 'Pick localities to highlight overlap with active Pune searches.'}</p>
+                  <p className="peek-note">{buddies.isError ? city.name + ' searches could not be loaded.' : buddies.isPending ? 'Loading ' + city.name + ' searches…'
+                    : !peers.length ? 'No active ' + city.name + ' searches to compare yet.' : peers.some(peer => peer.overlap)
+                      ? 'Highlighted localities overlap with your current picks.' : 'Pick localities to highlight overlap with active searches.'}</p>
                   <div className="peek-list">{peers.map(({ buddy }) => <div className="peek-card" key={buddy.id}>
                     <div className="peek-top"><strong>{buddy.display_name}</strong><span>{formatBuddyBudget(buddy)}</span></div>
                     <p className="peek-bio">{buddy.role_blurb}</p>
@@ -484,14 +499,14 @@ function PostSearch({ owner }: { owner: string }) {
         </form>
         <div className="mob-dock">
           <div className="mob-dock-info"><strong>{readyCount} / 5 ready</strong>
-            <span>{publish.isError ? 'Could not publish. Try again.' : readyCount === 5 ? 'Ready to publish in Pune' : 'Tap Preview to inspect card'}</span></div>
+            <span>{publish.isError ? 'Could not publish. Try again.' : readyCount === 5 ? 'Ready to publish in ' + city.name : 'Tap Preview to inspect card'}</span></div>
           <button type="button" className="btn line sm" onClick={() => preview.current?.showModal()}>Preview card</button>
           <button type="submit" form="searchForm" className="btn dark sm" disabled={publish.isPending}>{publish.isPending ? 'Publishing…' : 'Publish'}</button>
         </div>
         <dialog className="sheet-backdrop" ref={preview} aria-labelledby="sheetTitle"
           onClick={event => { if (event.target === event.currentTarget) preview.current?.close() }}>
           <div className="sheet-modal"><div className="sheet-modal-head">
-            <strong id="sheetTitle">Your live Homepage card (#buddies)</strong>
+            <strong id="sheetTitle">Your flat search card</strong>
             <button type="button" className="sheet-close" aria-label="Close preview" onClick={() => preview.current?.close()}>×</button>
           </div><Preview data={display} sample={sample} /></div>
         </dialog>

@@ -12,10 +12,10 @@ export type QueueItem=ShareStatus & {
   preview:PublicPreview; input_kind:string; flags:string[]; reviewer_contact:string|null; claimable:boolean;
   duplicates:{id:string;title:string}[];
   platform:Platform;source_label:string|null;locality_name:string|null;canonical_url:string|null;
-  posted_at:string|null;created_at:string;is_test?:boolean;city?:CitySlug|null;
+  posted_at:string|null;created_at:string;fetched_at?:string|null;is_test?:boolean;city?:CitySlug|null;
 }
 export type ReportKind='claim'|'taken'|'remove'
-export type ListingReport={id:string;listing_id:string;kind:ReportKind;title:string;reason:string|null;is_test?:boolean;city?:CitySlug|null}
+export type ListingReport={id:string;listing_id:string;kind:ReportKind;title:string;reason:string|null;created_at?:string|null;is_test?:boolean;city?:CitySlug|null}
 export type IncompleteIngest={id:string;source:string;canonical_url:string|null;flags:string[];seen_at:string;excerpt:string|null;is_test?:boolean;city:CitySlug}
 export type Location={id:string;name:string;point:[number,number]|null}
 export type PgPlace={id:string;title:string;locality_id:string;point:[number,number]}
@@ -30,8 +30,9 @@ async function call<T>(name:string,args:Record<string,unknown>,signal?:AbortSign
 }
 export const isCurator=(signal?:AbortSignal)=>call<boolean>('curation_role',{},signal)
 export type QueueStatus = 'pending' | 'needs_changes' | 'approved' | 'dismissed' | 'expired'
-export type QueueCursor = { created_at: string; id: string }
-export type QueueFilters = { status: QueueStatus; q?: string; platform?: Platform; city?: CitySlug; flag?: string; show_test?: boolean }
+export type QueueSort = 'fetched_desc' | 'fetched_asc'
+export type QueueCursor = { created_at: string; id: string; sort_at?: string }
+export type QueueFilters = { status: QueueStatus; q?: string; platform?: Platform; city?: CitySlug; flag?: string; show_test?: boolean; sort?: QueueSort }
 type CityCount = { city: CitySlug; count: number }
 type FlagCount = { flag: string; count: number }
 type CityQueue<T> = { items: T[]; filtered_total: number; available_cities: CityCount[] }
@@ -49,11 +50,11 @@ type CurationDetail = Pick<QueueItem, 'id' | 'canonical_url' | 'source_label' | 
 }
 
 export const curationKey = (owner: string) => ['hunt', owner, 'curation-v2']
-export const reportOptions = (owner: string, includeTest?: boolean, city?: CitySlug) => ({
-  queryKey: includeTest === undefined ? ['hunt', owner, 'reports'] : ['hunt', owner, 'reports', includeTest, city],
+export const reportOptions = (owner: string, includeTest?: boolean, city?: CitySlug, sort: QueueSort = 'fetched_desc') => ({
+  queryKey: includeTest === undefined ? ['hunt', owner, 'reports'] : ['hunt', owner, 'reports', includeTest, city, sort],
   queryFn: async ({ signal }: { signal: AbortSignal }): Promise<CityQueue<ListingReport>> => {
     if (includeTest !== undefined) {
-      return call('dev_listing_report_queue', { p_include_test: includeTest, p_city: city ?? null }, signal)
+      return call('dev_listing_report_queue', { p_include_test: includeTest, p_city: city ?? null, p_sort: sort }, signal)
     }
     const items = await getReports(signal)
     return { items, filtered_total: items.length, available_cities: [] }
@@ -66,9 +67,9 @@ export const getQueue = (filters: QueueFilters, cursor: QueueCursor | null, sign
   call<QueuePage>('list_curation_v2', { p_query: { ...filters, cursor } }, signal)
 export const getCurationDetail = (id: string, signal?: AbortSignal) =>
   call<CurationDetail | null>('get_curation_detail', { p_request_id: id }, signal)
-export const getIncompleteIngest = (includeTest: boolean, city: CitySlug | undefined, flag: string | undefined, signal?: AbortSignal) =>
+export const getIncompleteIngest = (includeTest: boolean, city: CitySlug | undefined, flag: string | undefined, sort?: QueueSort, signal?: AbortSignal) =>
   call<IncompleteQueue>('curator_incomplete_ingest', {
-    p_include_test: includeTest, p_city: city ?? null, p_flag: flag,
+    p_include_test: includeTest, p_city: city ?? null, p_flag: flag, p_sort: sort ?? 'fetched_desc',
   }, signal)
 export const getShare=(lead:string,signal?:AbortSignal)=>call<ShareStatus|null>('share_status',{p_lead:lead},signal)
 export const curationLocalities=(signal?:AbortSignal)=>call<Location[]>('tenant_localities',{},signal)

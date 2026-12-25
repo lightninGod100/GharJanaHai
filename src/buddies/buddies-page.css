@@ -1,0 +1,120 @@
+.buddies-page {
+  min-height: 75vh;
+  color: var(--ink);
+  background: #faf8f3;
+}
+
+.buddies-rail {
+  width: min(1240px, calc(100% - 48px));
+  margin-inline: auto;
+  padding-block: clamp(32px, 5vw, 72px);
+}
+
+.buddies-heading {
+  position: static;
+  height: auto;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-bottom: 28px;
+}
+
+.buddies-heading h1 {
+  margin: 0 0 8px;
+  font-size: clamp(2.35rem, 5vw, 4rem);
+  line-height: 1.02;
+  letter-spacing: -.055em;
+}
+
+.buddies-heading p { color: #655e52; }
+
+.buddies-filters {
+  display: grid;
+  gap: 18px;
+  padding: 18px;
+  border: 1px solid #e3dacb;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.buddies-intents { display: flex; flex-wrap: wrap; gap: 8px; }
+
+.buddies-intents button,
+.buddies-empty button {
+  padding: 7px 13px;
+  border: 1px solid #cabda9;
+  border-radius: 20px;
+  background: #fff;
+  color: #493b2e;
+  font: inherit;
+  cursor: pointer;
+}
+
+.buddies-intents button[aria-pressed='true'] {
+  background: #493b2e;
+  border-color: #493b2e;
+  color: #fff;
+}
+
+.buddies-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.buddies-field {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-size: .875rem;
+  font-weight: 650;
+}
+
+.buddies-fields input,
+.buddies-fields select {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+  padding: 8px;
+  border: 1px solid #cabda9;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+  font-weight: 400;
+}
+
+.buddies-results {
+  margin-top: 20px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.buddies-results .people-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.buddies-empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 32px 16px;
+  border: 1px solid #e3dacb;
+  border-radius: 9px;
+  text-align: center;
+  background: #fff;
+}
+
+@media (max-width: 1020px) {
+  .buddies-rail { width: calc(100% - 40px); }
+}
+
+@media (max-width: 768px) {
+  .buddies-rail { width: calc(100% - 32px); }
+  .buddies-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .buddies-results .people-list { grid-template-columns: minmax(0, 1fr); }
+}

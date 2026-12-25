@@ -12,9 +12,9 @@ import { fetchRentMeUpBackfillDetail, inPublishWindow } from './rentmeup-backfil
 import { collectRentMeUpBangalore, type RentMeUpArchiveStore } from './rentmeup-bangalore.ts'
 import { scoreRentRichness } from './richness.ts'
 import {
-  bhkFromText, explicitlyOffersRentalAlongsideSale, extractIndianPhones, hmacHex, isCommercialPortalListing, isFlatmateOffer, isPublishableRent, isRentalRelevant, layoutLabel,
+  bhkFromText, explicitlyOffersRentalAlongsideSale, extractIndianPhones, hmacHex, inferSeekerMode, isCommercialPortalListing, isFlatmateOffer, isPublishableRent, isRentalRelevant, layoutLabel,
   matchLocality, normText, parseSourceRent, redactPhones, sourceRentEvidence,
-  safetyFlags, sha256Hex, type Locality,
+  safetyFlags, sha256Hex, shouldSkipSocialRental, type Locality,
 } from './normalize.ts'
 
 export type IngestConfig = {
@@ -294,6 +294,7 @@ export function createIngestProcessor(config: IngestConfig) {
     const seenAt = candidate.seenAt ?? new Date().toISOString()
     const city = source.city ?? 'pune'
     const key = !rematch || rematch.allowGeocode ? config.geoapifyKey : undefined
+    // Locality and society reservations share the per-run provider call cap.
     const trackGeoBudget: Rpc = async (name, params) => {
       if (name !== 'ingest_reserve_budget') return rpc(name, params)
       if (stats.geocode_calls >= maxGeocodeCalls) return false
@@ -411,6 +412,7 @@ export function createIngestProcessor(config: IngestConfig) {
     if (!structuredSource && !isRentalRelevant(text)) {
       return hasSaleEvidence ? save('extracted', { flags: ['sale_candidate'] }) : save('skipped_prefilter')
     }
+    if (!structuredSource && !candidate.structured && shouldSkipSocialRental(text, normalized, localities)) return save('skipped_prefilter')
 
     const flags = [...new Set([
       ...safetyFlags(text, check.phone_clusters_30d),
@@ -465,16 +467,16 @@ export function createIngestProcessor(config: IngestConfig) {
     // Persist only the mapped fields. The provider's free-form title, phone and evidence are not stored.
     const extracted = { extraction, usage, flags }
     if (extraction.post_intent !== 'rent_offer') {
-      // The public Search Buddies feed serves Pune.
-      if (!rematch && city === 'pune' && extraction.post_intent === 'wanted_seeker' && flags.length === 0 && candidate.canonical_url &&
-        !/join\s+on\s+below|जॉइन\s+करा|telegram\s+link/i.test(text)) {
+      if (!rematch && extraction.post_intent === 'wanted_seeker' && flags.length === 0 && candidate.canonical_url &&
+        !/join\s+on\s+below|जॉइन\s+करा|telegram\s+link|t[.]me\/(?:joinchat\/|[+])/i.test(text)) {
         const locality = matchLocality(extraction.locality ?? '', localities) ?? matchLocality(text, localities)
         if (locality) {
           const { gender, furnishing, diet, vibe, no_smoking } = extraction.household
           const housing = extraction.bhk !== null ? layoutLabel(extraction.bhk, text) : extraction.category === 'pg' ? 'PG' : 'room/flat'
           await rpc('upsert_ingested_buddy', { p_input: {
-            city_slug: source.city ?? 'pune',
-            display_name: gender === 'female' ? 'Female seeker' : gender === 'male' ? 'Male seeker' : cities[source.city ?? 'pune'].name + ' renter',
+            city_slug: city,
+            seeker_mode: inferSeekerMode(text),
+            display_name: gender === 'female' ? 'Female seeker' : gender === 'male' ? 'Male seeker' : cities[city].name + ' renter',
             role_blurb: `Looking for ${housing} in ${locality.name}`,
             preferred_areas: [locality.name],
             budget_max_inr: getRent(extraction.charges),
@@ -487,6 +489,7 @@ export function createIngestProcessor(config: IngestConfig) {
             source_url: candidate.canonical_url || null,
             source_label: candidate.access || 'Social media post',
           } }).catch(() => {})
+          return save('rejected_intent', { ...extracted, locality_id: locality.id })
         }
       }
       return save('rejected_intent', extracted)

@@ -36,10 +36,12 @@ export function normText(text: string) {
 
 const propertySale = /\b(?:for\s+sale|sale\s+only|flats?\s+to\s+sell|(?:selling\s+(?:(?:my|our|this|the|a)\s+)?|resale[ \t]+)(?:(?:furnished|unfurnished)\s+)*(?:\d+(?:\.\d+)?\s*(?:bhk|rk)|flat|apartment|house|villa|plot|land|property|studio|office|shop|warehouse)|(?:asking|sale) price\s*[:\u20b9\s]*\d[^,;\n]{0,12}\b(?:lakhs?|crores?|cr))\b/i
 const resale = /\bresale\b/i
+const projectLaunch = /\b(?:(?:new|upcoming|builder|residential|real estate) project launch|(?:pre ?launch|new launch) (?:offer|project|pricing|price|booking)|(?:builder|developer) (?:is )?launch(?:es|ing)?|(?:plots?|land|villas?) (?:and villas? )?(?:sale|starting (?:at|from))|(?:sale|booking) of (?:residential )?(?:plots?|land|villas?))\b/i
 
 export function saleEvidence(text: string) {
   const value = text.replace(/[-_]/g, ' ').replace(/\bnot\s+for\s+sale\b/gi, '')
-  return propertySale.test(value) || (resale.test(value) && !hasResidentialRentalEvidence(text))
+  return propertySale.test(value) || (resale.test(value) && !hasResidentialRentalEvidence(text)) ||
+    (projectLaunch.test(normText(value)) && !hasConcreteHousingOffer(text))
 }
 const commercial = /\b(?:office\s+space|commercial\s+(?:office|space|property)|it\s+park\s+sez|showroom|warehouse|godown|industrial\s+shed|shop\s+for\s+rent)\b/i
 // normText turns the separators in "co-living", "2 & 3 sharing" and "2/3 sharing" into spaces.
@@ -69,16 +71,19 @@ export function hasResidentialFlatOffer(text: string) {
 }
 
 const available = /\b(?:available|availability|deposit|furnished|replacement|immediate|sharing)\b/i
+const nonHousingAdTitle = /^(?:(?:buy|shop|book|rent|selling|offering|affordable|professional|best|new)\s+)*(?:hoodies|hoodie|t shirts?|apparel|clothing|packers (?:and )?movers|(?:house )?cleaning services?|rental agreement services?|property management services?|furniture (?:rental|for rent))\b/i
 
 export function isRentalRelevant(text: string) {
   const value = normText(text)
-  if (saleEvidence(text) || commercialTitle.test(normText(text.split('\n', 1)[0] ?? ''))) return false
+  const title = normText(text.split('\n', 1)[0] ?? '')
+  if (saleEvidence(text) || commercialTitle.test(title)) return false
+  if (nonHousingAdTitle.test(title) && !hasConcreteHousingOffer(text)) return false
   for (const offer of value.matchAll(commercialOffer)) {
     if (!landmarkPrefix.test(value.slice(0, offer.index))) return false
   }
   if (hasResidentialRentalEvidence(text)) return true
   return !commercial.test(value) &&
-    (rental.test(value) || marathiRent.test(value) || (housing.test(value) && available.test(value)))
+    (rental.test(value) || seekerRequest.test(value) || marathiRent.test(value) || (housing.test(value) && available.test(value)))
 }
 
 // Preserve review for listings that explicitly offer a rental alongside a sale.
@@ -151,10 +156,13 @@ const rentLabel = /\brent[ \t]*(?:is[ \t]+)?[:=-]?[ \t]*$/i
 const monthlySuffix = /^[ \t]*(?:\/\s*(?:mo(?:nth)?|mth)|per\s+month|monthly|pm)\b/i
 const sharingSuffix = /^[ \t]*\(?[ \t]*(?:(?:for|per)\s+)?(?:single|double|triple|twin)(?:\s+(?:sharing|occupancy))?[ \t]*(?=$|[),;./\-–—]|\band\b)/i
 const sharingLabel = /\b(?:single|double|triple|twin)(?:\s+(?:sharing|occupancy))?[ \t]*[:=-]?[ \t]*$/i
-const charge = String.raw`(?:maintenance|token|security|deposit|electricity|brokerage|commission|advance|sale price|pin[ -]?code)`
-const chargeLabel = new RegExp(String.raw`\b` + charge + String.raw`(?:[ \t]+(?:amount|charges?|fees?|bill|is|of|about|around|approx(?:imately)?|costs?|monthly)){0,3}[ \t]*[:=-]?[ \t]*$`, 'i')
+const charge = String.raw`(?:maintenance|maint|token|security[ \t]+deposit|security(?![ \t]+deposit\b)|deposit|electricity|brokerage|commission|advance|sale price|pin[ -]?code)`
+const chargeQualifier = String.raw`(?:[ \t]+(?:amount|charges?|fees?|bill|is|of|about|around|approx(?:imately)?|costs?|monthly)){0,3}`
+const chargeLabel = new RegExp(String.raw`\b` + charge + String.raw`\b\.?` + chargeQualifier + String.raw`[ \t]*[:=-]?[ \t]*$`, 'i')
+// A charge label that introduces another amount starts a new clause.
 const chargeSuffix = new RegExp(String.raw`^[ \t]*(?:[%:-]\s*)?(?:for\s+)?` + charge +
-  String.raw`\b(?![ \t]+(?:applies|extra|included|separate)\b)(?![ \t]*[:=]?[ \t]*(?:₹|rs\.?|inr)?[ \t]*\d)`, 'i')
+  String.raw`\b(?![ \t]+(?:applies|extra|included|separate)\b)(?!\.?` + chargeQualifier +
+  String.raw`[ \t]*[:=-]?[ \t]*(?:₹|rs\.?|inr)?[ \t]*\d)`, 'i')
 const currencyMarker = new RegExp('^' + currency, 'i')
 const currencySuffix = /^[ \t]*(?:rs|inr)\b/i
 
@@ -206,6 +214,37 @@ function hasResidentialRentalEvidence(text: string) {
   return [labelledRent, monthlyRent].some(pattern => Array.from(phoneText(text).matchAll(pattern)).some(
     ([, amount, thousands]) => rentAmount(amount!, thousands) >= 1000,
   ))
+}
+
+const housingAvailable = /\b(?:(?:room|flat|apartment|studio|villa|house|pg|bhk|rk)s? (?:is )?(?:available|vacant|for rent|to let)|(?:available|vacant) (?:(?:a|one|private|shared|furnished) )*(?:room|flat|apartment|studio|villa|house|pg|[1-9] bhk)\b)\b/i
+const rentFigure = /₹|\b(?:rs|inr)(?=[.\s\d]|$)|\b\d+(?:[. ]\d+)?\s*k\b|\b(?:\d{4,6}|\d{1,3}(?:,\s*\d{2,3})+)\b/i
+const seekerRequest = /\b(?:look(?:ing)? for|search(?:ing)? for|seek(?:ing)?|need|want(?:ed)?) (?:(?:a|an|one|any|private|shared|single|furnished|unfurnished|female|male|good|affordable|budget|[1-9] (?:bhk|rk)) )*(?:rooms?|flats?|apartments?|studios?|pgs?|co ?living|place to rent|(?:flat|room) ?mates?|[1-9] (?:bhk|rk))\b/i
+const adviceLead = /(?:^|[.!?\n])\s*(?:how does|is it (?:worth|normal|fair|safe)|any (?:advice|suggestions|recommendations|reviews)|anyone (?:know|used|tried)|(?:rental )?agreement doubt|(?:need )?legal advice)\b/i
+const placeClue = /\b(?:sector|phase|block|layout) (?:[a-z]|\d+[a-z]?)\b|\b(?:near|around|opposite|beside|close to|next to|behind) (?:\S+ ){0,5}(?:society|(?:metro|railway) station|metro|tech park|it park|business park|junction|mall|hospital|university|road|layout)\b/i
+const namedPlaceClue = /\b(?:[A-Z][\p{L}\p{N}.-]+ ){1,4}(?:Society|Residency|Enclave|Heights|Towers|Tech Park|IT Park|Metro|Mall|Hospital)\b/u
+const conditionalSpace = /\b(?:if|whether) (?:\S+ ){0,5}(?:room|flat|apartment|pg|bhk) (?:is )?available\b/i
+
+function hasConcreteHousingOffer(text: string, normalized = normText(text)) {
+  if (offeredSpace.test(normalized)) return true
+  if (seekerRequest.test(normalized) && !flatmateOffer.test(normalized)) return false
+  return ((housingAvailable.test(normalized) || (housing.test(normalized) && /\bavailable\b/.test(normalized))) &&
+    !conditionalSpace.test(normalized)) ||
+    (flatmateOffer.test(normalized) && !/\b(?:budget|together)\b/.test(normalized) &&
+      [labelledRent, monthlyRent].some(pattern => Array.from(phoneText(text).matchAll(pattern))
+        .some(([, amount, unit]) => isPublishableRent(rentAmount(amount!, unit)))))
+}
+
+export function shouldSkipSocialRental(text: string, normalized: string, localities: readonly Locality[]) {
+  const hasOffer = hasConcreteHousingOffer(text, normalized)
+  const hasPlace = () => Boolean(matchLocality(text, localities)) || placeClue.test(normalized) || namedPlaceClue.test(text)
+  if (!hasOffer && seekerRequest.test(normalized)) return !hasPlace()
+
+  if (adviceLead.test(text) && !text.split(/[\n!?]|\.(?=\s|$)/)
+    .some(clause => !adviceLead.test(clause) && hasConcreteHousingOffer(clause))) return true
+  const title = text.split('\n', 1)[0]?.trim()
+  if (!hasOffer && (title?.endsWith('?') || text.trimEnd().endsWith('?'))) return true
+  return normalized.length < 100 && !rentFigure.test(phoneText(text)) && !extractIndianPhones(text).length &&
+    !(hasOffer && hasPlace())
 }
 
 export function isFlatmateOffer(text: string, rent: number | null) {
@@ -288,6 +327,13 @@ const puneAliases: Readonly<Record<string, string[]>> = {
   'kalyani nagar': ['Kalyaninagar'],
   'sinhagad road': ['Sinhgad Road'],
   'deccan gymkhana': ['Deccan'],
+}
+
+// Keep this pattern in sync with the retained-seeker backfill migration.
+export function inferSeekerMode(text: string): 'team_up' | 'room_seeker' {
+  return /(^|[^a-z0-9_])(team(?:ing)?[ -]+up|(?:(?:house|flat|apartment)[ -]+)?hunt(?:ing)?[ -]+together|(?:look(?:ing)?[ -]+for|search(?:ing)?[ -]+for|find(?:ing)?|rent(?:ing)?|shar(?:e|ing)|split(?:ting)?)[ -]+(?:an?[ -]+)?(?:[23][ -]*bhk|flat|house)[ -]+together)([^a-z0-9_]|$)/i.test(text)
+    ? 'team_up'
+    : 'room_seeker'
 }
 
 export function matchLocality(text: string, localities: readonly Locality[]) {

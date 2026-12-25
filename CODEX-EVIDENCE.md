@@ -8,6 +8,11 @@ Working record for the GeeksforGeeks × OpenAI Build with Codex submission. Chec
 - **Listing supply and renter tools.** Scheduled portal and channel ingestion, Chrome Capture v0.3.0 with a six-city picker and city mismatch guard, photo moderation and up to three ranked indoor-preferred images with R2 support, Geoapify road commute baselines and OpenStreetMap essentials, plus private My Hunt and AI import.
 - **Operator tools and verification.** Channel ROI tracks supply outcomes by city and source channel. The Curation City filter scopes the operator queues. The entries below identify focused unit and browser checks, disposable database runs, and observations from hosted environments.
 
+## 2026-12-25 Reddit feed capture
+
+- Chrome Capture uses Reddit's DOM body when available. For title-only cards, it fetches the same-origin post JSON and adds the full selftext, gallery and preview photos, direct image URLs, and the exact UTC creation timestamp. Requests run one at a time with at least 350 ms between requests. HTTP 429 stops detail requests for the current page, and failed requests leave the feed capture available. Send waits for the detail worker.
+- `node --check tools/fb-capture-extension/content.js` and `npx eslint tools/fb-capture-extension/content.js tests/ingest/fb-capture-extension.spec.ts` passed. `npx playwright test tests/ingest/fb-capture-extension.spec.ts --workers=1` passed all 44 Chromium tests in 26.7 seconds. Four added tests used mocked Reddit responses to verify hydration before send, photos and timestamp, duplicate prevention, DOM body reuse, request pacing, and 429 and network failure fallback. They recorded zero extension console errors and zero uncaught page errors. Verification was local.
+
 ## 2026-12-23 R2 storage for ingested photos
 
 - Chrome capture and enrichment use a single R2 object for both image sizes when R2 credentials are present. The frontend, expiry workers, and daily moderation scan handle R2 and legacy Supabase keys. The existing database schema and response headers support both formats.
@@ -517,3 +522,35 @@ Following locked single-screen HTML templates, Codex ported all seven screens on
 - **W1 and W2** Rent evidence accepts `25000rs`, `25000pm`, `30000inr` and `Rs.18000only`. Mixed commercial titles with a residential flat offer qualify for continued review.
 - All 431 focused Vitest tests across six ingest files passed. `npx tsc --noEmit`, ESLint on the six changed ingest TypeScript files, and `git diff --check` passed.
 - Disposable PostgreSQL 17.5 with PostGIS 3.5.3 replayed all 111 migrations as non-superuser `postgres` with local Supabase platform fixtures. Two reapplications of the final migration in fresh connections preserved RPC definitions, owners and grants. The pending recheck, locality resolution and curation reduction SQL suites passed and rolled back their fixtures. The audit fixes are local and uncommitted.
+
+### Curation fetch dates and sorting
+
+- Curation shows Kolkata fetch timestamps on queue rows and Incomplete cards, and report creation timestamps on Reports. All seven status tabs share the URL-backed sort. The RPCs keep their city and issue facets, legacy overloads, and authenticated grants.
+- Disposable PostgreSQL 17.5 with PostGIS reproduced the missing fetch date on the baseline. After the migration, the fetch-date, city-filter, incomplete-flag-filter, and approval-dates SQL suites passed. The optional lifecycle suite returned the same listing-unavailable error on both schemas.
+- Focused Chromium checks at 1440 px and 390 px used fixture authentication and a local RPC bridge to the disposable database. They verified timestamp display, tab changes, RPC sort arguments, reload, and Clear. TypeScript, changed-file ESLint, 91 focused Vitest tests, and `git diff --check` passed. Verification was local.
+
+### Bengaluru locality coverage and Geoapify budget
+
+- Widened the Bengaluru bounds and seeded 9 representative pins and 24 aliases, including Old Madras Road at KR Puram. Ingest filters vague terms before cache lookup or Geoapify and caps society-pin reservations at 40% of total daily usage, preserving locality access to the full geocode allowance.
+- Disposable PostgreSQL 17.5 and PostGIS 3.5.3 replayed all 113 migrations as non-superuser `postgres` with local Supabase platform fixtures. Two applications of the final migration verified 9 strictly in-bounds pins, zero normalized collisions across six cities, deletion of 4 bad positive rows and 4 seeded miss fixtures, and a budget increase from 1000 to 2500 that preserved a higher 2601 setting. Both locality SQL suites passed. At the 1000-call society cutoff, one of two concurrent reservations succeeded and the next locality reservation succeeded.
+- TypeScript, ESLint on four changed TypeScript files, 436 focused Vitest tests across four ingest files, and `git diff --check` passed. Rollout is pending. Apply the migration before deploying `ingest-poll` and `chrome-push`.
+
+### Six-city House-hunt together
+
+- Added the lazy-loaded `/buddies` directory, URL-backed city, intent, area, gender and budget filters, shared Connect cards, and six-city posting. Ingest classifies clean wanted-seeker posts without extra model calls.
+- Disposable PostgreSQL 17.5 with PostGIS 3.5.3 replayed all 114 migrations as non-superuser `postgres`, using local fixtures for Supabase platform services. The new migration applied twice in fresh sessions. The rollback-only SQL test backfilled 12 eligible fixtures and inserted zero on replay. It also verified six-city and legacy Pune reads, both mode filters, posting, non-Pune ingest writes, and role access.
+- TypeScript, the production build, changed-file ESLint, and 334 focused Vitest tests passed. Chromium passed both composer checks and both directory checks against a local database RPC bridge. At 1440 px and 390 px, the directory had 0 px horizontal overflow and verified filters, reload persistence and card actions. Verification was local.
+
+### Ingest prefilters, Luna extraction, rent parsing, and Reddit hydration
+
+- The ingest fixtures verify that advice, sparse non-offers, project and service ads, and seekers without a locality clue are filtered before the extraction budget reservation. Short local offers and all six city buddy routes retain coverage.
+- Responses request fixtures verify the GPT-6 Luna default with low reasoning effort, temperature omission for GPT-5 and GPT-6, and `temperature: 0` for the GPT-4.1 mini override. The shared rent parser and pending recheck recover ₹27,000 before a same-line security deposit and ₹23,500 before a maintenance add-on.
+- Chromium fixtures verify the title-only count, transient 429 recovery, slower request pacing, and a pause after three consecutive rate limits. Long server cooldowns leave capture sending available.
+- Local verification passed with 577 focused Vitest tests across 10 ingest files, 46 Chromium extension tests, `npm run typecheck`, changed-file ESLint, `node --check tools/fb-capture-extension/content.js`, and `git diff --check`. Live extraction and production savings were not measured.
+
+
+### Analytics Channel ROI source and duplicate filters
+
+- Channel ROI adds All, Social media, and Automated filters. The database groups Telegram, NoBroker, MagicBricks, NextFlat, and RentMeUp by lowercased ingest source handle and uses the source label. Exclude duplicates adjusts scanned totals, wasted counts, ROI and ranking, and hides duplicate waste reasons.
+- Disposable PostgreSQL 17.5 with PostGIS 3.5.3 replayed all 115 migrations as non-superuser postgres using local Supabase service fixtures. Two applications of the new migration in fresh sessions refreshed the snapshot and preserved the function definition between runs, the snapshot payload, owner and grants. The automated ROI, existing Channel ROI, and Telegram integration suites passed.
+- Typecheck, production build, changed-file ESLint, 13 focused Vitest tests, 10 Chromium dashboard tests, and git diff --check passed. Chromium covered both 1440 px and 390 px. Vite reported a chunk-size warning. Rollout is pending.

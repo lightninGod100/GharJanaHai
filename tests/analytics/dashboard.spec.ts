@@ -72,12 +72,14 @@ const channelRow = {
 const channelSnapshot = {
   generated_at: snapshot.generated_at,
   channels: [{ platform: 'facebook', channel_key: 'housing', label: 'Housing group' },
-    { platform: 'reddit', channel_key: 'small', label: 'Small channel' }],
+    { platform: 'reddit', channel_key: 'small', label: 'Small channel' },
+    { platform: 'rentmeup', channel_key: 'rentmeup_bengaluru', label: 'RentMeUp Bengaluru' }],
   rows: [
     channelRow,
     { ...channelRow, day: '2026-12-10', platform: 'reddit', channel_key: 'rooms', scanned: 50, explore: 4, live_now: 2 },
     { ...channelRow, platform: 'reddit', channel_key: 'small', city: 'bengaluru', scanned: 8, explore: 1, live_now: 0 },
     { ...channelRow, channel_key: '__unattributed__', scanned: 2, explore: 1, live_now: 0 },
+    { ...channelRow, platform: 'rentmeup', channel_key: 'rentmeup_bengaluru', city: 'bengaluru' },
   ],
 }
 
@@ -131,6 +133,28 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const card = page.getByRole('region', { name: 'Channel ROI' })
       const table = card.getByRole('table')
       await expect(card.getByText(/Kolkata capture day/)).toBeVisible()
+      const group = card.getByRole('group', { name: 'Channel group' })
+      await expect(group.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true')
+      await expect(table.getByRole('button', { name: 'RentMeUp Bengaluru' })).toBeVisible()
+      await group.getByRole('button', { name: 'Automated' }).click()
+      await expect(table.locator('tbody th button')).toHaveText(['RentMeUp Bengaluru'])
+      const excludeDuplicates = card.getByRole('checkbox', { name: 'Exclude duplicates' })
+      await expect(excludeDuplicates).not.toBeChecked()
+      await excludeDuplicates.check()
+      await expect(card.getByText(/ever-published ÷ non-duplicate posts/)).toBeVisible()
+      await expect(table.getByText('Non-duplicate', { exact: true })).toBeVisible()
+      await expect(table.locator('tfoot td').first()).toHaveText('37')
+      await expect(table.locator('tfoot')).toContainText('54.1%')
+      await table.getByRole('button', { name: 'RentMeUp Bengaluru' }).click()
+      if (viewport.width === 390) {
+        await expect(table.getByText('Wasted', { exact: true }).filter({ visible: true }).locator('..')).toHaveText('Wasted10')
+      } else {
+        await expect(table.locator('tfoot td').nth(4)).toHaveText('10')
+      }
+      await expect(table.getByLabel('Waste reasons')).toContainText('Incomplete extraction')
+      await expect(table.getByLabel('Waste reasons')).not.toContainText('Duplicate')
+      await excludeDuplicates.uncheck()
+      await group.getByRole('button', { name: 'Social media' }).click()
       await expect(table.getByRole('columnheader', { name: 'ROI' })).toHaveAttribute('aria-sort', 'descending')
       await expect(table.locator('tbody th button')).toHaveText(['Housing group', 'r/rooms', 'Small channel', 'Unattributed'])
       await expect(table.getByText('Low data', { exact: true })).toBeVisible()
@@ -151,8 +175,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(table.locator('tbody th button')).toHaveText(['Housing group', 'Small channel', 'Unattributed'])
       await page.getByLabel('City', { exact: true }).selectOption('bengaluru')
       await expect(table.locator('tbody th button')).toHaveText(['Small channel'])
-      await page.getByLabel('Source', { exact: true }).selectOption('nobroker')
-      await expect(card.getByText('Channel ROI covers Facebook, Reddit and WhatsApp channels.')).toBeVisible()
+      await page.getByLabel('Source', { exact: true }).selectOption('rentmeup')
+      await expect(card.getByText('No captures in this date range and filter selection.')).toBeVisible()
+      await group.getByRole('button', { name: 'All' }).click()
+      await expect(table.locator('tbody th button')).toHaveText(['RentMeUp Bengaluru'])
+      expect(await group.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
     })
 
@@ -331,7 +358,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(added.getByText('12 listings', { exact: true })).toBeVisible()
       await page.getByLabel('City', { exact: true }).selectOption('bengaluru')
       await expect(added.getByText('0 listings', { exact: true })).toBeVisible()
-      await page.getByRole('button', { name: 'All', exact: true }).click()
+      await page.getByRole('group', { name: 'Date range' }).getByRole('button', { name: 'All', exact: true }).click()
       await expect(page.getByText(/Period totals and breakdowns cover all time/)).toBeVisible()
       await page.getByText('Product Engagement', { exact: true }).click()
       await expect(page.getByText('Bengaluru Archive', { exact: true })).toBeVisible()

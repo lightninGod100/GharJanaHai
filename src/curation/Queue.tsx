@@ -6,8 +6,8 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link, NavLink, useSearchParams } from 'react-router-dom'
 import { cities, findCity, type CitySlug } from '../cities'
 import { platforms, type Platform } from '../discover/catalog'
-import { curationKey, getIncompleteIngest, getQueue, isCurator, reportOptions, resolveReport, type QueueCursor, type QueueItem, type QueueStatus } from './data'
-import { categoryLabel, flagLabel, httpsUrl, postedLabel, rentLabel } from './presentation'
+import { curationKey, getIncompleteIngest, getQueue, isCurator, reportOptions, resolveReport, type QueueCursor, type QueueItem, type QueueSort, type QueueStatus } from './data'
+import { categoryLabel, fetchedLabel, flagLabel, httpsUrl, postedLabel, rentLabel } from './presentation'
 import { ReviewDialog } from './ReviewDialog'
 import './curation.css'
 
@@ -50,13 +50,14 @@ export function CuratorQueue({ owner }: { owner: string }) {
   const flag = params.get('flag') ?? ''
   const incompleteFlag = tab === 'incomplete' && flag ? flag : undefined
   const showTest = params.get('show_test') === '1'
+  const sort: QueueSort = params.get('sort') === 'fetched_asc' ? 'fetched_asc' : 'fetched_desc'
   const [input, setInput] = useState({ urlValue: q, value: q })
   if (input.urlValue !== q) setInput({ urlValue: q, value: q })
   const search = input.urlValue === q ? input.value : q
   const [selection, setSelection] = useState<QueueItem | null>(null)
   const fallbackFocus = useRef<HTMLHeadingElement>(null)
   const sentinel = useRef<HTMLDivElement>(null)
-  const filters = { status, q: q || undefined, platform, city, flag: mainTab && flag ? flag : undefined, show_test: showTest || undefined }
+  const filters = { status, q: q || undefined, platform, city, flag: mainTab && flag ? flag : undefined, show_test: showTest || undefined, sort }
   const queue = useInfiniteQuery({
     queryKey: [...curationKey(owner), filters],
     initialPageParam: null as QueueCursor | null,
@@ -67,13 +68,13 @@ export function CuratorQueue({ owner }: { owner: string }) {
     retry: false,
   })
   const incomplete = useQuery({
-    queryKey: ['hunt', owner, 'incomplete-ingest', showTest, city, incompleteFlag],
-    queryFn: ({ signal }) => getIncompleteIngest(showTest, city, incompleteFlag, signal),
+    queryKey: ['hunt', owner, 'incomplete-ingest', showTest, city, incompleteFlag, sort],
+    queryFn: ({ signal }) => getIncompleteIngest(showTest, city, incompleteFlag, sort, signal),
     staleTime: 0,
     refetchOnWindowFocus: true,
     retry: false,
   })
-  const reports = useQuery(reportOptions(owner, showTest, city))
+  const reports = useQuery(reportOptions(owner, showTest, city, sort))
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = queue
   const first = queue.data?.pages[0]
   const items = queue.data?.pages.flatMap(page => page.items) ?? []
@@ -81,7 +82,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
     (total, entry) => total + (!city || entry.city === city ? entry.count : 0), 0,
   )
   const counts = { ...first?.counts, incomplete: incompleteTotal, reports: reports.data?.filtered_total }
-  const activeFilters = !!(selectedCity || showTest || (issueTab && flag) || (mainTab && (search || q || selectedPlatform)))
+  const activeFilters = !!(selectedCity || showTest || sort === 'fetched_asc' || (issueTab && flag) || (mainTab && (search || q || selectedPlatform)))
   const availableFlags = mainTab ? first?.available_flags : incomplete.data?.available_flags
   const availablePlatforms = first?.available_platforms
   const platformCounts = new Map(availablePlatforms?.map(({ platform, count }) => [platform, count]))
@@ -122,7 +123,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
   function clear() {
     setInput({ urlValue: q, value: '' })
     if (selection?.is_test) setSelection(null)
-    update({ q: '', platform: '', city: '', flag: '', show_test: '' })
+    update({ q: '', platform: '', city: '', flag: '', show_test: '', sort: '' })
   }
 
   return <div className="curation-shell">
@@ -165,6 +166,11 @@ export function CuratorQueue({ owner }: { owner: string }) {
           </option>}
           {availableFlags?.map(issue => <option key={issue.flag} value={issue.flag}>{flagLabel(issue.flag)} ({issue.count})</option>)}
         </select></label>}
+        <label>Sort<select aria-label="Sort" value={sort}
+          onChange={event => update({ sort: event.target.value === 'fetched_asc' ? 'fetched_asc' : '' })}>
+          <option value="fetched_desc">Newest fetched</option>
+          <option value="fetched_asc">Oldest fetched</option>
+        </select></label>
         <label className="curation-check"><input type="checkbox" checked={showTest}
           onChange={event => {
             if (!event.target.checked && selection?.is_test) setSelection(null)
@@ -192,18 +198,26 @@ export function CuratorQueue({ owner }: { owner: string }) {
       {incomplete.data?.items.map(item => {
         const url = httpsUrl(item.canonical_url)
         return <article className="curation-incomplete" key={item.id}>
-          <strong>{item.source.replace(/whatsapp/gi, 'Channel')}</strong>
+          <header className="curation-incomplete-header">
+            <strong>{item.source.replace(/whatsapp/gi, 'Channel')}</strong>
+            <FetchedDate value={item.seen_at}/>
+          </header>
           <div className="curation-chips">{item.is_test && <span className="curation-chip">Test</span>}{item.flags.map(flag => <span key={flag} className="curation-chip issue">{flagLabel(flag)}</span>)}</div>
           {item.excerpt && <p>{item.excerpt}</p>}
           {url && <a href={url} target="_blank" rel="noopener noreferrer">Open original &#8599;</a>}
         </article>
       })}
     </section>}
-    {tab === 'reports' && <ListingReports owner={owner} showState includeTest={showTest} city={city}/>}
+    {tab === 'reports' && <ListingReports owner={owner} showState includeTest={showTest} city={city} sort={sort}/>}
     {selection && (showTest || !selection.is_test) && <ReviewDialog key={selection.id} owner={owner}
       item={items.find(item => item.id === selection.id) ?? selection}
       close={() => setSelection(null)} fallbackFocus={fallbackFocus}/>}
   </div>
+}
+
+function FetchedDate({ value }: { value?: string | null }) {
+  const label = fetchedLabel(value)
+  return <span className="curation-muted curation-date">{label === 'Fetch date unknown' ? label : `Fetched ${label}`}</span>
 }
 
 function QueueRow({ item, open }: { item: QueueItem; open: () => void }) {
@@ -229,7 +243,10 @@ function QueueRow({ item, open }: { item: QueueItem; open: () => void }) {
         {flags.length > 3 && <span className="curation-chip">+{flags.length - 3}</span>}
         {item.duplicates.length > 0 && <span className="curation-chip issue">Possible duplicate</span>}
       </span>
-      <span className="curation-muted curation-date">{postedLabel(item.posted_at ?? item.preview.posted_on)}</span>
+      <span className="curation-row-dates">
+        <span className="curation-muted curation-date">{postedLabel(item.posted_at ?? item.preview.posted_on)}</span>
+        <FetchedDate value={item.fetched_at ?? item.created_at}/>
+      </span>
       {item.reason && <span className="curation-muted curation-row-comment">{item.reason}</span>}
     </button>
     {url && <a className="curation-original" href={url} target="_blank" rel="noopener noreferrer"
@@ -250,11 +267,11 @@ function QueueError({ retry }: { retry: () => void }) {
   </div>
 }
 
-export function ListingReports({ owner, showState = false, includeTest, city }: {
-  owner: string; showState?: boolean; includeTest?: boolean; city?: CitySlug
+export function ListingReports({ owner, showState = false, includeTest, city, sort }: {
+  owner: string; showState?: boolean; includeTest?: boolean; city?: CitySlug; sort?: QueueSort
 }) {
   const cache = useQueryClient()
-  const options = reportOptions(owner, includeTest, city)
+  const options = reportOptions(owner, includeTest, city, sort)
   const reports = useQuery(options)
   const locked = useRef(false)
   const handle = useMutation({
@@ -293,6 +310,7 @@ export function ListingReports({ owner, showState = false, includeTest, city }: 
     <ul>{reports.data.items.map(report => <li key={report.id}>
       <strong>{formatListingTitle(report.title)} · {report.kind}</strong>
       {report.is_test && <span className="curation-chip">Test</span>}
+      {report.created_at && <div className="curation-muted curation-date">{fetchedLabel(report.created_at)}</div>}
       {report.reason && <p>{report.reason}</p>}
       {report.kind === 'claim' && <p>A claim does not change the current owner.</p>}
       <div className="hunt-actions">

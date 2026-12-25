@@ -161,8 +161,8 @@ declare
 begin
   foreach function_signature in array array[
     'public.list_curation_v2(jsonb)', 'public.curator_incomplete_ingest(boolean)',
-    'public.curator_incomplete_ingest(boolean,text,text)', 'public.dev_listing_report_queue(boolean)',
-    'public.dev_listing_report_queue(boolean,text)'
+    'public.curator_incomplete_ingest(boolean,text,text,text)', 'public.dev_listing_report_queue(boolean)',
+    'public.dev_listing_report_queue(boolean,text,text)'
   ] loop
     if has_function_privilege('anon', function_signature, 'EXECUTE')
       or has_function_privilege('service_role', function_signature, 'EXECUTE')

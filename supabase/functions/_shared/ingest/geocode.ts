@@ -12,6 +12,13 @@ const sector = /\bsector\s*(\d+)\b/
 const suburbs = /\b(?:greater noida|noida|gurgaon)\b/g
 const broadNcr = /^(?:delhi(?: ncr)?|new delhi|ncr|gurgaon|noida|greater noida)$/
 
+const genericDirection = /^(?:east|west|north|south|central|(?:north|south) ?(?:east|west))$/
+const genericHighway = /^(?:(?:(?:outer|inner) )?ring road|orr|hosur road|nice road|airport road|nh ?[0-9]+[a-z]?)$/
+
+function isVaguePlace(normalized: string) {
+  return genericDirection.test(normalized) || genericHighway.test(normalized) || normalized === 'nandi hills'
+}
+
 function normalizeSector(text: string) {
   return normText(text).replace(/\bsector\s*(\d+)\b/g, 'sector $1').replace(/\bgurugram\b/g, 'gurgaon')
 }
@@ -86,7 +93,7 @@ function specificFallbackPlaces(locality: string | null, society: string | null,
   for (const place of places) {
     if (!place) continue
     const key = city === 'delhi_ncr' ? normalizeSector(place) : normText(place)
-    if (key.length < 3 || key === normText(cities[city].name) ||
+    if (key.length < 3 || isVaguePlace(key) || key === normText(cities[city].name) ||
       (city === 'delhi_ncr' && (broadNcr.test(key) || sector.test(key) && key !== places[0]))) continue
     if (!distinct.has(key)) distinct.set(key, place)
   }
@@ -207,7 +214,7 @@ export async function resolvePin(
   if (sourcePoint && withinLocality(locality, sourcePoint, city)) {
     return { point: sourcePoint, precision: 'approx_area', society_id: null }
   }
-  if (!normName || !societyName) return fallback()
+  if (!normName || !societyName || isVaguePlace(normName)) return fallback()
 
   const cached = await rpc('ingest_lookup_society', { p_locality_id: locality.id, p_norm_name: normName, p_city: city })
   if (isRecord(cached) && cached.hit === true) {
@@ -218,7 +225,9 @@ export async function resolvePin(
     return fallback()
   }
 
-  if (!geoapifyKey || await rpc('ingest_reserve_budget', { p_scope: 'ingest_geocode', p_count: 1 }) !== true) return fallback()
+  if (!geoapifyKey || await rpc('ingest_reserve_budget', {
+    p_scope: 'ingest_geocode', p_count: 1, p_society_pin: true,
+  }) !== true) return fallback()
   const result = await geoapify(locality, societyName, geoapifyKey, fetcher, city)
   // Provider outages and unparseable responses should not poison future lookups.
   if (!result) return fallback()

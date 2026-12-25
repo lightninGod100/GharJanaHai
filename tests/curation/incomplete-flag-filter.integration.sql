@@ -80,7 +80,7 @@ $test$;
 reset role;
 do $test$
 declare
-  signature regprocedure := 'public.curator_incomplete_ingest(boolean,text,text)'::regprocedure;
+  signature regprocedure := 'public.curator_incomplete_ingest(boolean,text,text,text)'::regprocedure;
 begin
   if has_function_privilege('anon', signature, 'execute')
     or has_function_privilege('service_role', signature, 'execute')

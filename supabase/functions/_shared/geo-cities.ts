@@ -1,6 +1,6 @@
 export const cities = {
   pune: { name: 'Pune', bounds: [73.59, 18.35, 74.16, 18.76] },
-  bengaluru: { name: 'Bengaluru', bounds: [77.40, 12.75, 77.85, 13.20] },
+  bengaluru: { name: 'Bengaluru', bounds: [77.33, 12.75, 77.85, 13.30] },
   hyderabad: { name: 'Hyderabad', bounds: [78.15, 17.20, 78.73, 17.65] },
   mumbai: { name: 'Mumbai', bounds: [72.75, 18.88, 73.25, 19.35] },
   chennai: { name: 'Chennai', bounds: [80.02, 12.78, 80.35, 13.25] },

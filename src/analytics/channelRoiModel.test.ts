@@ -39,7 +39,7 @@ describe('channel ROI', () => {
     expect(channelRoi(snapshot, { ...scope, range: '7d', source: 'channel' }).rows.map(row => row.label))
       .toEqual(['MixedCase'])
     expect(channelRoi(snapshot, { ...scope, range: 'all', source: 'reddit' }).totals.scanned).toBe(100)
-    expect(supportedChannelSource('nobroker')).toBe(false)
+    expect(supportedChannelSource('direct')).toBe(false)
     const empty = channelRoi(snapshot, { ...scope, source: 'nobroker' })
     expect(empty.rows).toEqual([])
     expect(percent(empty.totals.explore, empty.totals.scanned)).toBe(0)

@@ -1,8 +1,13 @@
 import { bucketDays, captureSource, percent, type Range } from './model'
 
 export const unattributed = '__unattributed__'
-const platforms = ['facebook', 'reddit', 'wa_channel'] as const
-export type ChannelPlatform = typeof platforms[number]
+const platformGroups = {
+  facebook: 'social', reddit: 'social', wa_channel: 'social',
+  telegram: 'automated', nobroker: 'automated', magicbricks: 'automated', nextflat: 'automated', rentmeup: 'automated',
+} as const
+export type ChannelPlatform = keyof typeof platformGroups
+export type ChannelGroup = 'all' | 'social' | 'automated'
+export const channelGroup = (platform: ChannelPlatform) => platformGroups[platform]
 const metrics = ['scanned', 'explore', 'live_now', 'needs_review', 'processing', 'wasted', 'other',
   'duplicate', 'linkless', 'with_photos', 'photo_eligible'] as const
 type Counts = Record<typeof metrics[number], number> & {
@@ -16,12 +21,18 @@ type Dimension = Channel & { label: string | null }
 type Daily = Channel & Omit<Counts, 'failed'> & { day: string; city: string; failed?: number }
 export type ChannelRoiSnapshot = { generated_at: string | null; channels: Dimension[]; rows: Daily[] }
 export type ChannelRoiRow = Channel & Counts & { label: string }
-export type ChannelRoiScope = { asOf: string; range: Range; city: string; source: string }
+export type ChannelRoiScope = { asOf: string; range: Range; city: string; source: string; group?: ChannelGroup }
 export type ChannelRoiSort = 'label' | 'scanned' | 'explore' | 'roi' | 'needs_review' | 'wasted' | 'duplicate_rate' | 'last_captured_at'
 
 const channelId = ({ platform, channel_key }: Channel) => JSON.stringify([platform, channel_key])
-export const supportedChannelSource = (source: string) => !source || platforms.some(platform => captureSource(platform) === source)
-export const lowChannelData = (row: ChannelRoiRow) => row.scanned - row.processing - row.failed < 20
+export const supportedChannelSource = (source: string) =>
+  !source || Object.keys(platformGroups).some(platform => captureSource(platform) === source)
+export const channelScanned = (row: Pick<Counts, 'scanned' | 'duplicate'>, excludeDuplicates: boolean) =>
+  excludeDuplicates ? Math.max(0, row.scanned - row.duplicate) : row.scanned
+export const channelWasted = (row: Pick<Counts, 'wasted' | 'waste_reasons'>, excludeDuplicates: boolean) =>
+  excludeDuplicates ? Math.max(0, row.wasted - (row.waste_reasons.duplicate ?? 0)) : row.wasted
+export const lowChannelData = (row: ChannelRoiRow, excludeDuplicates = false) =>
+  channelScanned(row, excludeDuplicates) - row.processing - row.failed < 20
 
 function emptyCounts(): Counts {
   return {
@@ -43,14 +54,14 @@ function addCounts(total: Counts, row: Daily) {
   }
 }
 
-export function channelRoi(snapshot: ChannelRoiSnapshot, { asOf, range, city, source }: ChannelRoiScope) {
+export function channelRoi(snapshot: ChannelRoiSnapshot, { asOf, range, city, source, group = 'all' }: ChannelRoiScope) {
   const first = range === 'all' ? '' : bucketDays(asOf, range)[0]?.first ?? ''
   const labels = new Map(snapshot.channels.map(channel => [channelId(channel), channel.label]))
   const rows = new Map<string, ChannelRoiRow>()
   const totals = emptyCounts()
   for (const day of snapshot.rows) {
     if (day.day < first || day.day > asOf || (city && city !== day.city) ||
-      (source && source !== captureSource(day.platform))) continue
+      (source && source !== captureSource(day.platform)) || (group !== 'all' && channelGroup(day.platform) !== group)) continue
     const id = channelId(day)
     let row = rows.get(id)
     if (!row) {
@@ -66,21 +77,24 @@ export function channelRoi(snapshot: ChannelRoiSnapshot, { asOf, range, city, so
   return { rows: [...rows.values()], totals }
 }
 
-function sortValue(row: ChannelRoiRow, key: ChannelRoiSort) {
-  if (key === 'roi') return percent(row.explore, row.scanned)
+function sortValue(row: ChannelRoiRow, key: ChannelRoiSort, excludeDuplicates: boolean) {
+  if (key === 'roi') return percent(row.explore, channelScanned(row, excludeDuplicates))
+  if (key === 'scanned') return channelScanned(row, excludeDuplicates)
+  if (key === 'wasted') return channelWasted(row, excludeDuplicates)
   if (key === 'duplicate_rate') return percent(row.duplicate, row.scanned)
   if (key === 'last_captured_at') return row.last_captured_at ? Date.parse(row.last_captured_at) : 0
   return row[key]
 }
 
-const rank = (row: ChannelRoiRow) => row.channel_key === unattributed ? 2 : Number(lowChannelData(row))
+const rank = (row: ChannelRoiRow, excludeDuplicates: boolean) =>
+  row.channel_key === unattributed ? 2 : Number(lowChannelData(row, excludeDuplicates))
 
-export function sortChannels(rows: ChannelRoiRow[], key: ChannelRoiSort, ascending: boolean) {
+export function sortChannels(rows: ChannelRoiRow[], key: ChannelRoiSort, ascending: boolean, excludeDuplicates = false) {
   return [...rows].sort((a, b) => {
-    const order = rank(a) - rank(b)
+    const order = rank(a, excludeDuplicates) - rank(b, excludeDuplicates)
     if (order) return order
-    const left = sortValue(a, key)
-    const right = sortValue(b, key)
+    const left = sortValue(a, key, excludeDuplicates)
+    const right = sortValue(b, key, excludeDuplicates)
     const comparison = typeof left === 'string' ? left.localeCompare(String(right)) : left - Number(right)
     return (ascending ? comparison : -comparison) || a.label.localeCompare(b.label) || channelId(a).localeCompare(channelId(b))
   })

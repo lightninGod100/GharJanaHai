@@ -2,9 +2,13 @@ import type { ContactChannel, ContactState, Handle } from '../connect/data'
 import { formatMoney, type Card } from '../discover/catalog'
 import { supabase } from '../supabase'
 
+export const seekerModeLabels = { team_up: 'Team up', room_seeker: 'Looking for a room' } as const
+export type SeekerMode = keyof typeof seekerModeLabels
+
 export type BuddyCard = {
   id: string
   city_slug: string
+  seeker_mode: SeekerMode
   display_name: string
   role_blurb: string
   preferred_areas: string[]
@@ -28,7 +32,7 @@ export function formatBuddyBudget(buddy: Pick<BuddyCard, 'budget_min_inr' | 'bud
   return min !== null ? 'From ' + formatMoney(min) : 'Open'
 }
 
-export type BuddyInput = Pick<BuddyCard, 'display_name' | 'role_blurb' | 'preferred_areas' | 'move_in'> &
+export type BuddyInput = Pick<BuddyCard, 'display_name' | 'role_blurb' | 'preferred_areas' | 'move_in' | 'seeker_mode'> &
   Partial<Pick<BuddyCard, 'city_slug' | 'budget_min_inr' | 'budget_max_inr' | 'tags' | 'gender'>> & {
     contact_channel: Extract<ContactChannel, 'whatsapp' | 'telegram'> | 'phone'
     contact_handle: string
@@ -46,8 +50,8 @@ async function call<T>(name: string, args: Record<string, unknown>, signal?: Abo
   return data as T
 }
 
-export const listSearchBuddies = (city = 'pune', signal?: AbortSignal) =>
-  call<BuddyCard[]>('list_search_buddies', { p_city: city }, signal)
+export const listSearchBuddies = (city = 'pune', mode?: SeekerMode, signal?: AbortSignal) =>
+  call<BuddyCard[]>('list_search_buddies', { p_city: city, p_mode: mode ?? null }, signal)
 
 export const postSearchBuddy = (input: BuddyInput) =>
   call<{ id: string }>('post_search_buddy', { p_input: input })

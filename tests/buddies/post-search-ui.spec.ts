@@ -26,6 +26,7 @@ for (const width of [1440, 390]) {
         expires_at: expiry, expires_in: 3600, token_type: 'bearer', user },
     })
     const submissions: unknown[] = []
+    const buddyCities: string[] = []
     await page.route('**/*.supabase.co/**', async route => {
       const endpoint = new URL(route.request().url()).pathname.split('/').at(-1)
       switch (endpoint) {
@@ -33,10 +34,15 @@ for (const width of [1440, 390]) {
         case 'list_hunt':
         case 'my_listings': return route.fulfill({ json: [] })
         case 'track_event': return route.fulfill({ json: null })
+        case 'is_dev_user':
         case 'curation_role': return route.fulfill({ json: false })
-        case 'list_search_buddies':
-          expect(route.request().postDataJSON()).toEqual({ p_city: 'pune' })
-          return route.fulfill({ json: [peer] })
+        case 'list_search_buddies': {
+          const { p_city, p_mode } = route.request().postDataJSON()
+          expect(['pune', 'mumbai']).toContain(p_city)
+          expect(p_mode).toBeNull()
+          buddyCities.push(p_city)
+          return route.fulfill({ json: p_city === 'pune' ? [peer] : [] })
+        }
         case 'my_search_buddies': return route.fulfill({ json: Array(1 + submissions.length).fill(peer) })
         case 'post_search_buddy':
           submissions.push(route.request().postDataJSON())
@@ -53,11 +59,17 @@ for (const width of [1440, 390]) {
     const toggles = page.locator('.chapter-toggle')
     const chapterStates = () => toggles.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-expanded')))
     expect(await chapterStates()).toEqual(['true', 'false', 'false', 'false'])
+    const city = page.getByLabel('City', { exact: true })
+    await expect(city.locator('option')).toHaveCount(6)
+    await city.selectOption('mumbai')
+    await expect.poll(() => buddyCities).toContain('mumbai')
+    await city.selectOption('pune')
     const submit = page.getByRole('button', { name: width === 390 ? 'Publish' : 'Publish flat search →', exact: true })
     await submit.click()
     await expect(page.getByLabel('First name & age')).toBeFocused()
     expect(submissions).toHaveLength(0)
     await page.getByLabel('First name & age').fill('Riya, 26')
+    await page.getByLabel('I’m looking to').selectOption('room_seeker')
     await page.getByRole('button', { name: '+ EON IT Park' }).click()
     await expect(page.getByLabel('Work, college or weekday routine')).toHaveValue('Product analyst near EON IT Park, hybrid 3 days')
     await page.getByRole('button', { name: 'Continue to Areas & budget →' }).click()
@@ -139,13 +151,13 @@ for (const width of [1440, 390]) {
     await submit.click()
     await expect(page.getByRole('heading', { name: /Your flat search is live/ })).toBeVisible()
     expect(submissions).toEqual([{ p_input: {
-      display_name: 'Riya, 26', city_slug: 'pune', role_blurb: 'Product analyst near EON IT Park, hybrid 3 days',
+      display_name: 'Riya, 26', city_slug: 'pune', seeker_mode: 'room_seeker', role_blurb: 'Product analyst near EON IT Park, hybrid 3 days',
       preferred_areas: ['Kharadi', 'Viman Nagar'], budget_min_inr: 12000, budget_max_inr: 15000,
       move_in: '15 February', gender: 'female', tags: ['2BHK', 'Gated society', 'Non-smoker', 'Hybrid work', 'Balcony'],
       contact_channel: 'whatsapp', contact_handle: '+91 98765 43210',
     } }])
     await expect(page.getByRole('link', { name: 'Manage my searches' })).toHaveAttribute('href', '/requests')
-    await expect(page.getByRole('link', { name: /See on homepage/ })).toHaveAttribute('href', '/#buddies')
+    await expect(page.getByRole('link', { name: /Browse searches/ })).toHaveAttribute('href', '/buddies?city=pune')
     await expect(page.locator('.ws-badge')).toHaveText('2')
     await expect(page.locator('body')).not.toContainText(/whatsapp/i)
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)

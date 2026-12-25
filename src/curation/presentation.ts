@@ -35,6 +35,18 @@ export function postedLabel(value?: string | null) {
   return value && Number.isFinite(Date.parse(value)) ? formatCatalogDate(value) : 'Date unknown'
 }
 
+const fetchedDay = new Intl.DateTimeFormat('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' })
+const fetchedTime = new Intl.DateTimeFormat('en-IN', {
+  timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit', hour12: true,
+})
+
+export function fetchedLabel(value?: string | null) {
+  const timestamp = Date.parse(value ?? '')
+  if (!Number.isFinite(timestamp)) return 'Fetch date unknown'
+  const time = fetchedTime.format(timestamp).replace(/\s*([ap]m)$/i, (_, period: string) => ' ' + period.toUpperCase())
+  return `${fetchedDay.format(timestamp)}, ${time}`
+}
+
 export function rentLabel(preview: PublicPreview) {
   const rent = preview.charges.find(charge => charge.type === 'rent')
   const amount = rent?.amount_inr ?? (rent?.state === 'zero' ? 0 : null)

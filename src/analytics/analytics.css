@@ -329,6 +329,20 @@
   .analytics-readout strong { width: 100%; }
 }
 
+.channel-roi-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.channel-roi-checkbox {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+.channel-roi-checkbox input { margin: 0; accent-color: var(--analytics-accent); }
+
 .channel-roi-scroll th button {
   border: 0;
   padding: 0;

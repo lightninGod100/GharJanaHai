@@ -1,8 +1,12 @@
+import { Link } from 'react-router-dom'
+import { findCity } from '../cities'
+import { useSignIn } from '../auth/useSignIn'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bone, Repeat } from '../components/Skeleton'
 import { useAuth } from '../auth/session'
-import { formatBuddyBudget, listSearchBuddies, requestBuddyConnect, type BuddyCard } from '../buddies/data'
+import { formatBuddyBudget, listSearchBuddies, requestBuddyConnect, seekerModeLabels, type BuddyCard, type SeekerMode } from '../buddies/data'
+import '../buddies/cards.css'
 
 export type DialogState = { kind: 'city'; city: string } | {kind: 'connect'; buddy: BuddyCard}
 
@@ -43,11 +47,11 @@ export function BuddyAvatar({buddy, inferGender = true}: {buddy: Pick<BuddyCard,
   return <span className="monogram" aria-hidden="true">{buddy.display_name.split(/\s+/).slice(0,2).map(w => w[0]).join('').toUpperCase()}</span>
 }
 
-export function useBuddies() {
+export function useBuddies(city = 'pune', mode?: SeekerMode) {
   const {user,ready} = useAuth()
   return useQuery({
-    queryKey: ['home', 'buddies', user?.id ?? 'public'],
-    queryFn: ({ signal }) => listSearchBuddies('pune', signal),
+    queryKey: ['home', 'buddies', city, mode, user?.id ?? 'public'],
+    queryFn: ({ signal }) => listSearchBuddies(city, mode, signal),
     enabled: ready,
     staleTime: user ? 0 : 60_000,
     refetchOnWindowFocus: !!user,
@@ -72,28 +76,53 @@ export function Buddies({query, onConnect}: {query: ReturnType<typeof useBuddies
         <div className="person-end"><span className="people-action"><Bone w="51px" /></span></div>
       </div></Repeat>
     </div> : <div className="people-list" id="buddiesGrid">
-    {visible.map(b => <article className="person-sheet" key={b.id}>
+    {visible.map(buddy => <BuddyProfileCard key={buddy.id} buddy={buddy} onConnect={onConnect} />)}
+    {!buddies.length && <p>{query.isError ? 'Search buddies could not be loaded.' : 'No active searches.'}</p>}
+  </div>}
+    <div className="fm-footline">
+      {buddies.length > 4 && <button type="button" className="fm-see-all" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
+        {showAll ? 'Show less ↑' : 'Show more →'}
+      </button>}
+      <Link className="fm-see-all" to="/buddies">Browse all people looking ↗</Link>
+    </div>
+  </div>
+}
+
+export function BuddyModeBadge({mode}: {mode: SeekerMode}) {
+  return <span className="buddy-mode">{seekerModeLabels[mode] ?? seekerModeLabels.team_up}</span>
+}
+
+export function BuddyProfileCard({buddy: b, onConnect, showCity = false}: {
+  buddy: BuddyCard; onConnect: (buddy: BuddyCard) => void; showCity?: boolean
+}) {
+  return <article className="person-sheet">
       <div className="person-top"><BuddyAvatar buddy={b}/>
         <div><h3 className="person-name">{b.display_name}</h3><p className="role-line">{b.role_blurb}</p></div></div>
-      <ul className="area-list" aria-label="Preferred areas">{b.preferred_areas.map(a => <li key={a}>{a}</li>)}</ul>
+      <div className="buddy-area">
+        <p className="buddy-meta"><BuddyModeBadge mode={b.seeker_mode} />{showCity && <span>{findCity(b.city_slug)?.name ?? b.city_slug}</span>}</p>
+        <ul className="area-list" aria-label="Preferred areas">{b.preferred_areas.map(a => <li key={a}>{a}</li>)}</ul>
+      </div>
       <dl className="fact-pair"><div><dt>Budget / person</dt><dd>{formatBuddyBudget(b)}</dd></div><div><dt>Move-in</dt><dd>{b.move_in}</dd></div></dl>
       <ul className="traits" aria-label="Preferences">{b.tags.map(t => <li key={t}>{t}</li>)}</ul>
       <div className="person-end">{b.source_url ? <>
         <span className="private-note">{b.source_label || 'From social media'}</span>
-        <a className="people-action" href={b.source_url} target="_blank" rel="noopener noreferrer">View post ↗</a>
+        <a className="people-action" href={b.source_url} target="_blank" rel="noopener noreferrer">{showCity ? 'Open original post ↗' : 'View post ↗'}</a>
       </> : <>
         <span className="private-note">Phone stays private</span><button className="people-action" disabled={b.is_owner || !!b.connection_state} onClick={() => onConnect(b)}>
           {b.is_owner ? 'Your search' : b.connection_state ?? 'Connect'}</button>
       </>}</div>
-    </article>)}
-    {!buddies.length && <p>{query.isError ? 'Search buddies could not be loaded.' : 'No active searches.'}</p>}
-  </div>}
-    {buddies.length > 4 && <div className="fm-footline">
-      <button type="button" className="fm-see-all" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-        {showAll ? 'Show less ↑' : 'Show more →'}
-      </button>
-    </div>}
-  </div>
+    </article>
+}
+
+export function useBuddyDialog(initialDialog: () => DialogState | null = () => null) {
+  const { user } = useAuth()
+  const signIn = useSignIn()
+  const [dialog, setDialog] = useState(initialDialog)
+  function connect(buddy: BuddyCard) {
+    if (user) setDialog({ kind: 'connect', buddy })
+    else signIn()
+  }
+  return { dialog, setDialog, connect }
 }
 
 export function WaitlistForm({city,broker = false}: {city: string; broker?: boolean}) {
@@ -123,30 +152,36 @@ export function WaitlistForm({city,broker = false}: {city: string; broker?: bool
 export function HomeDialog({state,close}: {state: DialogState; close: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null)
   const client = useQueryClient()
+  const submitting = useRef(false)
   const [pending,setPending] = useState(false)
   const [error,setError] = useState('')
   useEffect(() => { dialog.current?.showModal() },[])
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault()
-    if (pending) return
+    if (submitting.current) return
     const form = new FormData(e.currentTarget)
     const value = (name: string) => String(form.get(name) ?? '').trim()
+    submitting.current = true
     setPending(true)
     setError('')
     try {
       if (state.kind === 'connect') await requestBuddyConnect(state.buddy.id,value('intro'))
       await client.invalidateQueries({queryKey:['home','buddies']})
       close()
-    } catch { setPending(false); setError('Could not submit. Check your details and try again.') }
+    } catch {
+      submitting.current = false
+      setPending(false)
+      setError('Could not submit. Check your details and try again.')
+    }
   }
-  return <dialog ref={dialog} aria-labelledby="dialogTitle" onClose={close} onClick={e => { if (e.target === dialog.current && !dialog.current.matches(':hover')) close() }}>
+  return <dialog ref={dialog} className={state.kind === 'connect' ? 'buddy-dialog' : undefined} aria-labelledby="dialogTitle" onClose={close} onClick={e => { if (e.target === dialog.current && !dialog.current.matches(':hover')) close() }}>
     <div className="between"><h2 id="dialogTitle">{state.kind === 'city' ? state.city + ' is coming soon' : 'Connect with ' + state.buddy.display_name}</h2>
       <button className="close" aria-label="Close" onClick={close}>×</button></div>
     {state.kind === 'city' ? <WaitlistForm city={state.city}/> : <form onSubmit={submit}>
       <p>Your contact details stay private until your intro is accepted.</p>
       <label>Short intro<textarea name="intro" rows={3} maxLength={500} required/></label>
       {error && <p role="alert">{error}</p>}
-      <button className="primary" disabled={pending}>{pending ? 'Sending…' : 'Send private intro'}</button>
+      <button className="buddy-primary" disabled={pending}>{pending ? 'Sending…' : 'Send private intro'}</button>
     </form>}
   </dialog>
 }

@@ -22,6 +22,7 @@ const Lead = lazy(() => import('./hunt/Hunt').then(m => ({ default: m.Lead })))
 const AccountPage = lazy(() => import('./account/Account').then(m => ({ default: m.AccountPage })))
 const ImportPage = lazy(() => import('./import/Import').then(m => ({ default: m.ImportPage })))
 const TenantAccess = lazy(() => import('./post/TenantAccess').then(m => ({ default: m.TenantAccess })))
+const BuddiesPage = lazy(() => import('./buddies/BuddiesPage'))
 const PostSearchAccess = lazy(() => import('./buddies/PostSearch').then(m => ({ default: m.PostSearchAccess })))
 const PostRoom = lazy(() => import('./post/PostRoom').then(m => ({ default: m.PostRoom })))
 const Requests = lazy(() => import('./connect/Requests').then(m => ({ default: m.Requests })))
@@ -71,6 +72,7 @@ function AppRoutes() {
           <Route path="/hunt/new" element={<HuntAccess>{(owner) => <HuntList owner={owner} initialAddOpen />}</HuntAccess>} />
           <Route path="/hunt/:id" element={<HuntAccess>{(owner) => <Lead owner={owner} />}</HuntAccess>} />
           <Route path="/import/:id?" element={<HuntAccess>{(owner) => <ImportPage owner={owner} />}</HuntAccess>} />
+          <Route path="/buddies" element={<BuddiesPage />} />
           <Route path="/post-search" element={<PostSearchAccess />} />
           <Route path="/post" element={<TenantAccess path="/post">{owner=><PostRoom owner={owner}/>}</TenantAccess>}/>
           <Route path="/requests" element={<TenantAccess path="/requests">{owner=><Requests owner={owner}/>}</TenantAccess>}/>

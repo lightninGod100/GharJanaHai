@@ -493,25 +493,12 @@ header nav .mobile-only{display:none}
 #flatmates .room-action{background:transparent;color:#624522;border:1px solid #b8a588}
 #flatmates .room-action:hover{background:#f4ead5;opacity:1}
 #flatmates .sheet-terms{border-left:1px solid var(--seam);padding-left:clamp(10px,1.3vw,22px)}
-#buddies .people-list{display:grid;gap:10px}
-#buddies .person-sheet{display:grid;grid-template-columns:minmax(0,1.18fr) minmax(0,1fr);gap:6px 18px;align-content:center;min-height:142px;background:#fff;border:1px solid var(--seam);border-radius:9px;padding:11px 18px}
-#buddies .person-top{grid-column:1}
-#buddies .monogram{width:40px;height:40px}
-#buddies .role-line{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-#buddies .area-list{grid-column:1}
-#buddies .area-list li{background:#f6f1e7;color:#66533c;border-radius:99px;padding:2px 9px;font-size:.73rem}
-#buddies .fact-pair{grid-column:2;grid-row:1/3;align-self:stretch;align-content:center;background:#f7f4ec;border-radius:5px;padding:8px 11px;gap:4px}
-#buddies .traits{align-self:center}
-#buddies .traits li{border:0;background:transparent;padding:0}
-#buddies .traits li+li:before{content:"·";margin-right:5px;color:#897964}
-#buddies .person-end{justify-content:flex-end;flex-wrap:wrap;gap:6px 12px}
-#buddies .people-action{background:#fffcf7;min-height:32px;padding:6px 12px}
 #import.lower-band{background:#ffffff;border-block:0;padding:clamp(44px,5vw,76px) 0}
 #import .ai-card{grid-template-columns:minmax(0,.94fr) minmax(0,1.06fr);gap:clamp(40px,8vw,130px)}
 #import .flip{grid-column:2;grid-row:1;border-radius:4px;border-top:4px solid #b98d50;box-shadow:0 8px 18px #4533200a}
 #import .import-copy{grid-column:1;grid-row:1}
-@media(max-width:1100px){#flatmates .room-sheet{grid-template-columns:minmax(96px,.62fr) minmax(0,1.3fr);gap:9px 13px}#flatmates .room-frame{height:100%;min-height:132px;grid-row:span 2}#flatmates .sheet-terms{display:flex;align-items:center;flex-wrap:wrap;gap:4px 11px;border:0;padding:0}#flatmates .room-action{margin-top:0}#buddies .person-sheet{gap:12px}#buddies .fact-pair{grid-template-columns:1fr;gap:7px}}
-@media(max-width:760px){#buddies.lower-band{scroll-margin-top:60px}#flatmates .split-layout,#buddies .split-layout{grid-template-columns:1fr;gap:24px;padding:38px 0}#buddies .editor-rail,#buddies .buddies-right{grid-column:auto;grid-row:auto;justify-self:stretch}.lower-band .editor-rail,#buddies .editor-rail{position:static;padding:0}.lower-band .editor-rail .section-title{max-width:none;font-size:2.55rem}.lower-band .editor-rail #fmPills,.lower-band .editor-rail .main-cta{margin-top:17px}.lower-band .editor-rail .lead-copy{max-width:none}#flatmates .room-sheet{grid-template-columns:92px 1fr;padding:16px 0}#flatmates .room-frame{min-height:128px}#buddies .person-sheet{grid-template-columns:1fr;padding:18px}#buddies .person-sheet>*{grid-column:auto;grid-row:auto}#buddies .fact-pair{grid-template-columns:1fr 1fr}#buddies .person-end{justify-content:space-between}#import .ai-card{grid-template-columns:1fr;gap:24px}#import .import-copy,#import .flip{grid-column:auto;grid-row:auto}}
+@media(max-width:1100px){#flatmates .room-sheet{grid-template-columns:minmax(96px,.62fr) minmax(0,1.3fr);gap:9px 13px}#flatmates .room-frame{height:100%;min-height:132px;grid-row:span 2}#flatmates .sheet-terms{display:flex;align-items:center;flex-wrap:wrap;gap:4px 11px;border:0;padding:0}#flatmates .room-action{margin-top:0}}
+@media(max-width:760px){#buddies.lower-band{scroll-margin-top:60px}#flatmates .split-layout,#buddies .split-layout{grid-template-columns:1fr;gap:24px;padding:38px 0}#buddies .editor-rail,#buddies .buddies-right{grid-column:auto;grid-row:auto;justify-self:stretch}.lower-band .editor-rail,#buddies .editor-rail{position:static;padding:0}.lower-band .editor-rail .section-title{max-width:none;font-size:2.55rem}.lower-band .editor-rail #fmPills,.lower-band .editor-rail .main-cta{margin-top:17px}.lower-band .editor-rail .lead-copy{max-width:none}#flatmates .room-sheet{grid-template-columns:92px 1fr;padding:16px 0}#flatmates .room-frame{min-height:128px}#import .ai-card{grid-template-columns:1fr;gap:24px}#import .import-copy,#import .flip{grid-column:auto;grid-row:auto}}
 
 /* 04 · Host + brokers + Footer (ported from 01-opus-warm-editorial) */
 .ed-band{position:relative;scroll-margin:12px}
@@ -617,3 +604,5 @@ footer.ed-foot{display:block;padding:120px 0 44px;background:#1e1b17;color:#c4b9
   @media(min-width:1101px) { #flatmates .sheet-terms { justify-items:end; text-align:right; } }
   .sheet-copy,.person-top,.person-top>div { min-width:0; overflow-wrap:anywhere; }
 }
+
+#buddies .fm-footline{gap:10px;flex-wrap:wrap}

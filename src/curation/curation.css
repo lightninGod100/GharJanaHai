@@ -118,6 +118,16 @@
 .curation-chip.issue { background: #fff1d4; color: #764800; }
 .curation-issue-text { color: #764800; }
 .curation-date { white-space: nowrap; }
+.curation-row-dates { display: grid; gap: .15rem; }
+.curation-incomplete-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .25rem .65rem;
+  flex-wrap: wrap;
+  margin-bottom: .25rem;
+}
+.curation-incomplete-header .curation-date { margin-inline-start: auto; }
 .curation-original, .curation-dialog-close {
   display: grid;
   place-items: center;

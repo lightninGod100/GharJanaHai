@@ -481,8 +481,12 @@ describe('chrome push', () => {
       expect(saved[id].point[0]).toBeCloseTo(77.64, 1)
       expect(saved[id].point[1]).toBeCloseTo(12.91, 1)
     }
-    expect(bodies('upsert_ingested_buddy').map(({ p_input }) => p_input))
-      .toMatchObject([{ city_slug: 'pune', display_name: 'Pune renter', preferred_areas: ['Kharadi'] }])
+    expect(bodies('upsert_ingested_buddy').map(({ p_input }) => p_input)
+      .sort((a, b) => a.city_slug.localeCompare(b.city_slug)))
+      .toMatchObject([
+        { city_slug: 'bengaluru', seeker_mode: 'room_seeker', preferred_areas: ['HSR Layout'] },
+        { city_slug: 'pune', seeker_mode: 'room_seeker', preferred_areas: ['Kharadi'] },
+      ])
   })
 
   it.each([
