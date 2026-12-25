@@ -3,24 +3,20 @@ import { useEffect, useRef, useState, type CSSProperties, type MouseEvent } from
 import { Navbar } from '../components/Navbar'
 import { useQuery } from '@tanstack/react-query'
 import type { Hub } from '../commute/data'
-import { citySummaryOptions, type Filters, type Category } from './catalog'
+import { citySummaryOptions, type Filters, type Category, type Furnishing } from './catalog'
 import { Icon } from './ExploreIcon'
 import { Link } from 'react-router-dom'
 import { findCity, type CityConfig } from '../cities'
 
-export function normalizeLocation(value: string) {
-  return value.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim()
-    .replace(/\bph\b/g, 'phase')
-    .replace(/\bvadgaon\b/g, 'wadgaon')
-    .replace(/\bhinjawadi\b/g, 'hinjewadi')
-    .replace(/\bnibm road\b/g, 'nibm')
-}
+import {
+  categoryAvailability, categoryFilters, categoryLabels, furnishingLabels, joinSelections, locationLabel,
+  maxLocationSelections, maxLocationTermLength, normalizeLocation, readFurnishing, readLocations, toggleCategory, toggleSelection,
+} from './exploreSelections'
 
 const groups = {
   bhk:['BHK','0|1 RK','1|1 BHK','2|2 BHK','3|3 BHK','4|4 BHK'],
   pg_sharing:['PG sharing','1|Private','2|2 sharing','3|3 sharing','4|4 sharing'],
   gender:['Who can apply','female|Women','male|Men','any|Everyone'],
-  furnishing:['Furnishing','unfurnished|Unfurnished','semi_furnished|Semi-furnished','furnished|Furnished'],
   vibe:['Vibe','peaceful|Peaceful','balanced|Balanced','social|Social'],
 }
 const toggles = {veg_only:'Vegetarian only',no_smoking:'No smoking',no_alcohol:'No alcohol',attached_washroom:'Attached washroom'}
@@ -35,11 +31,13 @@ function chipLabel(key: string, value: string) {
   if (key === 'has_contact') return value === 'true' ? 'Has contact no.' : undefined
   if (key === 'has_photos') return value === 'true' ? 'Has photos' : undefined
   if (key === 'show_brokers') return value === 'false' ? 'No brokerage only' : undefined
-  return key === 'category' ? value : key.replaceAll('_', ' ') + (value === 'true' ? '' : ' ' + value)
+  return key.replaceAll('_', ' ') + (value === 'true' ? '' : ' ' + value)
 }
 
 export function readFilters(params:URLSearchParams): Filters {
   const f: Filters = {}
+  const furnishing = readFurnishing(params.get('furnishing'))
+  if (furnishing.length) f.furnishing = furnishing.length === 1 ? furnishing[0] : furnishing
   const source = params.get('source_type')
   if (source === 'social' || source === 'portal') f.source_type = source
   if (params.get('has_contact') === 'true') f.has_contact = true
@@ -56,9 +54,9 @@ export function readFilters(params:URLSearchParams): Filters {
   return f
 }
 type Change = (values:Record<string,string | null>)=>void
-type Props={city:CityConfig;children?:ReactNode;category:Category|null;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
-  onHub:(hub:Hub)=>void;onLocation:(query:string|null)=>void;onPlace:()=>void;count:number;inert?:boolean}
-export function ExploreControls({city:activeCity,category,filters,params,update,clear,hubs,office,onHub,onLocation,onPlace,count,inert,children}:Props) {
+type Props={city:CityConfig;children?:ReactNode;categories:Category[];locations:string[];locationSelectionLimit:number;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
+  onHub:(hub:Hub)=>void;onClearLocation:(includeLocalities:boolean)=>void;onPlace:()=>void;count:number;inert?:boolean}
+export function ExploreControls({city:activeCity,categories,locations,locationSelectionLimit,filters,params,update,clear,hubs,office,onHub,onClearLocation,onPlace,count,inert,children}:Props) {
   const cities=useQuery(citySummaryOptions)
   const [locationInput,setLocationInput]=useState('')
   const [pop,setPop]=useState('')
@@ -103,33 +101,56 @@ export function ExploreControls({city:activeCity,category,filters,params,update,
     <i className="dot"/>{activeCity.name}<span className="sep">·</span><span className="live">{cities.data?.find(c=>findCity(c.slug)?.slug===activeCity.slug)?.live_count??'…'} live</span><Icon name="chevron"/></button>
   const budget=filters.min_rent!==undefined||filters.max_rent!==undefined
   const social = filters.source_type === 'social'
-  const query = params.get('q')?.trim()
-  const hub = params.get('hub')?.trim()
-  const locationLabel = office || query || hub
-  const hasLocation = !!(locationLabel || params.get('pin'))
+  const officeLabel = office || params.get('hub')?.trim() || (params.get('pin') ? 'Map pin' : '')
+  const hasLocation = locations.length > 0 || !!officeLabel
   const locationTerm = locationInput.trim()
   const searchTerm = normalizeLocation(locationTerm)
+  const locationLimitReached = locations.length >= locationSelectionLimit
+  const canAddLocation = !locationLimitReached && searchTerm.length <= maxLocationTermLength
+  const selectedLocationKeys = new Set(locations.map(normalizeLocation))
+  const localityKeys = new Set(activeCity.localities.map(normalizeLocation))
+  const customLocations = locations.filter(value => !localityKeys.has(normalizeLocation(value)))
   const matchingLocalities = activeCity.localities.filter(locality=>normalizeLocation(locality).includes(searchTerm))
   const matchingHubs = hubs.filter(h=>normalizeLocation(h.name).includes(searchTerm)||normalizeLocation(h.slug).includes(searchTerm))
-  function selectLocation(value: string|null) {
-    onLocation(value)
-    close()
+  const availability = categoryAvailability(categories)
+  const furnishing = typeof filters.furnishing === 'string' ? [filters.furnishing] : filters.furnishing ?? []
+  function toggleLocation(value: string) {
+    const selected = locations.find(term => normalizeLocation(term) === normalizeLocation(value))
+    update({q:joinSelections(toggleSelection(locations,selected ?? value))})
+  }
+  function addLocation() {
+    const next = readLocations(joinSelections([...locations, locationTerm]), locationSelectionLimit)
+    if (next.length > locations.length) update({q:joinSelections(next)})
+    setLocationInput('')
   }
   const chips = Array.from(params).flatMap(([key, value]) => {
-    if (['open', 'city', 'pin', 'hub', 'q', 'platform', 'photo_mode'].includes(key)) return []
+    if (['open', 'city', 'pin', 'hub', 'q', 'category', 'furnishing', 'platform', 'photo_mode'].includes(key)) return []
     const label = chipLabel(key, value)
     return label === undefined ? [] : [{ key, label }]
   })
   return <><div className="top" ref={top} inert={inert}><Navbar surface="app" />
-    <div className="cmd"><div className="cmd-row">{city}<div className="seg" role="group" aria-label="Category">
-    {([['','All'],['room','Rooms'],['flat','Full Flats'],['pg','PGs']] as const).map(([v,t])=><button key={t} aria-pressed={(category??'')===v} onClick={()=>update({category:v||null,...(v==='pg'?{bhk:null}:v?{pg_sharing:null}:{})})}>{t}</button>)}</div>
+    <div className="cmd"><div className="cmd-row">{city}<div className="cmd-filters"><div className="seg" role="group" aria-label="Category">
+      <button aria-pressed={!categories.length} onClick={()=>params.has('category')&&update({category:null})}>All</button>
+      {(Object.keys(categoryLabels) as Category[]).map(value=><button key={value} aria-pressed={categories.includes(value)} onClick={()=>{
+        const next=toggleCategory(categories,value)
+        if(next!==categories)update(categoryFilters(next))
+      }}>{categoryLabels[value]}</button>)}</div>
     <button className={'ctl'+(budget?' on':'')} id="budgetBtn" aria-expanded={pop==='budget'} onClick={e=>open(e,'budget')}><Icon name="budget"/>Budget<Icon name="chevron"/></button>
-    <button className={'ctl'+(hasLocation?' on':'')} id="officeBtn" aria-expanded={pop==='office'} onClick={e=>open(e,'office')}><Icon name="pin"/><span className="location-label">{locationLabel||'Location'}</span><Icon name="chevron"/></button>
+    <button className={'ctl'+(hasLocation?' on':'')} id="officeBtn" aria-expanded={pop==='office'} onClick={e=>open(e,'office')}><Icon name="pin"/><span className="location-label">{locationLabel(locations,officeLabel)}</span><Icon name="chevron"/></button>
     <button className={'ctl'+(social?' on':'')} aria-pressed={social} onClick={()=>update({source_type:social?null:'social'})}>Social &amp; direct</button>
     <button className="ctl" id="allBtn" aria-expanded={pop==='filters'} onClick={e=>open(e,'filters')}><Icon name="filters"/>All filters<b id="allBadge" className="badge" hidden={!strict}>{strict}</b></button>
-    </div>
-    <div className="chips" hidden={!chips.length&&!hasLocation}>{chips.map(({key,label})=><span className="chip" key={key}>{label}<button aria-label={'Remove '+(['bhk','source_type','has_contact','has_photos','show_brokers'].includes(key)?label:key)} onClick={()=>update({[key]:null})}>×</button></span>)}
-    {hasLocation&&<span className="chip"><span className="location-label">{locationLabel||'Map pin'}</span><button aria-label="Clear location" onClick={()=>onLocation(null)}>&#215;</button></span>}<button className="clear" onClick={clear}>Clear all</button></div>{children}</div></div>
+    </div></div>
+    <div className="chips" hidden={!chips.length&&!hasLocation&&!categories.length&&!furnishing.length}>
+      {categories.map(value=><span className="chip" key={value}>{categoryLabels[value]}<button aria-label={'Remove '+categoryLabels[value]} onClick={()=>update(categoryFilters(toggleSelection(categories,value)))}>&#215;</button></span>)}
+      {chips.map(({key,label})=><span className="chip" key={key}>{label}<button aria-label={'Remove '+(['bhk','source_type','has_contact','has_photos','show_brokers'].includes(key)?label:key)} onClick={()=>update({[key]:null})}>&#215;</button></span>)}
+      {furnishing.map(value=>{
+        const label=value==='unknown'?'Furnishing: Not stated':furnishingLabels[value]
+        return <span className="chip" key={value}>{label}<button aria-label={'Remove '+label} onClick={()=>update({furnishing:joinSelections(toggleSelection(furnishing,value))})}>&#215;</button></span>
+      })}
+      {locations.map(value=><span className="chip" key={'q:'+value}><span className="location-label">{value}</span><button aria-label={'Remove '+value} onClick={()=>toggleLocation(value)}>&#215;</button></span>)}
+      {officeLabel&&<span className="chip"><span className="location-label">{officeLabel}</span><button aria-label={'Remove '+officeLabel} onClick={()=>onClearLocation(false)}>&#215;</button></span>}
+      <button className="clear" onClick={clear}>Clear all</button>
+    </div>{children}</div></div>
     {pop==='filters'?<><div className="scrim open" onClick={close}/><div ref={panel} className="drawer open" inert={inert} role="dialog" aria-modal="true" aria-label="All filters">
       <div className="dr-head"><h2>All filters</h2><button className="xbtn" onClick={close} aria-label="Close filters">×</button></div><div className="dr-body">
       <section className="fgroup source-contact" aria-labelledby="listing-source-label">
@@ -159,8 +180,16 @@ export function ExploreControls({city:activeCity,category,filters,params,update,
           <span className="track"/>
         </label>
       </div>
-      {Object.entries(groups).filter(([k])=>!(k==='bhk'&&category==='pg'||k==='pg_sharing'&&category&&category!=='pg')).map(([k,[label,...opts]])=><div className="fgroup" key={k}><h3>{label}</h3><div className="opts">
+      {Object.entries(groups).filter(([k])=>!(k==='bhk'&&!availability.bhk||k==='pg_sharing'&&!availability.pg_sharing)).map(([k,[label,...opts]])=><div className="fgroup" key={k}><h3>{label}</h3><div className="opts">
       {opts.map(o=>{const [v,t]=o.split('|');return <button key={v} className="opt" aria-pressed={params.get(k)===v} onClick={()=>update({[k]:params.get(k)===v?null:v!})}>{t}</button>})}</div></div>)}
+      <section className="fgroup furnishing-group" aria-labelledby="furnishing-label">
+        <h3 id="furnishing-label">Furnishing</h3>
+        <div className="opts" role="group" aria-labelledby="furnishing-label" aria-describedby="furnishing-hint">
+          {(Object.keys(furnishingLabels) as Furnishing[]).map(value=><button key={value} className="opt" aria-pressed={furnishing.includes(value)}
+            onClick={()=>update({furnishing:joinSelections(toggleSelection(furnishing,value))})}>{furnishingLabels[value]}</button>)}
+        </div>
+        <p id="furnishing-hint">Many social posts don't mention furnishing — include Not stated to keep them.</p>
+      </section>
       <div className="fgroup"><h3>Move in by</h3><input className="date-in" aria-label="Move in by" type="date" value={filters.move_in_by??''} onChange={e=>update({move_in_by:e.target.value||null})}/></div>
       <div className="fgroup"><h3>House rules & comforts</h3>{Object.entries(toggles).map(([k,t])=><label className="tgl" key={k}>{t}<input type="checkbox" checked={params.get(k)==='true'} onChange={e=>update({[k]:e.target.checked?'true':null})}/><span className="track"/></label>)}</div>
       <div className="honest"><Icon name="info"/>Strict filters only show listings with confirmed details.</div></div>
@@ -173,15 +202,23 @@ export function ExploreControls({city:activeCity,category,filters,params,update,
         aria-current={findCity(c.slug)?.slug===activeCity.slug?'page':undefined} onClick={close}>
         <b>{c.name}</b><span className={c.public_enabled?'tag-live':'soon'}>{c.public_enabled?c.live_count+' live':'Join waitlist'}</span>
       </Link>)}</>}
-      {pop==='office'&&<form onSubmit={e=>{e.preventDefault();if(locationTerm)selectLocation(locationTerm)}}>
+      {pop==='office'&&<form onSubmit={e=>{e.preventDefault();if(searchTerm&&canAddLocation)addLocation()}}>
         <h4>Location</h4><p className="hint">Search a {activeCity.name} locality, IT hub, or drop a pin on the map.</p>
         <input className="location-search" type="search" aria-label={'Search '+activeCity.name+' locations'}
-          placeholder={'Search '+activeCity.localities.slice(0,2).join(', ')+'…'} value={locationInput} onChange={e=>setLocationInput(e.target.value)}/>
+          placeholder={'Search '+activeCity.localities.slice(0,2).join(', ')+'…'} maxLength={maxLocationTermLength}
+          value={locationInput} onChange={e=>setLocationInput(e.target.value)}/>
+        {locationLimitReached&&<p className="hint">Select up to {maxLocationSelections} localities.</p>}
         <div className="location-options">
-          {locationTerm&&<button className="hub-row" type="submit">Search '{locationTerm}'</button>}
+          {searchTerm&&<button className="hub-row" type="submit" disabled={!canAddLocation}>Search '{locationTerm}'</button>}
+          {!!customLocations.length&&<div className="hub-group"><span>Selected searches</span>
+            {customLocations.map(value=><button className="locality-row" type="button" key={value}
+              aria-pressed="true" onClick={()=>toggleLocation(value)}>{value}</button>)}
+          </div>}
           {matchingLocalities.length>0&&<div className="hub-group"><span>Popular {activeCity.name} localities</span>
             {matchingLocalities.map(locality=><button className="locality-row" type="button" key={locality}
-              aria-pressed={query===locality} onClick={()=>selectLocation(locality)}>{locality}</button>)}
+              aria-pressed={selectedLocationKeys.has(normalizeLocation(locality))}
+              disabled={locationLimitReached&&!selectedLocationKeys.has(normalizeLocation(locality))}
+              onClick={()=>toggleLocation(locality)}>{locality}</button>)}
           </div>}
           {activeCity.hubGroups.map(group=>{
             const regionalHubs=matchingHubs.filter(h=>group.match
@@ -194,7 +231,10 @@ export function ExploreControls({city:activeCity,category,filters,params,update,
           })}
         </div>
         <button className="pin-row" type="button" onClick={()=>{onPlace();close()}}><Icon name="pin"/>Drop custom pin on map</button>
-        {hasLocation&&<button className="btn text" type="button" onClick={()=>selectLocation(null)}>Clear location</button>}
+        <div className="pop-foot">
+          <button className="btn text" type="button" disabled={!hasLocation} onClick={()=>{onClearLocation(true);setLocationInput('')}}>Clear</button>
+          <button className="btn dark" type="button" onClick={close}>Done</button>
+        </div>
       </form>}
       {pop==='budget'&&<form onSubmit={e=>{e.preventDefault();if(min&&max&&+min>+max){setError('Max should be higher than min.');return}update({min_rent:min||null,max_rent:max||null});close()}}>
       <h4>Monthly budget</h4><p className="hint">Matches known monthly costs, including quoted maintenance. Homes with unquoted rent are hidden.</p><div className="fields">

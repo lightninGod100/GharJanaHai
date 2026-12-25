@@ -58,6 +58,7 @@ svg{flex:none}
 
 .cmd{border-bottom:1px solid var(--line);background:#fbf6ec}
 .cmd-row{display:flex;align-items:center;gap:7px;max-width:1600px;margin:0 auto;padding:7px 28px}
+.cmd-filters{display:flex;align-items:center;justify-content:flex-end;gap:7px;margin-left:auto;flex-wrap:wrap}
 .seg{display:inline-flex;padding:3px;border-radius:999px;background:var(--paper);border:1px solid var(--line);gap:1px;flex:none}
 .seg button{height:26px;padding:0 11px;border-radius:999px;font-weight:600;font-size:12.5px;color:var(--muted);white-space:nowrap}
 .seg button:hover{color:var(--ink);background:var(--linen)}
@@ -79,7 +80,7 @@ svg{flex:none}
 .switch input:checked+.track::after{transform:translateX(14px)}
 .switch input:focus-visible+.track{outline:2px solid var(--ink);outline-offset:2px}
 
-.chips{display:flex;align-items:center;gap:6px;max-width:1600px;margin:0 auto;padding:0 28px 8px;flex-wrap:wrap}
+.chips{display:flex;align-items:center;justify-content:flex-end;gap:6px;max-width:1600px;margin:0 auto;padding:0 28px 8px;flex-wrap:wrap}
 .chips[hidden]{display:none}
 .chip{display:inline-flex;align-items:center;gap:5px;height:26px;padding:0 5px 0 10px;border-radius:999px;background:var(--ink);color:#fff;font-size:12px;font-weight:600;white-space:nowrap}
 .chip button{width:20px;height:20px;border-radius:50%;color:#fff;display:grid;place-items:center;font-size:14px;line-height:1}
@@ -353,6 +354,7 @@ svg{flex:none}
 .source-contact h4{margin:0 0 5px;font-size:12.5px}
 .source-contact p{margin:3px 0 0;color:var(--muted);font-size:12px;line-height:1.38}
 .source-contact .tgl{margin-top:6px}
+.furnishing-group p{margin:7px 0 0;font-size:12px;color:var(--muted);line-height:1.4}
 .fgroup .opts{display:flex;flex-wrap:wrap;gap:6px}
 .fgroup .opt{height:30px;padding:0 11px;font-size:12.5px}
 .tgl{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:5px 0;font-weight:600;font-size:13.5px;cursor:pointer;position:relative}
@@ -392,7 +394,6 @@ svg{flex:none}
   .nav .nav-a{padding:8px 9px}
 }
 @media (max-width:1100px) and (min-width:761px){
-  .cmd-row{flex-wrap:wrap}
   .switch.push{margin-left:0}
   .ws{grid-template-columns:minmax(340px,44fr) minmax(0,56fr)}
   .card{grid-template-columns:minmax(0,1fr)}
@@ -409,13 +410,14 @@ svg{flex:none}
   .menu-pop .m-mobile{display:flex}
   .cmd-row{padding:9px 16px;gap:8px;overflow-x:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
   .cmd-row::-webkit-scrollbar{display:none}
+  .cmd-filters{margin-left:0;flex:none;flex-wrap:nowrap;gap:8px}
   .mobile-only{display:inline-flex}
   .cmd .city-pill{height:38px;font-size:13px}
   .seg{padding:3px}
   .seg button{height:30px;padding:0 11px;font-size:13px}
   .ctl,.switch{height:38px;font-size:13px;padding:0 12px}
   .switch.push{margin-left:0}
-  .chips{padding:0 16px 9px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+  .chips{justify-content:flex-start;padding:0 16px 9px;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
   .chips::-webkit-scrollbar{display:none}
   .ws,.ws.nomap{grid-template-columns:minmax(0,1fr);gap:0;padding:0}
   .feed{padding:16px 16px 110px}

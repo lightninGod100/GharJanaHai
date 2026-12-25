@@ -9,8 +9,9 @@ import { useAuth } from '../auth/session'
 import { useIsDev } from '../auth/useIsDev'
 import { useOffice } from '../commute/Office'
 import { useHubs, useCommutePages, isPoint, type Hub, type Point } from '../commute/data'
-import { catalogKey, fetchCatalog, listingDetailOptions, platforms, type Platform, type Card, type CatalogSort, type Category, type Extent, type Pin } from './catalog'
-import { ExploreControls, normalizeLocation as normalize, readFilters } from './ExploreControls'
+import { catalogKey, fetchCatalog, listingDetailOptions, platforms, type Platform, type Card, type CatalogSort, type Extent, type Pin } from './catalog'
+import { ExploreControls, readFilters } from './ExploreControls'
+import { maxLocationSelections, normalizeLocation as normalize, readCategories, readLocations, resolveLocationTerms } from './exploreSelections'
 import { Bone, LoadingStatus, Repeat } from '../components/Skeleton'
 import { ExploreCard, ExploreCardSkeleton, MiniCard } from './ExploreCard'
 import { Icon } from './ExploreIcon'
@@ -67,8 +68,7 @@ function CityDiscovery({city}: {city:CityConfig}) {
     setParams(next,{replace:true,preventScrollReset:true})
   }
   const filters=useMemo(()=>readFilters(params),[params])
-  const raw=params.get('category')
-  const category:Category|null=raw==='room'||raw==='flat'||raw==='pg'?raw:null
+  const categories=useMemo(()=>readCategories(params.get('category')),[params])
   const [sort,setSort]=useState<ExploreSort | ''>('')
   const [mapVisible,setMapVisible]=useState(false)
   const mapToggle=useRef<HTMLButtonElement>(null)
@@ -85,8 +85,12 @@ function CityDiscovery({city}: {city:CityConfig}) {
   const hubsQuery=useHubs(city.slug)
   const hubs=useMemo(()=>hubsQuery.data?.hubs??[],[hubsQuery.data])
   const hubText=params.get('hub')?.trim()??''
-  const queryText=params.get('q')?.trim()??''
-  const hub=findHub(hubs,hubText||queryText)
+  const hub=hubText ? findHub(hubs,hubText) : undefined
+  const resolvingHub=!!hubText&&hubsQuery.isPending
+  const homeLocation=hub||resolvingHub?'':hubText
+  const locationSelectionLimit=maxLocationSelections-Number(resolveLocationTerms([],homeLocation).length>0)
+  const locations=useMemo(()=>readLocations(params.get('q'),locationSelectionLimit),[params,locationSelectionLimit])
+  const locationTerms=useMemo(()=>resolveLocationTerms(locations,homeLocation),[locations,homeLocation])
   const pinParam=params.get('pin')
   const coords=useMemo(()=>pinParam?.split(',').map(Number),[pinParam])
   const dest=useMemo(()=>{
@@ -94,50 +98,50 @@ function CityDiscovery({city}: {city:CityConfig}) {
     const inCity=([lng,lat]:Point)=>lng>=west&&lng<=east&&lat>=south&&lat<=north
     if(isPoint(coords))return {kind:'custom' as const,point:coords}
     if(hub)return {kind:'hub' as const,slug:hub.slug}
-    if(hubText||queryText)return null
+    if(hubText||pinParam)return null
     if(stored?.kind==='custom'&&inCity(stored.point))return stored
     if(stored?.kind==='hub'&&hubs.some(h=>h.slug===stored.slug))return stored
     return null
-  },[city,coords,hub,hubs,hubText,queryText,stored])
+  },[city,coords,hub,hubs,hubText,pinParam,stored])
   const officeHub=hubs.find(h=>dest?.kind==='hub'&&h.slug===dest.slug)
   const point=dest?.kind==='custom'?dest.point:officeHub?.point
   const office=dest?.kind==='custom'?'Your office pin':officeHub?.name??''
-  const terms=useMemo(()=>[hubText,queryText].filter(t=>t&&!findHub(hubs,t)).map(normalize),[hubText,queryText,hubs])
   const activeSort=(sort==='near'&&!office?'':sort)||(office?'near':'recommended')
   const catalogSort=activeSort==='near'?'recommended':activeSort
   const rpcFilters=useMemo(()=>{
     const next={...filters}
+    if(locationTerms.length)next.locations=locationTerms
     if(next.min_rent!==undefined||next.max_rent!==undefined)next.monthly_budget=true
     if(photoMode)delete next.has_photos
     if(platform)next.platform=platform
     if(photoMode)next.photo_mode=photoMode
     if(showTest)next.show_test=true
     return next
-  },[filters,platform,photoMode,showTest])
+  },[filters,locationTerms,platform,photoMode,showTest])
   const result=useInfiniteQuery({
-    enabled:ready&&!reviewing,
-    queryKey:['explore',city.slug,user?.id ?? null,isDev,category,rpcFilters,catalogSort],
-    queryFn:({pageParam,signal})=>fetchCatalog(city.extent,category,rpcFilters,pageParam,signal,
+    enabled:ready&&!reviewing&&!resolvingHub,
+    queryKey:['explore',city.slug,user?.id ?? null,isDev,categories,rpcFilters,catalogSort],
+    queryFn:({pageParam,signal})=>fetchCatalog(city.extent,categories,rpcFilters,pageParam,signal,
       {sort:catalogSort,include_pins:false}),
     initialPageParam:null as Parameters<typeof fetchCatalog>[3],getNextPageParam:page=>page.next_cursor??undefined,staleTime:30000,retry:false,
   })
   const loaded=useMemo(()=>result.data?.pages.flatMap(p=>p.cards)??[],[result.data])
   const pinQuery=useQuery({
-    enabled:ready&&!reviewing&&mapVisible,
-    queryKey:['explore-pins',city.slug,user?.id ?? null,isDev,category,rpcFilters],
-    queryFn:({signal})=>fetchCatalog(city.extent,category,rpcFilters,null,signal,{include_pins:true,page_size:1}),
+    enabled:ready&&!reviewing&&!resolvingHub&&mapVisible,
+    queryKey:['explore-pins',city.slug,user?.id ?? null,isDev,categories,rpcFilters],
+    queryFn:({signal})=>fetchCatalog(city.extent,categories,rpcFilters,null,signal,{include_pins:true,page_size:1}),
     staleTime:30000,retry:false,
   })
   const allPins=useMemo(()=>pinQuery.data?.pins??[],[pinQuery.data])
   const commute=useCommutePages(result.data?.pages??[],dest)
-  const matching=useMemo(()=>loaded.filter(c=>terms.every(t=>normalize(c.locality+' '+c.title).includes(t))&&
-    (!area||c.point[0]>=area[0]&&c.point[0]<=area[2]&&c.point[1]>=area[1]&&c.point[1]<=area[3])
-  ),[loaded,terms,area])
+  const matching=useMemo(()=>area?loaded.filter(c=>
+    c.point[0]>=area[0]&&c.point[0]<=area[2]&&c.point[1]>=area[1]&&c.point[1]<=area[3]
+  ):loaded,[loaded,area])
   const pins=useMemo(()=>{
-    if(!terms.length&&!area)return allPins
+    if(!area)return allPins
     const ids=new Set(matching.map(c=>catalogKey(c)))
     return allPins.filter(p=>ids.has(catalogKey(p)))
-  },[matching,terms.length,area,allPins])
+  },[matching,area,allPins])
   const active=selected&&(pins.some(p=>catalogKey(p)===catalogKey(selected))||matching.some(c=>catalogKey(c)===catalogKey(selected)))?selected:null
   const loadedSelection=useMemo(()=>loaded.find(c=>c.id===active?.id&&c.kind===active?.kind),[loaded,active])
   const pinDetail=useQuery({
@@ -155,7 +159,7 @@ function CityDiscovery({city}: {city:CityConfig}) {
     if(selectedCard?.id===openId&&selectedCard.kind===openKind)return selectedCard
     return loaded.find(c=>c.id===openId&&c.kind===openKind)
   },[openId,openKind,selectedCard,loaded])
-  const needsAll=!!terms.length||!!area||activeSort==='near'
+  const needsAll=!!area||activeSort==='near'
   const pageCount=result.data?.pages.length??0
   const next=result.fetchNextPage
   useEffect(()=>{
@@ -193,15 +197,15 @@ function CityDiscovery({city}: {city:CityConfig}) {
     for(const [key,value] of Object.entries(values)) if(value===null)nextParams.delete(key);else nextParams.set(key,value)
     setParams(nextParams);setLimit(24);setSelected(null)
   },[params,setParams])
-  function setLocation(q:string|null) {
+  function clearLocation(includeLocalities: boolean) {
     setOffice(null)
-    update({q,hub:null,pin:null})
+    update({hub:null,pin:null,...(includeLocalities && {q:null})})
     setSort('')
     setPlacing(false)
   }
   const setHub=useCallback((h:Hub)=>{
     setOffice({kind:'hub',slug:h.slug})
-    update({q:null,hub:h.slug,pin:null})
+    update({hub:h.slug,pin:null})
     setSort('')
     setPlacing(false)
   },[setOffice,update])
@@ -214,7 +218,7 @@ function CityDiscovery({city}: {city:CityConfig}) {
   function drop(){showMap();setPlacing(v=>!v)}
   const place=useCallback((point:Point)=>{
     setOffice({kind:'custom',point})
-    update({q:null,hub:null,pin:point.join(',')})
+    update({hub:null,pin:point.join(',')})
     setPlacing(false)
     setSort('')
   },[setOffice,update])
@@ -230,7 +234,7 @@ function CityDiscovery({city}: {city:CityConfig}) {
   const [mobile,setMobile]=useState(()=>matchMedia('(max-width:760px)').matches)
   useEffect(()=>{const mq=matchMedia('(max-width:760px)');const change=()=>setMobile(mq.matches);mq.addEventListener('change',change);return()=>mq.removeEventListener('change',change)},[])
   const firstPage=result.data?.pages[0]
-  const useServerTotals=!terms.length&&!area&&typeof firstPage?.total_vacancies==='number'&&typeof firstPage?.total_places==='number'
+  const useServerTotals=!area&&typeof firstPage?.total_vacancies==='number'&&typeof firstPage?.total_places==='number'
   const totalVacancies=useServerTotals?firstPage.total_vacancies!:matching.filter(p=>p.kind!=='place').length
   const totalPlaces=useServerTotals?firstPage.total_places!:matching.filter(p=>p.kind==='place').length
   const searching = !matching.length && !result.isFetchNextPageError &&
@@ -240,7 +244,7 @@ function CityDiscovery({city}: {city:CityConfig}) {
   const mobileOverlay=mobile&&mapVisible&&!reviewing
   return <><div inert={!!open} className={'explore-page'+(mobileOverlay?' mmap':'')+(!mapVisible||reviewing?' nomap':'')}>
     {mapExpanded&&<div className="map-pop-scrim" aria-hidden="true" onClick={()=>setMapExpanded(false)}/>}
-    <ExploreControls inert={mapExpanded} {...{city,category,filters,params,update,clear,hubs,office}} count={totalCount} onHub={setHub} onLocation={setLocation} onPlace={()=>{showMap();setPlacing(true)}}>
+    <ExploreControls inert={mapExpanded} {...{city,categories,locations,locationSelectionLimit,filters,params,update,clear,hubs,office}} count={totalCount} onHub={setHub} onClearLocation={clearLocation} onPlace={()=>{showMap();setPlacing(true)}}>
       {isDev&&<div className="dev-rail"><div className="dev-toolbar" role="group" aria-label="Dev filters">
         <span className="dev-badge">DEV</span>
         <button type="button" className="dev-button" aria-pressed={reviewing} disabled={reviewBusy} onClick={()=>{
@@ -287,7 +291,7 @@ function CityDiscovery({city}: {city:CityConfig}) {
         <button type="button" className={'map-ico-btn'+(placing?' armed':'')} aria-label="Drop office pin" aria-pressed={placing} onClick={drop}>
           <Icon name="pin"/><span className="map-tip" aria-hidden="true">Drop office pin</span>
         </button>
-        <button type="button" className="map-ico-btn" aria-label="Reset map" onClick={()=>{setLocation(null);setArea(null);setSelected(null);setPlacing(false);setResetKey(n=>n+1)}}>
+        <button type="button" className="map-ico-btn" aria-label="Reset map" onClick={()=>{clearLocation(true);setArea(null);setResetKey(n=>n+1)}}>
           <Icon name="reset"/><span className="map-tip" aria-hidden="true">Reset map</span>
         </button>
         <button type="button" className="map-ico-btn" aria-label={mapExpanded?'Exit fullscreen map':'Expand map fullscreen'}

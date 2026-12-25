@@ -1,5 +1,28 @@
-import { describe, expect, it } from 'vitest'
-import { sourceGroupLabel } from './catalog'
+import { describe, expect, it, vi } from 'vitest'
+import { fetchCatalog, PUNE_EXTENT, sourceGroupLabel } from './catalog'
+import { supabase } from '../supabase'
+
+vi.mock('../supabase', () => ({ supabase: { rpc: vi.fn() } }))
+
+describe('fetchCatalog location filters', () => {
+  it('sends the same location filters for cards and pins and reads first-page totals', async () => {
+    const abortSignal = vi.fn().mockResolvedValue({
+      data: { cards: [], pins: [], next_cursor: null, pins_truncated: false, total_vacancies: 61, total_places: 4 },
+      error: null,
+    })
+    vi.mocked(supabase!.rpc).mockReturnValue({ abortSignal } as unknown as ReturnType<NonNullable<typeof supabase>['rpc']>)
+    const filters = { locations: ['baner', 'wakad'] }
+    const signal = new AbortController().signal
+
+    const cards = await fetchCatalog(PUNE_EXTENT, ['room', 'pg'], filters, null, signal, { include_pins: false })
+    await fetchCatalog(PUNE_EXTENT, ['room', 'pg'], filters, null, signal, { include_pins: true, page_size: 1 })
+
+    const scope = { extent: PUNE_EXTENT, categories: ['room', 'pg'], filters, cursor: null }
+    expect(supabase!.rpc).toHaveBeenNthCalledWith(1, 'discover', { p_query: { ...scope, include_pins: false } })
+    expect(supabase!.rpc).toHaveBeenNthCalledWith(2, 'discover', { p_query: { ...scope, include_pins: true, page_size: 1 } })
+    expect(cards).toMatchObject({ total_vacancies: 61, total_places: 4 })
+  })
+})
 
 describe('sourceGroupLabel', () => {
   const vacancy = { kind: 'vacancy' } as const

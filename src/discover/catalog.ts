@@ -5,6 +5,7 @@ import { supabase } from '../supabase'
 export const PUNE_EXTENT: Extent = [73.7, 18.4, 74.05, 18.7]
 export type Extent = [number, number, number, number]
 export type Category = 'room' | 'flat' | 'pg'
+export type Furnishing = NonNullable<Card['furnishing']> | 'unknown'
 type Kind = 'vacancy' | 'place'
 type Precision = 'exact_society' | 'approx_area'
 export type CatalogRef = { kind: Kind; id: string }
@@ -98,6 +99,7 @@ export type CatalogSort = 'recommended' | 'fresh' | 'monthly_asc' | 'monthly_des
 type CatalogOptions = { sort?: CatalogSort; include_pins?: boolean; page_size?: number }
 
 export type Filters = Partial<{
+  locations: string[]
   source_type: 'social' | 'portal'
   has_contact: boolean
   has_photos: boolean
@@ -110,7 +112,7 @@ export type Filters = Partial<{
   bhk: number
   pg_sharing: number
   gender: NonNullable<Card['gender']>
-  furnishing: NonNullable<Card['furnishing']>
+  furnishing: Furnishing | readonly Furnishing[]
   move_in_by: string
   show_brokers: boolean
   veg_only: boolean
@@ -171,10 +173,13 @@ async function request(name: 'discover' | 'listing_detail' | 'city_summary', pay
 }
 
 export async function fetchCatalog(
-  extent: Extent, category: Category | null, filters: Filters, cursor: Cursor | null, signal: AbortSignal,
+  extent: Extent, category: Category | Category[] | null, filters: Filters, cursor: Cursor | null, signal: AbortSignal,
   options?: CatalogOptions,
 ): Promise<CatalogPage> {
-  const response = await request('discover', { p_query: { extent, category, filters, cursor, ...options } }, signal)
+  const categoryQuery = Array.isArray(category)
+    ? category.length > 1 ? { categories: category } : { category: category[0] ?? null }
+    : { category }
+  const response = await request('discover', { p_query: { extent, ...categoryQuery, filters, cursor, ...options } }, signal)
   if (!isRecord(response) || !Array.isArray(response.cards) || !response.cards.every(isCard) ||
     !Array.isArray(response.pins) || !response.pins.every(isPin) || typeof response.pins_truncated !== 'boolean' ||
     (response.next_cursor !== null && !isCursor(response.next_cursor))) throw new Error('Unexpected catalog response.')

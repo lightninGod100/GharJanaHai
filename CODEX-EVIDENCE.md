@@ -578,3 +578,15 @@ Following locked single-screen HTML templates, Codex ported all seven screens on
 - Disposable PostgreSQL 17.5 with PostGIS 3.5.3 replayed all 118 migrations as non-superuser `postgres` using local Supabase service fixtures. The category migration and rollback-only pending-recheck suite passed twice with identical RPC owner and grants.
 - The original RentMeUp archive assertion failed locally because it counted a service-role-only Bengaluru ingest RPC as a public exposure. The corrected SQL verified table and RPC denial for anon, authenticated and curator sessions. Archive grants and RLS required no changes.
 - All 681 ingest unit tests across 11 files, `npm run typecheck`, changed-file ESLint and `git diff --check` passed. The projected 113 pending recoveries and 81.8% to 92.1% social confirmation increase were not remeasured on a hosted cohort.
+
+### Explore multi-select filters
+
+- Explore supports URL-synced category, locality and furnishing selections. Localities match any selected term, commute destinations remain independently removable, and Not stated includes listings with NULL furnishing.
+- The additive discover migration accepts older scalar requests and scopes new cursors to the category selection and furnishing filter. A rollback-only suite on disposable PostgreSQL 17.5 with PostGIS verified combined filters, validation and pagination as anon.
+- Local verification passed with 33 focused Vitest tests, three Chromium control checks at 1440 px and 390 px, typecheck, build and diff checks. Migration `20261226010000` is live on hosted Supabase.
+
+### Server-side Explore location filtering
+
+- Discover applies normalized Location selections to cards, pins, first-page totals, and cursor scope. The partial index covers ingest URLs with phone hashes for the contact filter.
+- Rollback-only SQL suites passed as anon on local PostgreSQL 17.5 with PostGIS 3.5.3. They covered OR matching, exact totals, pagination, location boundaries and aliases, input validation, contact eligibility, and unstated furnishing for directory PGs. The catalog reader retained its grants and could use the partial index in a local query plan.
+- Typecheck, production build, changed-file ESLint, and 35 focused Vitest tests passed. Vite reported its chunk-size warning. Migration `20261226020000` is pending push.
