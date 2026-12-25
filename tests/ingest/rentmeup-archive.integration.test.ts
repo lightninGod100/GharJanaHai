@@ -34,9 +34,12 @@ it('denies private RentMeUp archive reads and RPCs to anon, authenticated, and c
       ) or exists (
         select 1 from pg_proc p join pg_namespace n on n.oid = p.pronamespace
         where n.nspname = 'public'
+          -- A service-only ingest RPC can reference the archive.
+          and (has_function_privilege('anon', p.oid, 'EXECUTE')
+            or has_function_privilege('authenticated', p.oid, 'EXECUTE'))
           and case when p.prokind in ('f', 'p') then pg_get_functiondef(p.oid) ilike '%rentmeup_archive%' else false end
       ) then
-        raise exception 'Public-schema object references the archive';
+        raise exception 'User-accessible public-schema object references the archive';
       end if;
 
       for session_role, actor in

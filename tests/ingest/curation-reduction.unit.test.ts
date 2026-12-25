@@ -41,6 +41,79 @@ describe('curation verification signals', () => {
   })
 })
 
+describe('extracted rent confirmation', () => {
+  it.each([
+    ['Rent --28,000', 28000],
+    ['Rent + Maintenance- Rs 21,290', 21290],
+    ['January 2027 * Rent: ₹17,600', 17600],
+    ['Sector 7 - ₹18k', 18000],
+    ['Phase 2 - ₹20k', 20000],
+    ['Stage 1 - ₹15k', 15000],
+    ['Rent 36', 36000],
+    ['Rent: 30 Deposit: 60', 30000],
+    ['Rent.90k', 90000],
+    ['Rent...50 k', 50000],
+    ['rent13k', 13000],
+    ['Rent per head- 17,500', 17500],
+    ['Rent: rupees 21,000', 21000],
+    ['Rent: 21000 rupees', 21000],
+    ['Flat for rent. 18,000/-', 18000],
+    ['Rent 18k. Furniture rent ₹2k. Appliance rent ₹1k. Maintenance ₹3000', 18000],
+  ])('confirms %s at exactly %i', (source, amount) => {
+    expect(parseSourceRent(source, amount, 'room')).toBe(amount)
+  })
+
+  it.each(['room', 'pg'])('confirms the stated or calculated share for %s', category => {
+    expect(parseSourceRent('Total rent ₹20,300. Rent per head ₹2,900', 2900, category)).toBe(2900)
+    expect(parseSourceRent('Rent: ₹20,300 split among 7 people', 2900, category)).toBe(2900)
+    expect(parseSourceRent('Rent: ₹20,310 ÷ 7', 2900, category)).toBe(2900)
+  })
+
+  it.each([
+    ['Rent: 36. Flatmate needed for a private room', 36000, 'flat'],
+    ['Rent: 36', 35000, 'room'],
+    ['Rent: 36%', 36000, 'room'],
+    ['Rent --28,000', 27800, 'room'],
+    ['Rent --₹28,000', 27800, 'room'],
+    ['Rent + Maintenance- Rs 21,290', 21300, 'room'],
+    ['Rent.90k', 90500, 'room'],
+    ['Rent --28,000 or Rent 30k', 28000, 'room'],
+    ['Rent --28,000; 30,000/-', 28000, 'room'],
+    ['Rent: 30; rent: 35', 30000, 'room'],
+    ['Rent: ₹30k; rent: 35', 30000, 'room'],
+    ['Rent --28,000 single sharing; 28,100 double sharing', 28000, 'pg'],
+    ['1 BHK rent ₹28,000; 2 BHK rent ₹28,100', 28000, 'flat'],
+    ['Unfurnished rent 28k; furnished rent ₹28,100', 28000, 'flat'],
+    ['15k–20k', 15000, 'room'],
+    ['Rent 15k–20', 15000, 'room'],
+    ['Rent 15k/20', 15000, 'room'],
+    ['Rent starting 15k+', 15000, 'room'],
+    ['Rent up to 20k', 20000, 'room'],
+    ['PG available, starting from ₹15k+', 15000, 'pg'],
+    ['Rent: ₹20,300 split among 7 people', 20300, 'room'],
+    ['Entire flat rent: ₹20,300', 20300, 'room'],
+    ['Total rent ₹20,300. ₹2,900 per person', 2900, 'flat'],
+    ['Rent + Maintenance- Rs 5,00,001', 500001, 'room'],
+    ['Room for rent. Furniture rent ₹5,000; Deposit ₹30k', 5000, 'room'],
+  ])('holds %s at extracted rent %i (%s)', (source, amount, category) => {
+    expect(parseSourceRent(source, amount, category)).not.toBe(amount)
+  })
+
+  it('ignores household charges and duplicate or split rent figures in safety flags', () => {
+    expect(safetyFlags('Rent ₹18,000. Furniture rent ₹2k. Appliance rent ₹1k. Rent ₹18,100')).not.toContain('multi_listing')
+    expect(safetyFlags('Total rent ₹20,300. Rent per head ₹2,900')).not.toContain('multi_listing')
+    expect(safetyFlags('Rent ₹20,300. Rent per head ₹2,900')).not.toContain('multi_listing')
+    expect(safetyFlags('Rent ₹18,000. Rent ₹19,000')).toContain('multi_listing')
+  })
+
+  it('distinguishes a tenancy transfer from an advance-fee scam', () => {
+    expect(safetyFlags('Deposit will be transferred to the next person')).not.toContain('scam')
+    expect(safetyFlags('CRPF officer transferred here')).toContain('scam')
+    expect(safetyFlags('Pay a token before the visit')).toContain('scam')
+    expect(safetyFlags('Advance fee required')).toContain('scam')
+  })
+})
+
 describe('rent and property type evidence', () => {
   it.each([
     ['💰 *Rent:* ₹36,000/month 🔧 *Maintenance:* ₹2,000/month', 36000, null],
@@ -51,15 +124,15 @@ describe('rent and property type evidence', () => {
     ['💵 भाडे - 2500', 2500, null],
     ['◾️ भाडे - around 3000 with light bill', 3000, null],
     ['भाडे - 1920 rs +lightbiil (per person)', 1920, null],
-    ['💵 भाडे - 16500÷5=3300+electricity', 3300, 3300],
-    ['◾️ भाडे - total 18400÷7(2629)', 2629, 2629],
+    ['💵 भाडे - 16500÷5=3300+electricity', 3300, 3300, 'room'],
+    ['◾️ भाडे - total 18400÷7(2629)', 2629, 2629, 'room'],
     ['Rent: 16,000Househelp+Cook: 5,000', 16000, null],
     ['LOCATED AT RAJOURI GARDEN,GATED COMMUNITY @30,000 NEGOTIABLE.', 30000, 30000],
     ['2bhk fullyfurnished flat available near saket metro ... ,,,,34k asking', 34000, 34000],
     ['1RK Saket 14k', 14000, 14000],
     ['- rent: 9k/month\nDeposit: ₹30k\nHousehelp 2k\nCook 1k\nMaid 3k\nElectricity 1k\nWifi 1k\nWi-fi 1k\nWater 1k\nLightbill 1k\nLight bill 1k\nSetup 2k\nShifting 3k\nMove-in 4k', 9000, 9000],
-  ])('confirms the source amount in %s', (source, amount, knownRent) => {
-    expect(sourceRentEvidence(source, knownRent)).toEqual({ amount, ambiguous: false })
+  ] as const)('confirms the source amount in %s', (source, amount, knownRent, category?) => {
+    expect(sourceRentEvidence(source, knownRent, category)).toEqual({ amount, ambiguous: false })
   })
 
   it.each([
@@ -239,6 +312,25 @@ it.each([
   })
 })
 
+it('uses the stored category before republishing a pending split rent', async () => {
+  const row = {
+    version: '1:1', raw_text: 'Total rent ₹20,300. Rent per head ₹2,900',
+    posted_at: new Date().toISOString(), rent: 2900, flags: ['rent_unconfirmed'], source_kind: 'chrome_push',
+    canonical_url: 'https://www.facebook.com/groups/a/posts/b',
+  }
+  const rpc = vi.fn<(name: string, params?: object) => Promise<unknown>>(async name => name === 'ingest_pending_recheck_batch'
+    ? ['room', 'pg', 'flat', null].map((category, id) => ({ ...row, category, id: String(id) }))
+    : 'published')
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ results: [{ flagged: false }] }))
+
+  await expect(recheckPendingIngest(rpc, 'all', null, 'key', fetcher))
+    .resolves.toMatchObject({ published: 2, kept_pending: 2, failed: 0 })
+  expect(rpc.mock.calls.slice(1).map(([, params]) => params)).toEqual([
+    { p_item: '0', p_version: '1:1', p_posted_at: row.posted_at, p_rent: 2900 },
+    { p_item: '1', p_version: '1:1', p_posted_at: row.posted_at, p_rent: 2900 },
+  ])
+})
+
 it('screens, dismisses, preserves human review and isolates errors across a pending page', async () => {
   const defaults = {
     version: '1:1', raw_text: 'Flat for rent, \u20b942 ,000', posted_at: null, seen_at: new Date().toISOString(),
@@ -407,11 +499,11 @@ describe('sale-only ingest', () => {
 
   it.each([
     ['💰 *Rent:* ₹36,000/month 🔧 *Maintenance:* ₹2,000/month', 36000],
-    ['💵 भाडे - 16500÷5=3300+electricity', 3300],
+    ['💵 भाडे - 16500÷5=3300+electricity', 3300, 'room'],
     ['Rent: 16,000Househelp+Cook: 5,000', 16000],
-  ])('clears rent confirmation in fresh structured ingest for %s', async (suffix, rent) => {
+  ] as const)('clears rent confirmation in fresh structured ingest for %s', async (suffix, rent, category: 'flat' | 'room' = 'flat') => {
     const item = await capture('2 BHK flat for rent in Kharadi\n' + suffix, true, {
-      ...portalRental, charges: [{ type: 'rent', state: 'amount', amount_inr: rent }],
+      ...portalRental, category, charges: [{ type: 'rent', state: 'amount', amount_inr: rent }],
     })
     expect(item).toMatchObject({ stage: 'queued', rent_inr: rent })
     expect(item.flags).not.toContain('rent_unconfirmed')

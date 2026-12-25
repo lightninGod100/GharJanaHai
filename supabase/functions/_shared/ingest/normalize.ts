@@ -96,7 +96,7 @@ export function explicitlyOffersRentalAlongsideSale(text: string) {
     (rentalIntentMention.test(value) || marathiRent.test(value))
 }
 
-const scam = /\b(?:army|crpf|transferred|courier|token\s+amount|before\s+(?:the\s+)?visit|verification\s+fee|advance\s+fee)\b/i
+const scam = /\b(?:army|crpf|courier|token\s+amount|before\s+(?:the\s+)?visit|verification\s+fee|advance\s+fee)\b/i
 const broker = /\b(?:brokers?|brokerage|real\s+estate\s+agents?|property\s+(?:agents?|dealers?|consultants?)|(?:call|contact)\s+(?:the\s+)?agent)\b/i
 const noBroker = /\b(?:(?:no|without|zero|0)\s+(?:brokerage|brokers?)|(?:brokerage|brokers?)\s*(?:[:=-]\s*)?(?:not allowed|excuse|zero|nil|none|0\b))\b/gi
 const identity = String.raw`(?:hindus?|muslims?|christians?|sikhs?|jains?|buddhists?|brahmins?|dalits?|marathas?|caste|religion|scheduled caste)`
@@ -104,8 +104,8 @@ const exclusion = String.raw`(?:no|only|not(?:\s+allowed)?|avoid|strictly|prefer
 const discriminatory = new RegExp(String.raw`\b(?:`+ exclusion + String.raw`\s+(?:for\s+)?` + identity +
   '|' + identity + String.raw`\s+(?:tenants?\s+)?` + exclusion + String.raw`)\b`, 'i')
 
-const currency = String.raw`(?:\u20b9|\brs\.?|\binr)\s*`
-const price = String.raw`(\d{1,2}[ \t]\d(?=[ \t]*k\b)|\d+(?:[ \t]*,[ \t]*\d{2,3})*(?:\.\d+)*)(?:[ \t]*(k|thousand|lacs?|lakhs?|l)\b)?(?![ \t]*,\s*\d)(?![.\d]\d|\s*(?:bhk|rk)\b)(?:(?=(?:rs|inr|pm|only)\b)|(?!\w))`
+const currency = String.raw`(?:\u20b9|\brs\.?|\binr\b|\brupees?\b)[ \t]*`
+const price = String.raw`(\d{1,2}[ \t]\d(?=[ \t]*k\b)|\d+(?:[ \t]*,[ \t]*\d{2,3})*(?:\.\d+)*)(?:[ \t]*(k|thousand|lacs?|lakhs?|l)\b)?(?![ \t]*,\s*\d)(?![.\d]\d|\s*(?:bhk|rk)\b)(?:(?=(?:rs|inr|rupees?|pm|only)\b)|(?!\w))`
 const labelledRent = new RegExp(String.raw`\brent[ \t]*(?:is[ \t]+)?[:=-]?[ \t]*(?:` + currency + ')?' + price, 'gi')
 const sourceAmount = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + price, 'gi')
 
@@ -155,24 +155,23 @@ const rentRange = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + pr
 const rentLabelEnding = String.raw`[ \t]*(?:is\b[ \t]*)?[:=\-–—]?[ \t]*(?:(?:about|around|approx(?:imately)?|total)\b[ \t]*)?`
 const rentLabel = new RegExp(String.raw`(?:\brent\b|${marathiRent.source})` + rentLabelEnding + '$', 'iu')
 const rentSuffix = /^[ \t]+rent\b(?![ \t]+(?:deposit|advance|agreement|receipts?)\b)/i
-const sharedRent = new RegExp(marathiRent.source + rentLabelEnding + price +
-  String.raw`[ \t]*÷[ \t]*(\d+)[ \t]*(?:=[ \t]*${price}|\([ \t]*${price}[ \t]*\))`, 'giu')
 const monthlySuffix = /^[ \t]*(?:\/\s*(?:mo(?:nth)?|mth)|per\s+month|monthly|pm)\b/i
 const sharingSuffix = /^[ \t]*\(?[ \t]*(?:(?:for|per)\s+)?(?:single|double|triple|twin)(?:\s+(?:sharing|occupancy))?[ \t]*(?=$|[),;./\-–—]|\band\b)/i
 const sharingLabel = /\b(?:single|double|triple|twin)(?:\s+(?:sharing|occupancy))?[ \t]*[:=-]?[ \t]*$/i
-const chargeName = String.raw`(?:maintenance|maint|token|security[ \t]+deposit|security(?![ \t]+deposit\b)|deposit|electricity|brokerage|commission|advance|sale price|pin[ -]?code|house[ -]?help|cooks?|maids?|wi-?fi|water|light[ -]?bi[li]l|set[ -]?up|shifting|move[ -]?in)\b`
+const accessoryRent = String.raw`(?:furniture|furnishings|appliances?|sofa|fridge|washing[ \t]+machine|purifier|parking|tv|ac)(?:[ \t]*(?:&|and)[ \t]*appliances?)?(?:[ \t]+on)?[ \t]+rent`
+const chargeName = String.raw`(?:${accessoryRent}|maintenance|maint|token|security[ \t]+deposit|security(?![ \t]+deposit\b)|deposit|electricity|brokerage|commission|advance|sale price|pin[ -]?code|house[ -]?help|cooks?|maids?|wi-?fi|water|light[ -]?bi[li]l|set[ -]?up|shifting|move[ -]?in)\b`
 const charge = chargeName + String.raw`(?:[ \t]*\+[ \t]*` + chargeName + ')*'
 const chargeQualifier = String.raw`(?:[ \t]+(?:amount|charges?|fees?|bill|is|of|about|around|approx(?:imately)?|costs?|monthly|asking|price)){0,3}`
-const chargePricePrefix = String.raw`\.?` + chargeQualifier + String.raw`[ \t]*(?:[:=-][ \t]*)?@?[ \t]*`
+const chargePricePrefix = String.raw`\.?` + chargeQualifier + String.raw`[ \t]*[:=–—-]*[ \t]*@?[ \t]*`
 const chargeLabel = new RegExp(String.raw`\b` + charge + chargePricePrefix + '$', 'i')
 const chargeAmountStart = chargePricePrefix + '(?:' + currency + String.raw`)?\d`
 // A charge label that introduces another amount starts a new clause.
-const chargeSuffix = new RegExp(String.raw`^[ \t]*(?:[%:-]\s*)?(?:for\s+(?:the\s+)?)?` + charge +
+const chargeSuffix = new RegExp(String.raw`^[ \t]*(?:[%:-]\s*)?(?:(?:for|as)\s+(?:the\s+)?)?` + charge +
   String.raw`(?![ \t]*\+[ \t]*` + chargeName + String.raw`)(?![ \t]+(?:applies|extra|included|separate)\b)(?!` +
   chargeAmountStart + ')', 'i')
 const attachedCharge = new RegExp(String.raw`(?<=\d)(?=` + charge + chargeAmountStart + ')', 'gi')
 const currencyMarker = new RegExp('^' + currency, 'i')
-const currencySuffix = /^[ \t]*(?:rs|inr)\b/i
+const currencySuffix = /^[ \t]*(?:rs|inr|rupees?)\b/i
 
 function rentText(text: string) {
   return phoneText(text).replace(indianPhone, ' ').replace(/https?:\/\/\S+/g, ' ')
@@ -185,63 +184,213 @@ function contextualPrice(line: string, prefix: string, suffix: string) {
     (hasHousing && /^[ \t]+asking\b/i.test(suffix))
 }
 
-export function sourceRentEvidence(text: string, knownRent: number | null = null) {
-  const ambiguous = { amount: null, ambiguous: true }
-  const explicit = new Set<number>()
-  const quoted = new Set<number>()
-  const contextual = new Set<number>()
-  for (const sourceLine of rentText(text).split('\n')) {
-    for (const range of sourceLine.matchAll(rentRange)) {
-      const [quote, low, lowUnit, high, highUnit] = range
-      const prefix = sourceLine.slice(0, range.index)
-      const suffix = sourceLine.slice(range.index + quote.length)
-      if (chargeLabel.test(prefix) || chargeSuffix.test(suffix)) continue
-      if (!lowUnit && !highUnit && !/[\u20b9]|\b(?:rs|inr)/i.test(quote) &&
-        !rentLabel.test(prefix) && !rentSuffix.test(suffix) && !monthlySuffix.test(suffix) && !currencySuffix.test(suffix) &&
-        !sharingSuffix.test(suffix) && !contextualPrice(sourceLine, prefix, suffix)) continue
-      const left = rentAmount(low!, lowUnit ?? (Number(low) < 100 ? highUnit : undefined))
-      const right = rentAmount(high!, highUnit)
-      if (left >= 1000 && right >= 1000 && left !== right) return ambiguous
-    }
-    // Corroborate the stated share and keep the total and divisor out of the price scan.
-    let unconfirmedShare = false
-    const line = sourceLine.replace(sharedRent, (_, total, totalUnit, people, equal, equalUnit, grouped, groupedUnit) => {
-      const share = rentAmount(equal ?? grouped, equalUnit ?? groupedUnit)
-      if (knownRent === share && isPublishableRent(share) && share === Math.round(rentAmount(total, totalUnit) / Number(people))) {
-        explicit.add(share)
-      } else {
-        unconfirmedShare = true
-      }
-      return ' '
-    })
-    if (unconfirmedShare) return ambiguous
-    for (const match of line.matchAll(sourceAmount)) {
-      const [quote, amount, unit] = match
-      const prefix = line.slice(0, match.index)
-      const suffix = line.slice(match.index + quote.length)
-      if (chargeLabel.test(prefix) || chargeSuffix.test(suffix)) continue
-      const rent = rentAmount(amount!, unit)
-      const barePinShape = /^\d{6}$/.test(quote)
-      if (rentLabel.test(prefix) || (!barePinShape && rentSuffix.test(suffix)) || monthlySuffix.test(suffix) ||
-        sharingSuffix.test(suffix) || sharingLabel.test(prefix)) {
-        explicit.add(rent)
-      } else if (unit || currencyMarker.test(quote) || currencySuffix.test(suffix)) {
-        quoted.add(rent)
-      } else if (!barePinShape && isPublishableRent(rent) && contextualPrice(line, prefix, suffix)) {
-        contextual.add(rent)
-      }
+const placeNumber = /\b(?:sector|phase|stage|block|tower|floor|plot|house|road|street|cross)\s*[-:#]?\s*$/i
+const offerBounds = /\b(?:starting(?:[ \t]+(?:at|from))?|up[ \t]+to|rent[ \t]+from|rent[ \t]+between|minimum[ \t]+rent|maximum[ \t]+rent)[ \t:=-]*$/i
+const shareWords = String.raw`(?:per[ \t]*(?:person|head|bed)|/[ \t]*(?:person|head|bed)|each\b|pp\b)`
+const sharePrefix = new RegExp(shareWords + String.raw`[ \t):–—=-]*$`, 'i')
+const shareSuffix = new RegExp(String.raw`^[ \t]*(?:(?:/[ \t]*month|pm)[ \t]*)?\(?[ \t]*` + shareWords, 'i')
+const totalPrefix = /\b(?:(?:(?:flat|apartment|house)[ \t]+)?total(?:[ \t]+rent)?|(?:flat|apartment|house)[ \t]+rent|rent[ \t]+(?:total|for[ \t]+(?:the[ \t]+)?(?:whole[ \t]+)?(?:flat|house|apartment)))[ \t:=–—-]*$/i
+const flatTotal = /\b(?:flat|apartment|house)[ \t]+(?:total[ \t]+)?rent\b|\b(?:entire|whole|full)[ \t]+(?:flat|apartment|house)\b/i
+const totalSuffix = /^[ \t]*(?:\(?[ \t]*(?:(?:in[ \t]+)?total|for[ \t]+(?:the[ \t]+)?(?:entire[ \t]+|whole[ \t]+)?(?:flat|house|apartment)))\b/i
+const roomOffer = /\b(?:flat\s*mates?|room\s*mates?|(?:private|single|one|master|common|individual)[ \t]+(?:bed)?room|(?:bed)?room[ \t]+(?:available|vacant|for rent)|replacement)\b/i
+const rentTerm = String.raw`(?:\brent\b|${marathiRent.source})`
+const relaxedLabel = new RegExp(rentTerm +
+  String.raw`(?:[ \t]*(?:(?:\+|&|and\b)[ \t]*maint(?:enance)?\b\.?|for[ \t]+(?:the[ \t]+)?(?:room|flat|house|apartment)\b|share\b|${shareWords}))*` +
+  String.raw`[ \t]*(?:is\b[ \t]*)?[:=–—.\-|@]*[ \t]*(?:(?:about|around|approx(?:imately)?|total)\b[ \t]*)?$`, 'iu')
+const rentAsCharge = /\b(?:\d+[ \t]+months?['’]?[ \t]+|(?:deposit|brokerage|advance)[ \t]+(?:of[ \t]+)?)rent\b[^\d\n]{0,15}$/i
+const splitAmount = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + price +
+  String.raw`[ \t]*(?:÷|/[ \t]*(?=\d{1,2}(?:[ \t]*(?:=|\(|people\b|persons?\b)))|(?:split|shared|divided)[ \t]+(?:(?:among|between|by|into)[ \t]+)?)[ \t]*(\d{1,2})(?![\d.])(?:[ \t]*(?:ways?|people|persons?|tenants?|flatmates?))?(?:[ \t]*(?:=|\()[ \t]*(?:` + currency + ')?' + price + ')?', 'gi')
+const sharingTier = String.raw`(?:single|double|triple|twin|[1-6][ \t]+(?=sharing|occupancy))`
+const tierName = String.raw`(?:${sharingTier}(?:[ \t-]+(?:sharing|occupancy|rooms?|beds?))?|fully[ -]furnished|semi[ -]furnished|unfurnished|furnished)`
+const tierBefore = new RegExp(String.raw`\b(${tierName})[ \t]*(?:rent\b)?[ \t:=(–—-]*$`, 'i')
+const tierAfter = new RegExp(String.raw`^[ \t]*(?:/-[ \t]*)?\(?[ \t]*(?:for[ \t]+)?(${tierName})\b`, 'i')
+const bareYear = /^20(?:2[4-9]|30)$/
+
+type RentQuote = {
+  amount: number
+  strict: 'explicit' | 'quoted' | 'contextual' | null
+  labelled: boolean
+  marked: boolean
+  shorthand: boolean
+  split: 'flat_total' | 'total' | 'share' | null
+  tier?: string
+}
+
+function closeRent(left: number, right: number) {
+  return Math.abs(left - right) <= Math.max(left, right) * 0.01
+}
+
+function competingRents(amounts: number[]) {
+  return amounts.length > 1 && !closeRent(Math.min(...amounts), Math.max(...amounts))
+}
+
+function ignoredRent(prefix: string, suffix: string) {
+  return chargeLabel.test(prefix) || rentAsCharge.test(prefix) || chargeSuffix.test(suffix)
+}
+
+function readRentQuotes(line: string) {
+  const quotes: RentQuote[] = []
+  let bounded = false
+  for (const match of line.matchAll(sourceAmount)) {
+    const [quote, amount, unit] = match
+    const prefix = line.slice(0, match.index)
+    const suffix = line.slice(match.index + quote.length)
+    const strictLabel = rentLabel.test(prefix)
+    const secondaryLabel = !strictLabel && relaxedLabel.test(prefix)
+    const labelled = strictLabel || secondaryLabel ||
+      (rentSuffix.test(suffix) && !/^[ \t]+rent[ \t]*[:=–—-]+[ \t]*(?:₹|rs\.?)?[ \t]*\d/i.test(suffix))
+    // A combined rent-and-maintenance label is rent. Maintenance on its own is a fee.
+    const combined = labelled && /\brent[ \t]*(?:\+|&|and\b)[ \t]*maint(?:enance)?\b/i.test(prefix)
+    if (!combined && ignoredRent(prefix, suffix)) continue
+    bounded ||= offerBounds.test(prefix) || /^[ \t]*\+(?:[ \t]*$|[ \t]*[.,;]|[ \t]+(?:onwards?|and[ \t]+up)\b)/i.test(suffix)
+    const marked = currencyMarker.test(quote) || currencySuffix.test(suffix) || /^[ \t]*\/-/.test(suffix)
+    const value = rentAmount(amount!, unit)
+    if (!marked && !unit && (bareYear.test(quote) && !labelled || placeNumber.test(prefix))) continue
+    const barePinShape = /^\d{6}$/.test(quote)
+    const tier = (prefix.match(tierBefore)?.[1] ?? suffix.match(tierAfter)?.[1])?.toLowerCase()
+    const isTotal = totalPrefix.test(prefix) || totalSuffix.test(suffix)
+    const describesWholeFlat = flatTotal.test(prefix.match(totalPrefix)?.[0] ?? suffix.match(totalSuffix)?.[0] ?? '')
+    const split = sharePrefix.test(prefix) || shareSuffix.test(suffix) || /\brent[ \t]+share[ \t:–—=-]*$/i.test(prefix) ? 'share' :
+      isTotal ? describesWholeFlat ? 'flat_total' : 'total' : null
+    const strict = strictLabel || (!barePinShape && labelled && rentSuffix.test(suffix)) || monthlySuffix.test(suffix) ||
+      sharingSuffix.test(suffix) || sharingLabel.test(prefix) ? 'explicit' :
+      (unit || currencyMarker.test(quote) || currencySuffix.test(suffix)) && !secondaryLabel ? 'quoted' :
+      !barePinShape && isPublishableRent(value) && contextualPrice(line, prefix, suffix) ? 'contextual' : null
+    if (strict || labelled || marked || split || tier || offerBounds.test(prefix) || /^\+/.test(suffix)) {
+      const shorthand = labelled && !unit && !marked && !/^[ \t]*(?:%|days?\b|years?\b)/i.test(suffix)
+      quotes.push({ amount: value, strict, labelled, marked, shorthand, split, tier })
     }
   }
-  const alternatives = new Set([...quoted, ...contextual])
-  if (explicit.size > 1 || alternatives.size > 1) return ambiguous
-  if (knownRent !== null && alternatives.has(knownRent) && explicit.size && !explicit.has(knownRent)) return ambiguous
-  const amount = explicit.values().next().value ?? quoted.values().next().value ??
-    (knownRent !== null && contextual.has(knownRent) ? knownRent : null)
+  return { quotes, bounded }
+}
+
+function hasRentRange(line: string) {
+  for (const range of line.matchAll(rentRange)) {
+    const [quote, low, lowUnit, high, highUnit] = range
+    const prefix = line.slice(0, range.index)
+    const suffix = line.slice(range.index + quote.length)
+    if (ignoredRent(prefix, suffix) || placeNumber.test(prefix) ||
+      (bareYear.test(low!) && !lowUnit && !currencyMarker.test(quote) && !rentLabel.test(prefix))) continue
+    if (!lowUnit && !highUnit && !/[₹]|\b(?:rs|inr|rupees?)\b/i.test(quote) &&
+      !relaxedLabel.test(prefix) && !rentSuffix.test(suffix) && !monthlySuffix.test(suffix) && !currencySuffix.test(suffix) &&
+      !sharingSuffix.test(suffix) && !contextualPrice(line, prefix, suffix)) continue
+    const left = rentAmount(low!, lowUnit ?? (Number(low) < 100 ? highUnit : undefined))
+    const right = rentAmount(high!, highUnit ?? (Number(high) < 100 ? lowUnit : undefined))
+    if (left >= 1000 && right >= 1000 && left !== right) return true
+  }
+  return false
+}
+
+function readRentOffer(text: string) {
+  const quotes: RentQuote[] = []
+  const divisions: { total: number; share: number; stated: number | null }[] = []
+  let range = false
+  for (const sourceLine of rentText(text).split('\n')) {
+    const normalized = sourceLine.replace(/\brent(?:\.+[ \t]*)?(?=\d)/gi, 'rent. ')
+    const line = normalized.replace(splitAmount, (quote, total, unit, people, share, shareUnit, index) => {
+      const prefix = normalized.slice(0, index)
+      const suffix = normalized.slice(index + quote.length)
+      if (Number(people) < 2 || ignoredRent(prefix, suffix) ||
+        (!relaxedLabel.test(prefix) && !totalPrefix.test(prefix) && !currencyMarker.test(quote))) return quote
+      const amount = rentAmount(total, unit)
+      if (amount < 1000) return quote
+      divisions.push({ total: amount, share: amount / Number(people),
+        stated: share ? rentAmount(share, shareUnit) : null })
+      return ' '
+    })
+    const parsed = readRentQuotes(line)
+    range ||= parsed.bounded || hasRentRange(line)
+    quotes.push(...parsed.quotes)
+  }
+  const tiers = new Set(quotes.filter(quote => quote.amount >= 1000 && quote.tier)
+    .map(quote => quote.tier!.replace(/[ -](?:sharing|occupancy|rooms?|beds?)$/, '').replace(/^fully[ -]/, '')))
+  return { quotes, divisions, range, tiers: tiers.size > 1 || pricedLayouts(text).size > 1 }
+}
+
+const ambiguousRent = { amount: null, ambiguous: true }
+const absentRent = { amount: null, ambiguous: false }
+
+function splitRentEvidence(offer: ReturnType<typeof readRentOffer>, knownRent: number | null, category?: string | null) {
+  const { divisions, quotes } = offer
+  const shares = quotes.filter(quote => quote.split === 'share' && quote.amount >= 1000)
+  const totals = quotes.filter(quote => (quote.split === 'total' || quote.split === 'flat_total') && quote.amount >= 1000)
+  if (!divisions.length && !shares.length && !totals.length) return null
+
+  const totalAmounts = [...totals.map(quote => quote.amount), ...divisions.map(division => division.total)]
+  // An otherwise unqualified flat price can be a total when a separately labelled share divides it.
+  const otherQuotes = quotes.filter(quote => !quote.split && quote.amount >= 1000)
+  if (shares.length && !totalAmounts.length) {
+    for (const { amount } of otherQuotes) {
+      if (shares.some(share => {
+        const people = Math.round(amount / share.amount)
+        return people >= 2 && people <= 20 && closeRent(amount / people, share.amount)
+      })) totalAmounts.push(amount)
+    }
+  }
+
+  if (!totalAmounts.length) return null
+  if (!divisions.length && !shares.length) {
+    return (category === 'room' || category === 'pg') && totals.some(quote => quote.split === 'flat_total') ? ambiguousRent : null
+  }
+  if (!(category === 'room' || category === 'pg') || !isPublishableRent(knownRent) ||
+    totalAmounts.some(amount => !isPublishableRent(amount) || closeRent(amount, knownRent)) ||
+    competingRents(totalAmounts) ||
+    divisions.some(({ share, stated }) => !closeRent(share, knownRent) ||
+      (stated !== null && (!closeRent(share, stated) || stated !== knownRent))) ||
+    shares.some(({ amount }) => !closeRent(amount, knownRent)) ||
+    (!divisions.length && !shares.some(({ amount }) => amount === knownRent)) ||
+    otherQuotes.some(({ amount }) => !closeRent(amount, knownRent) && !totalAmounts.some(total => closeRent(amount, total)))) {
+    return ambiguousRent
+  }
+  return { amount: knownRent, ambiguous: false }
+}
+
+function strictRentEvidence(quotes: RentQuote[], knownRent: number | null) {
+  const explicit = quotes.filter(quote => quote.strict === 'explicit').map(quote => quote.amount)
+  const quoted = quotes.filter(quote => quote.strict === 'quoted').map(quote => quote.amount)
+  const contextual = quotes.filter(quote => quote.strict === 'contextual').map(quote => quote.amount)
+  const priced = [...explicit, ...quoted, ...contextual].filter(amount => amount >= 1000)
+  if (competingRents(priced)) return ambiguousRent
+  const amount = knownRent !== null && priced.includes(knownRent) ? knownRent :
+    explicit[0] ?? quoted[0] ?? null
   return { amount, ambiguous: false }
 }
 
-export function parseSourceRent(text: string, knownRent: number | null = null) {
-  return sourceRentEvidence(text, knownRent).amount
+function shorthandRent(quote: RentQuote) {
+  return quote.shorthand && Number.isInteger(quote.amount) &&
+    quote.amount >= 5 && quote.amount <= 200 ? quote.amount * 1000 : null
+}
+
+function corroboratesRent(quotes: RentQuote[], amounts: number[], text: string, rent: number, category?: string | null) {
+  if (amounts.some(amount => !isPublishableRent(amount) || !closeRent(amount, rent))) return false
+  const allowShorthand = category !== 'flat' || !roomOffer.test(text)
+  return quotes.some(quote => (quote.labelled || quote.split === 'share') && quote.amount === rent ||
+    allowShorthand && shorthandRent(quote) === rent) ||
+    (amounts.length > 0 && amounts.every(amount => amount === rent) &&
+      quotes.some(quote => quote.marked && quote.amount === rent) && explicitRent.test(normText(text)))
+}
+
+export function sourceRentEvidence(text: string, knownRent: number | null = null, category?: string | null) {
+  const offer = readRentOffer(text)
+  if (offer.range || offer.tiers) return ambiguousRent
+  const split = splitRentEvidence(offer, knownRent, category)
+  if (split) return split
+
+  const strict = strictRentEvidence(offer.quotes, knownRent)
+  const amounts = offer.quotes.map(quote => {
+    // A labelled shorthand can compete with an explicit amount, even when it
+    // cannot independently establish a rent for the extracted category.
+    return isPublishableRent(knownRent) ? shorthandRent(quote) ?? quote.amount : quote.amount
+  }).filter(amount => amount >= 1000)
+  if (competingRents(amounts) || (knownRent !== null &&
+    (knownRent > 500000 || amounts.some(amount => amount > 500000)))) return ambiguousRent
+  if (isPublishableRent(strict.amount) || strict.ambiguous || !isPublishableRent(knownRent)) return strict
+  if (corroboratesRent(offer.quotes, amounts, text, knownRent, category)) return { amount: knownRent, ambiguous: false }
+  return strict.amount !== null && strict.amount < 1000 && knownRent !== strict.amount ? absentRent : strict
+}
+
+export function parseSourceRent(text: string, knownRent: number | null = null, category?: string | null) {
+  return sourceRentEvidence(text, knownRent, category).amount
 }
 
 const explicitRent = /\b(?:for rent|on rent|to let)\b/i
@@ -320,18 +469,24 @@ export function normalizeLayoutTitle(title: string, bhk: number | null) {
   return bhk === 0 && bhkFromText(normalized) === null ? '1 RK ' + normalized : normalized
 }
 
+function pricedLayouts(text: string) {
+  const layouts = new Set<number>()
+  for (const [, bhk, fraction, amount, unit] of text.matchAll(bhkRent)) {
+    if (rentAmount(amount!, unit) >= 1000) layouts.add(Number(bhk + (fraction ?? '')))
+  }
+  return layouts
+}
+
 function multipleRents(text: string) {
-  const rents = new Set<number>()
-  for (const [, amount, thousands] of text.matchAll(labelledRent)) {
-    const rent = rentAmount(amount!, thousands)
-    if (rent >= 1000) rents.add(rent)
+  const offer = readRentOffer(text)
+  if (offer.tiers) return true
+  const labelled = offer.quotes.filter(quote => (quote.labelled || quote.split) && quote.amount >= 1000)
+  if (!competingRents(labelled.map(quote => quote.amount))) return false
+  if (labelled.some(quote => quote.split === 'share')) {
+    const share = labelled.find(quote => quote.split === 'share')!.amount
+    if (splitRentEvidence(offer, share, 'room')?.amount === share) return false
   }
-  const layouts = new Set<string>()
-  for (const [, bhk, fraction, amount, thousands] of text.matchAll(bhkRent)) {
-    const rent = rentAmount(amount!, thousands)
-    if (rent >= 1000) layouts.add(Number(bhk + (fraction ?? '')) + ':' + rent)
-  }
-  return rents.size > 1 || layouts.size > 1
+  return true
 }
 
 export function safetyFlags(text: string, phoneClusters = 0) {

@@ -356,7 +356,7 @@ export function createIngestProcessor(config: IngestConfig) {
       if (ready) {
         if (typeof match.text !== 'string' || !match.text.trim()) moderationFlag = 'moderation_unavailable'
         else if (match.needs_rent_check === true && !flags?.includes('rent_on_request') &&
-          (!isPublishableRent(match.rent) || parseSourceRent(match.text, match.rent) !== match.rent)) moderationFlag = 'rent_unconfirmed'
+          (!isPublishableRent(match.rent) || parseSourceRent(match.text, match.rent, typeof match.category === 'string' ? match.category : null) !== match.rent)) moderationFlag = 'rent_unconfirmed'
         else {
           llmPauseSignal?.throwIfAborted()
           const screened = await checkListingText(match.text, config.openAIKey ?? '', providerFetch)
@@ -507,7 +507,7 @@ export function createIngestProcessor(config: IngestConfig) {
       await resolvePin(locality, extraction.society, trackGeoBudget, key, providerFetch, candidate.external_id, candidate.source_point, city)
     const extractedRent = getRent(extraction.charges)
     // Keep unstructured captures with a missed extraction in curator review.
-    const rentEvidence = structuredSource || config.autoPublish ? sourceRentEvidence(text, extractedRent) : null
+    const rentEvidence = structuredSource || config.autoPublish ? sourceRentEvidence(text, extractedRent, category) : null
     const parsedRent = rentEvidence?.amount ?? null
     if (structuredSource && !flags.includes('multi_listing') && extractedRent !== 0 &&
       isPublishableRent(parsedRent) && parsedRent !== extractedRent) {

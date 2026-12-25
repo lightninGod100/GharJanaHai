@@ -162,7 +162,7 @@ export async function recheckPendingIngest(
   const blockedHosts = new Set<string>()
 
   async function recheck(row: Record<string, unknown>): Promise<'published' | 'dismissed' | 'kept_pending'> {
-    const { id, version, canonical_url: url, raw_text: text, flags, rent, source_kind: kind, source_handle: sourceHandle } = row
+    const { id, version, canonical_url: url, raw_text: text, flags, rent, category, source_kind: kind, source_handle: sourceHandle } = row
     if (typeof version !== 'string' || !Array.isArray(flags) || !flags.every(flag => typeof flag === 'string')) {
       throw new Error('Invalid pending ingest item')
     }
@@ -180,7 +180,7 @@ export async function recheckPendingIngest(
     if (isCommercialPortalListing(text, url) && !hasResidentialFlatOffer(text)) return apply({ p_dismiss_reason: 'recheck_commercial' })
     if (saleEvidence(text)) return 'kept_pending'
 
-    const parsedRent = parseSourceRent(text, knownRent)
+    const parsedRent = parseSourceRent(text, knownRent, typeof category === 'string' ? category : null)
     if ((knownRent !== null && knownRent > 500000) || !isPublishableRent(parsedRent)) return 'kept_pending'
     if (flags.includes('source_unverified') && kind !== 'tg_channel' && kind !== 'portal_search') return 'kept_pending'
     // The extension captured the post directly. Server probes can hit a login wall.

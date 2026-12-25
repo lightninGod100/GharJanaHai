@@ -571,3 +571,10 @@ Following locked single-screen HTML templates, Codex ported all seven screens on
 - The importer and curator lookup support all six public cities. The importer checks the approved city polygon and assigns the nearest locality, using a city-name fallback when no locality has a representative point. Reimports preserve linked listings when the locality changes.
 - Disposable PostgreSQL 17.5 with PostGIS 3.5.3 replayed all 117 migrations as non-superuser `postgres` using Supabase platform fixtures. The new migration applied twice. Rollback-only fixtures passed for all six cities, bounds rejection, fallback, repeated upserts, linked listings, ownership and grants, and Bengaluru curator access.
 - CLI fixtures passed with `--city` before and after the filenames and with the legacy Pune default. The generated Bengaluru and Pune SQL each imported one fixture in a rolled-back transaction. `npm run typecheck`, ESLint on `scripts/import-pgs.ts`, and `git diff --check` passed.
+
+### Rent confirmation upgrade
+
+- Fresh ingest and pending rechecks use the extracted category to confirm compact rent labels, thousands shorthand and per-person shares. Genuine ranges, competing prices, price tiers and fee-only text stay unconfirmed. Tenancy transfers, household charges and rounded duplicate prices avoid false safety flags.
+- Disposable PostgreSQL 17.5 with PostGIS 3.5.3 replayed all 118 migrations as non-superuser `postgres` using local Supabase service fixtures. The category migration and rollback-only pending-recheck suite passed twice with identical RPC owner and grants.
+- The original RentMeUp archive assertion failed locally because it counted a service-role-only Bengaluru ingest RPC as a public exposure. The corrected SQL verified table and RPC denial for anon, authenticated and curator sessions. Archive grants and RLS required no changes.
+- All 681 ingest unit tests across 11 files, `npm run typecheck`, changed-file ESLint and `git diff --check` passed. The projected 113 pending recoveries and 81.8% to 92.1% social confirmation increase were not remeasured on a hosted cohort.

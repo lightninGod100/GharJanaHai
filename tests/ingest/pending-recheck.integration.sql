@@ -47,6 +47,7 @@ begin
   set local role service_role;
   batch := public.ingest_pending_recheck_batch('all', ids[1], 1);
   if jsonb_array_length(batch) <> 2 or batch->0->>'id' <> ids[2]::text
+    or batch->0->>'category' is distinct from 'flat'
     or public.ingest_pending_recheck_batch('nextflat_pune', ids[1], 25) <> '[]'::jsonb
   then raise exception 'Cursor, lookahead, or source filter failed: %', batch; end if;
   if public.ingest_apply_pending_recheck(ids[1], 'stale:version', p_rent => 42000) is not null
