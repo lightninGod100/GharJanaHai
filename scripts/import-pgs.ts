@@ -1,4 +1,7 @@
 import {readFile,writeFile} from 'node:fs/promises'
+import {parseArgs} from 'node:util'
+import {cities,cityOptions} from '../supabase/functions/_shared/geo-cities.ts'
+import {cityArgument} from './geo-city.ts'
 
 type Point={lon:number;lat:number}
 type Element={
@@ -21,7 +24,7 @@ function centralPoint(points:Point[]):Point|undefined {
   return {lon:(bounds.west+bounds.east)/2,lat:(bounds.south+bounds.north)/2}
 }
 
-function importRows(elements:Element[]) {
+function importRows(elements:Element[],[west,south,east,north]:readonly [number,number,number,number]) {
   const nodes=new Map<number,Point>()
   for(const entry of elements) if(entry?.type==='node'&&coordinates(entry)) nodes.set(entry.id,entry)
   const rows=new Map<string,{type:Element['type'];id:number;name:string;lng:number;lat:number}>()
@@ -35,7 +38,7 @@ function importRows(elements:Element[]) {
       Array.isArray(entry.geometry)?entry.geometry.filter(coordinates):
         Array.isArray(entry.nodes)?entry.nodes.map(id=>nodes.get(id)).filter(coordinates):[],
     )
-    if(!point||point.lon<73.59||point.lon>74.16||point.lat<18.35||point.lat>18.76) continue
+    if(!point||point.lon<west||point.lon>east||point.lat<south||point.lat>north) continue
     const clean=Array.from(label,character=>{
       const code=character.codePointAt(0) ?? 0
       return code<32||code===127?' ':character
@@ -48,15 +51,22 @@ function importRows(elements:Element[]) {
 }
 
 async function main() {
-  const [input,output]=process.argv.slice(2)
-  if(!input||!output) throw Error('Usage: node --experimental-strip-types scripts/import-pgs.ts osm-file.json output.sql')
+  const {values,positionals}=parseArgs({
+    options:{city:{type:'string'}},
+    allowPositionals:true,
+  })
+  const [input,output]=positionals
+  if(positionals.length!==2||!input||!output) {
+    throw Error(`Usage: node --experimental-strip-types scripts/import-pgs.ts [--city ${cityOptions}] osm-file.json output.sql`)
+  }
+  const city=cityArgument(values.city,[])
   const data:unknown=JSON.parse((await readFile(input,'utf8')).replace(/^\uFEFF/,''))
   if(typeof data!=='object'||data===null||!('elements' in data)||!Array.isArray(data.elements))
     throw Error('Expected an OpenStreetMap elements array.')
-  const rows=importRows(data.elements)
-  if(!rows.length||rows.length>2000)throw Error('Expected 1 to 2,000 named Pune hostel or student accommodation locations.')
+  const rows=importRows(data.elements,cities[city].bounds)
+  if(!rows.length||rows.length>2000)throw Error(`Expected 1 to 2,000 named hostel or student accommodation locations for ${city}.`)
   const payload=JSON.stringify(rows).replaceAll("'","''")
-  await writeFile(output,`-- OpenStreetMap contributors, ODbL. Locations only; availability is unknown.\nselect private.import_pg_places('${payload}'::jsonb,false);\n`,{flag:'wx'})
-  console.log(`Prepared ${rows.length} attributed accommodation locations. Review before applying to the verified project.`)
+  await writeFile(output,`-- OpenStreetMap contributors, ODbL. Locations only; availability is unknown.\nselect private.import_pg_places('${payload}'::jsonb, false, '${city}');\n`,{flag:'wx'})
+  console.log(`Prepared ${rows.length} attributed accommodation locations for ${city}. Review before applying to the verified project.`)
 }
 main().catch((error:unknown)=>{console.error(error instanceof Error?error.message:'Could not prepare PG places.');process.exitCode=1})

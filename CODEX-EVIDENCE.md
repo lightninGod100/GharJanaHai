@@ -565,3 +565,9 @@ Following locked single-screen HTML templates, Codex ported all seven screens on
 - Eligible Facebook and Reddit captures recheck stored rent and date evidence, then pass OpenAI moderation before publication. Fixtures verify that these captures skip server-side source probes and that portal and Telegram rechecks still probe their sources. Missing or unverified links, unconfirmed rent, invalid dates, and flagged moderation leave Chrome captures pending.
 - The rollback-only pending-recheck SQL suite reproduced the estimated-date publication failure on the baseline. It passed after both applications of the migration on disposable PostgreSQL 17.5 with PostGIS 3.5.3. Recent Chrome estimates retained their `date_estimated` flag, while stale, unmarked, and source-unverified estimates stayed pending.
 - All 635 ingest unit tests across 11 files passed. `npm run typecheck`, ESLint on the three changed TypeScript files, and `git diff --check` passed. Verification was local.
+
+### Six-city OSM PG directory importer
+
+- The importer and curator lookup support all six public cities. The importer checks the approved city polygon and assigns the nearest locality, using a city-name fallback when no locality has a representative point. Reimports preserve linked listings when the locality changes.
+- Disposable PostgreSQL 17.5 with PostGIS 3.5.3 replayed all 117 migrations as non-superuser `postgres` using Supabase platform fixtures. The new migration applied twice. Rollback-only fixtures passed for all six cities, bounds rejection, fallback, repeated upserts, linked listings, ownership and grants, and Bengaluru curator access.
+- CLI fixtures passed with `--city` before and after the filenames and with the legacy Pune default. The generated Bengaluru and Pune SQL each imported one fixture in a rolled-back transaction. `npm run typecheck`, ESLint on `scripts/import-pgs.ts`, and `git diff --check` passed.
