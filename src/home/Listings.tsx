@@ -5,9 +5,11 @@ import { queryOptions, useQuery, type UseQueryResult } from '@tanstack/react-que
 import { Link } from 'react-router-dom'
 import { ProtectedLink } from '../auth/ProtectedLink'
 import { categories, fetchCatalog, fetchDetail, formatCatalogDate, formatMoney, precisionLabel, PUNE_EXTENT, type Card } from '../discover/catalog'
+import { DetailIcon } from '../discover/DetailIcon'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { photoURL } from '../connect/data'
 import { cities, type CityConfig } from '../cities'
+import { useFavoriteListing } from '../hunt/SaveListing'
 
 function vacancyOptions(city: CityConfig, category: 'room' | null, limit: number, enabled = true) {
   return queryOptions({ queryKey: ['home','vacancies',city.slug,category,limit,true], enabled, queryFn: async ({signal}) => {
@@ -40,9 +42,18 @@ function Media({card}: {card: Card}) {
 
 function ListingCard({card, edge, visible, onOpen}: {card: Card; edge?: string; visible: boolean; onOpen: (card: Card, trigger: HTMLElement) => void}) {
   const [expanded, setExpanded] = useState(false)
+  const favorite = useFavoriteListing({kind: card.kind, id: card.id})
   const path = '/listing/' + card.id
+  const title = formatListingTitle(card.title)
   const price = formatMoney(card.rent_inr!)
   const precision = precisionLabel(card)
+  const heart = <button type="button" className="heart"
+    aria-label={favorite.pressed ? 'Remove from My Hunt' : 'Save to My Hunt'}
+    aria-pressed={favorite.pressed} aria-disabled={favorite.disabled || undefined}
+    onClick={event => {
+      event.stopPropagation()
+      if (!favorite.disabled) favorite.save()
+    }}><DetailIcon name="heart"/></button>
   function open(event: MouseEvent<HTMLAnchorElement>) {
     if (event.button !== 0 || event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return
     event.preventDefault()
@@ -50,21 +61,28 @@ function ListingCard({card, edge, visible, onOpen}: {card: Card; edge?: string; 
   }
   return <article className={'card' + (expanded ? ' expanded' : '')} data-edge={edge} inert={!visible}>
     <div className="card-face"><div className="photo shot">
-      <Link className="shot-link" to={path} onClick={open} aria-label={formatListingTitle(card.title)}><Media card={card}/></Link>
-      <ProtectedLink to="/hunt" className="heart" aria-label="My Hunt">♡</ProtectedLink>
+      <Link className="shot-link" to={path} onClick={open} aria-label={title}><Media card={card}/></Link>
+      {heart}
       <span className="pin">{precision}</span>
+      {favorite.error && <p className="heart-error" role="alert">{favorite.error.message}</p>}
     </div><div className="mini-body">
       <h3 className="mini-loc"><Link to={path} onClick={open}>{card.locality}</Link></h3>
       <p className="mini-price">From <strong>{price}</strong>/month</p>
-      <div className="mini-commute">{categories[card.category]} · {formatListingTitle(card.title)}</div>
+      <div className="mini-commute">{categories[card.category]} · {title}</div>
       <button className="mob-toggle" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>{expanded ? 'Hide preview' : 'Quick preview'}</button>
     </div></div>
-    <Link className="hover-pop" to={path} onClick={open} aria-label={'View ' + formatListingTitle(card.title)}><div className="hp-media"><Media card={card}/><span className="hp-badge">{categories[card.category]}</span></div>
-      <div className="hp-body"><div className="hp-head"><h4 className="hp-title">{formatListingTitle(card.title)}</h4><span className="hp-pin">{precision}</span></div>
-        <p className="hp-sub">{card.locality}</p><div className="hp-chips">{card.charges.filter(c => c.type !== 'rent' && c.amount_inr !== null).map((c, index) => <span className="hp-chip" key={c.type + "-" + index}>{c.type} {formatMoney(c.amount_inr!)}</span>)}</div>
-        <div className="hp-foot"><span className="hp-price"><strong>{price}</strong>/mo</span><span className="hp-cta">View home →</span></div>
+    <div className="hover-pop">
+      <div className="hp-media">
+        <Link className="shot-link" to={path} onClick={open} aria-label={'View ' + title}><Media card={card}/></Link>
+        <span className="hp-badge">{categories[card.category]}</span>
+        {heart}
+        {favorite.error && <p className="heart-error" aria-hidden="true">{favorite.error.message}</p>}
       </div>
-    </Link>
+      <div className="hp-body"><div className="hp-head"><h4 className="hp-title"><Link to={path} onClick={open}>{title}</Link></h4><span className="hp-pin">{precision}</span></div>
+        <p className="hp-sub">{card.locality}</p><div className="hp-chips">{card.charges.filter(c => c.type !== 'rent' && c.amount_inr !== null).map((c, index) => <span className="hp-chip" key={c.type + "-" + index}>{c.type} {formatMoney(c.amount_inr!)}</span>)}</div>
+        <div className="hp-foot"><span className="hp-price"><strong>{price}</strong>/mo</span><Link className="hp-cta" to={path} onClick={open}>View home →</Link></div>
+      </div>
+    </div>
   </article>
 }
 

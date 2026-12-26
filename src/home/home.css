@@ -248,6 +248,9 @@ header nav .mobile-only{display:none}
 .featured-homes .card .heart{position:absolute;top:10px;right:10px;width:34px;height:34px;background:rgba(15,15,15,.36);backdrop-filter:blur(6px);color:white;border:1px solid rgba(255,255,255,.35);border-radius:50%;box-shadow:none}
 .featured-homes .card .heart:hover{background:rgba(15,15,15,.58);opacity:1;transform:scale(1.06)}
 .featured-homes .card .heart[aria-pressed=true]{background:white;color:#D9483B;border-color:white}
+.featured-homes .card .heart svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linejoin:round}
+.featured-homes .card .heart[aria-pressed=true] svg{fill:currentColor}
+.featured-homes .card .heart-error{position:absolute;top:50px;right:10px;max-width:calc(100% - 20px);padding:5px 8px;border-radius:6px;background:white;color:var(--ink);font-size:12px;pointer-events:none}
 .featured-homes .card .pin{position:absolute;bottom:10px;left:10px;background:rgba(255,255,255,.94);color:var(--ink);border-radius:999px;font-size:11px;font-weight:650;padding:4px 9px;gap:4px;box-shadow:0 2px 8px rgba(0,0,0,.1)}
 .featured-homes .card .pin.approx{color:#9a4d09}
 .featured-homes .card .mini-body{padding:10px 2px 2px}
@@ -263,10 +266,11 @@ header nav .mobile-only{display:none}
 .featured-homes .card[data-edge='right'] .hover-pop{left:auto;right:-6px;transform-origin:right top;transform:translateX(0) scale(.93)}
 .featured-homes .card .hp-media{position:relative;aspect-ratio:16/9.4;background:#eae6dd;overflow:hidden}
 .featured-homes .card .hp-media img:not(.ghj-nophoto-img){width:100%;height:100%;object-fit:cover;display:block}
-.featured-homes .card .hp-badge{position:absolute;top:10px;left:10px;background:rgba(255,255,255,.95);color:var(--ink);font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.1)}
-.featured-homes .card .hp-body{padding:13px 15px 12px}
+.featured-homes .card .hp-badge{position:absolute;top:10px;left:10px;background:rgba(255,255,255,.95);color:var(--ink);font-size:11.5px;font-weight:700;padding:4px 10px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.1);pointer-events:none}
+.featured-homes .card .hp-body{position:relative;padding:13px 15px 12px}
 .featured-homes .card .hp-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px}
 .featured-homes .card .hp-title{font-size:15.5px;font-weight:750;letter-spacing:-.02em;color:var(--ink);margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.featured-homes .card .hp-title a{position:relative;z-index:1;display:inline}
 .featured-homes .card .hp-pin{flex:none;font-size:11.5px;font-weight:650;color:#1b6b4a}
 .featured-homes .card .hp-pin.approx{color:#9a4d09}
 .featured-homes .card .hp-sub{margin:2px 0 7px;font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -280,6 +284,7 @@ header nav .mobile-only{display:none}
 .featured-homes .card .hp-price strong{font-size:15px;font-weight:750;color:var(--ink)}
 .featured-homes .card .hp-cta{display:inline-flex;align-items:center;gap:5px;font-size:13px;font-weight:700;color:#c2410c;padding:4px 2px}
 .featured-homes .card .hp-cta:hover{opacity:.78}
+.featured-homes .card .hp-cta::after{content:'';position:absolute;inset:0}
 @media(hover:hover) and (min-width:761px){.featured-homes .card:hover,.featured-homes .card:focus-within{z-index:35}.featured-homes .card:hover .hover-pop,.featured-homes .card:focus-within .hover-pop{opacity:1;visibility:visible;pointer-events:auto;transform:translateX(-50%) scale(1)}.featured-homes .card[data-edge='left']:hover .hover-pop,.featured-homes .card[data-edge='left']:focus-within .hover-pop,.featured-homes .card[data-edge='right']:hover .hover-pop,.featured-homes .card[data-edge='right']:focus-within .hover-pop{transform:translateX(0) scale(1)}}
 @media(max-width:1080px){.featured-homes .card{flex:0 0 calc((100% - 18px)/2);width:calc((100% - 18px)/2)}.featured-homes .grid.track{gap:18px}.car-prev{left:-12px}.car-next{right:-12px}}
 @media(max-width:760px),(hover:none){.carousel-viewport{padding:8px 0 12px;margin:0}.featured-homes .card .mob-toggle{display:inline-flex}.featured-homes .card .hover-pop{position:static;width:100%;margin-top:10px;opacity:1;visibility:visible;pointer-events:auto;transform:none!important;box-shadow:0 8px 24px rgba(15,18,24,.1);display:none}.featured-homes .card.expanded .hover-pop{display:block}.featured-homes .card .hp-media{display:none}.car-arrow{top:50%;width:38px;height:38px}.car-prev{left:6px}.car-next{right:6px}}
@@ -591,8 +596,6 @@ footer.ed-foot{display:block;padding:120px 0 44px;background:#1e1b17;color:#c4b9
   .linen-plate .plate-drawing { width:52%; height:42%; max-height:86px; opacity:.55; }
   .linen-plate span { margin-top:4px; font-size:14px; font-weight:650; }
   .linen-plate small { font-size:11px; }
-  .featured-homes a.hover-pop { display:block; }
-  @media(max-width:760px),(hover:none) { .featured-homes .card a.hover-pop { display:none; } .featured-homes .card.expanded a.hover-pop { display:block; } }
   .monogram { background:#f5eadc; color:#7c4610; overflow:hidden; }
   .monogram svg { width:100%; height:100%; display:block; }
   .monogram.avatar-female { background:#f4e3d7; color:#863f20; }

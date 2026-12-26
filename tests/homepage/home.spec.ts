@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { devEnv } from '../import/fixtures'
+import { auth, devEnv, devRef, rpc } from '../import/fixtures'
 
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test(`Home requests one responsive hero at ${viewport.width}px`, async ({ page }) => {
@@ -198,6 +198,32 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(previous).toBeHidden()
     await expect(next).toBeVisible()
 
+    const card = track.locator('article.card').first()
+    const preview = card.locator('.hover-pop')
+    const favorite = card.locator('.card-face').getByRole('button', { name: 'Save to My Hunt' })
+    await expect(favorite).toBeVisible()
+    if (viewport.width === 1440) {
+      await card.hover()
+      const previewFavorite = preview.getByRole('button', { name: 'Save to My Hunt' })
+      await expect(previewFavorite).toBeVisible()
+      await expect(previewFavorite).toHaveCSS('top', '10px')
+      await expect(previewFavorite).toHaveCSS('right', '10px')
+      expect(await preview.locator('.hp-badge').evaluate(badge => {
+        const heart = badge.parentElement!.querySelector('button.heart')!
+        return badge.getBoundingClientRect().right < heart.getBoundingClientRect().left
+      })).toBe(true)
+      await previewFavorite.click()
+    } else {
+      await card.getByRole('button', { name: 'Quick preview' }).click()
+      await expect(preview.getByRole('link', { name: 'View home →' })).toBeVisible()
+      await card.getByRole('button', { name: 'Hide preview' }).click()
+      await expect(preview).toBeHidden()
+      await favorite.click()
+    }
+    await expect(page.getByRole('dialog', { name: 'Log in or sign up' })).toBeVisible()
+    await page.goBack()
+    await expect(page).toHaveURL('/')
+
     const steps = viewport.width === 1440 ? 7 : 10
     await next.click()
     await expect(previous).toBeVisible()
@@ -220,3 +246,60 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     expect(errors).toEqual([])
   })
 }
+
+test('Featured preview saves and removes a home from My Hunt', async ({ page }) => {
+  const { session } = await auth('OTHER')
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.addInitScript(({ key, session }) => {
+    localStorage.setItem('gharjanahai:disclaimer-v1', '1')
+    localStorage.setItem(key, JSON.stringify(session))
+  }, { key: `sb-${devRef}-auth-token`, session })
+
+  await page.goto('/')
+  await expect(page.getByRole('link', { name: 'My Hunt', exact: true }).first()).toBeVisible()
+  const unsavedCard = page.locator('#carTrack article.card:not([inert])')
+    .filter({ has: page.locator('.card-face .heart[aria-pressed="false"]:not([aria-disabled])') }).first()
+  const path = (await unsavedCard.locator('.card-face .shot-link').getAttribute('href'))!
+  const card = page.locator('#carTrack article.card')
+    .filter({ has: page.locator(`.card-face .shot-link[href="${path}"]`) })
+  const id = path.split('/').pop()
+  const faceHeart = card.locator('.card-face .heart')
+  const preview = card.locator('.hover-pop')
+  const previewHeart = preview.locator('.heart')
+  const entry = async () => {
+    const list = await rpc('list_hunt', {}, session.access_token)
+    expect(list.status).toBe(200)
+    return (list.data as { id: string; source_ref: { kind: string; id: string } | null }[])
+      .find(lead => lead.source_ref?.kind === 'vacancy' && lead.source_ref.id === id)
+  }
+  expect(await entry()).toBeUndefined()
+
+  try {
+    await card.hover()
+    await expect(preview.getByRole('link', { name: 'View home →' })).toHaveAttribute('href', path)
+    await preview.getByRole('link', { name: 'View home →' }).click()
+    await expect(page.locator('#shell[role="dialog"]')).toBeVisible()
+    await expect(page).toHaveURL('/')
+    await page.keyboard.press('Escape')
+    await expect(page.locator('#shell[role="dialog"]')).toBeHidden()
+
+    await previewHeart.click()
+    await expect(previewHeart).toHaveAttribute('aria-pressed', 'true')
+    await expect(faceHeart).toHaveAttribute('aria-pressed', 'true')
+    await expect(previewHeart).toBeEnabled()
+    expect(await entry()).toBeDefined()
+
+    await previewHeart.click()
+    await expect(previewHeart).toHaveAttribute('aria-pressed', 'false')
+    await expect(faceHeart).toHaveAttribute('aria-pressed', 'false')
+    await expect(previewHeart).toBeEnabled()
+    expect(await entry()).toBeUndefined()
+    await expect(page).toHaveURL('/')
+  } finally {
+    const saved = await entry()
+    if (saved) {
+      const removed = await rpc('delete_hunt', { p_id: saved.id }, session.access_token)
+      expect(removed.status).toBe(200)
+    }
+  }
+})
