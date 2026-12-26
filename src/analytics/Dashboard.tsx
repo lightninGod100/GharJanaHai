@@ -455,9 +455,14 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
   const [params, setParams] = useSearchParams()
   const requestedRange = params.get('range') ?? ''
   const range: Range = ranges.find(value => value === requestedRange) ?? '30d'
-  const cityOptions = [...new Set([...snapshot.dimensions.cities, ...cityConfigs.map(({ slug }) => slug)])].sort()
+  const liveRows = snapshotMetric(snapshot, 'live')
+  const listingCities = [...new Set([
+    ...cityConfigs.map(({ slug }) => slug),
+    ...liveRows.map(row => row[2]).filter(Boolean),
+  ])]
+  const cityOptions = [...new Set([...snapshot.dimensions.cities, ...listingCities])].sort()
   const requestedCity = params.get('city')
-  const city = cityOptions.find(value => value === (findCity(requestedCity)?.slug ?? requestedCity)) ?? ''
+  const city = requestedCity && cityOptions.includes(requestedCity) ? requestedCity : findCity(requestedCity)?.slug ?? ''
   const sources = [...new Set([...snapshot.dimensions.sources,
     ...(captureQuery.data?.batches ?? []).map(batch => captureSource(batch.platform))
       .filter(platform => ['facebook', 'reddit', 'channel'].includes(platform)),
@@ -476,6 +481,15 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
     return sitewide ? rows : filterRows(rows, scope)
   }
   const totalsFor = (metric: Metric, sitewide = false) => range === 'all' ? allFor(metric, sitewide) : rowsFor(metric, sitewide)
+  const sourceScope = { city: '', source }
+  const sourceLiveRows = filterRows(liveRows, sourceScope)
+  const sourceLiveCount = sumRows(sourceLiveRows)
+  const liveByCity = groupRows(sourceLiveRows, 'city')
+  for (const slug of listingCities) liveByCity[slug] ??= 0
+  const rankedListingCities = ordered(liveByCity).filter(slug => slug !== '')
+  const liveCount = city ? liveByCity[city] ?? 0 : sourceLiveCount
+  const addedByCity = groupRows(filterRows<Row>(totalsFor('added', true), sourceScope), 'city')
+  const removedByCity = groupRows(filterRows<Row>(totalsFor('removed', true), sourceScope), 'city')
   const added = totalsFor('added')
   const removed = totalsFor('removed')
   const wasted = totalsFor('wasted')
@@ -519,13 +533,25 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
         {' '}{city ? labelFor(city) : 'All cities'} · {source ? labelFor(source) : 'All sources'}</p>
     </div>
     <dl className="analytics-kpis">
-      <Kpi label="Live Listings" value={sumRows(allFor('live'))} detail={`${net(addedCount - removedCount)} net in scope`} />
+      <Kpi label="Live Listings" value={liveCount} detail={`${net(addedCount - removedCount)} net in scope`} />
       <Kpi label="Added" value={addedCount} detail={`${count(sumRows(allFor('added')))} all time`} />
       <Kpi label="Removed" value={removedCount} detail={`${(removedCount / averageDays).toFixed(1)} / day in scope`} />
       <Kpi label="Wasted" value={wasteCount} detail={`${wasteRate} waste · ${count(sumRows(review))} in review`} />
       <Kpi label="Failed / retryable" value={failureCount} detail="Ingest system failures" />
       <Kpi label="Users" value={snapshot.totals.signups} detail={`+${count(signups)} in period · sitewide`} />
     </dl>
+    <div className="analytics-city-listings" role="group" aria-label="Live listings by city">
+      {rankedListingCities.map(slug => {
+        const live = liveByCity[slug] ?? 0
+        const netChange = (addedByCity[slug] ?? 0) - (removedByCity[slug] ?? 0)
+        return <button key={slug} type="button" className="analytics-city-card"
+          aria-pressed={city === slug} onClick={() => change('city', city === slug ? '' : slug)}>
+          <span className="analytics-city-name">{labelFor(slug)}</span>
+          <span className="analytics-city-value">{count(live)}</span>
+          <small>{pct(live, sourceLiveCount)} of live · {net(netChange)} net</small>
+        </button>
+      })}
+    </div>
     {failureCount > 0 && <p className="analytics-failure-note" role="status">
       Some posts could not be processed. Check recent ingest activity for failures.
     </p>}
@@ -538,7 +564,7 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
       : 'Listings Added and Removed use weekly buckets.'}</p>}
     <div className="analytics-sections">
       <ErrorBoundary variant="inline" resetKey={params.toString()}><InventoryTrend added={rowsFor('added')} removed={rowsFor('removed')}
-        buckets={buckets} liveNow={sumRows(allFor('live'))} /></ErrorBoundary>
+        buckets={buckets} liveNow={liveCount} /></ErrorBoundary>
       <ErrorBoundary variant="inline" resetKey={params.toString()}><Added rows={rowsFor('added')} totals={added} buckets={addedBuckets} /></ErrorBoundary>
       <ErrorBoundary variant="inline" resetKey={params.toString()}><Removed rows={rowsFor('removed')} totals={removed}
         buckets={addedBuckets} unknown={sumRows(allFor('date_unknown_removals'))} /></ErrorBoundary>
@@ -560,6 +586,13 @@ function DashboardSkeleton({ activity }: { activity: ReactNode }) {
       <div className="analytics-kpis"><Repeat n={6}><div className="analytics-kpi skel-wave" aria-hidden="true">
         <span><Bone w="60%" /></span><div className="skel-kpi-value"><Bone w="52%" /></div><small><Bone w="72%" /></small>
       </div></Repeat></div>
+      <div className="analytics-city-listings" aria-hidden="true">
+        <Repeat n={cityConfigs.length}><div className="analytics-city-card skel-wave">
+          <span className="analytics-city-name"><Bone w="50%" /></span>
+          <span className="analytics-city-value"><Bone w="44%" /></span>
+          <small><Bone w="84%" /></small>
+        </div></Repeat>
+      </div>
     </div>
     {activity}
     <div aria-busy="true">

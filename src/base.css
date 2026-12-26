@@ -50,9 +50,10 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   --white-page-control-border: #968873;
 }
 
-:root:has(.white-page),
+:root:has(.white-page, .explore-page, .skel-explore),
 .white-page > :is(.hunt-page-root, .skel-route),
-.white-page .account-page {
+.white-page .account-page,
+.skel-route.skel-explore {
   background: #ffffff;
 }
 

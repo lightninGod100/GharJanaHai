@@ -111,6 +111,69 @@ const polls = {
   ],
 }
 
+test('city cards show source-scoped totals and toggle the city filter', async ({ page }) => {
+  await offline(page)
+  await signIn(page)
+  await page.route(backend.origin + '/**', route => {
+    switch (new URL(route.request().url()).pathname.split('/').pop()) {
+      case 'user': return route.fulfill({ json: user })
+      case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+      case 'dev_analytics': return route.fulfill({ json: {
+        ...snapshot,
+        breakdown: [...snapshot.breakdown, ['live', 'reddit', 'surat', '', 15]],
+        daily: {
+          ...snapshot.daily,
+          added: [...snapshot.daily.added, ['2026-12-10', 'facebook', 'pune', '', 13188]],
+          wasted: [['2026-12-22', 'facebook', 'pune', 'duplicate', 13195]],
+        },
+      } })
+      case 'dev_recent_push_batches': return route.fulfill({ json: pushes })
+      case 'dev_recent_ingest_runs': return route.fulfill({ json: polls })
+      case 'dev_channel_roi': return route.fulfill({ json: channelSnapshot })
+      default: return route.fulfill({ json: [] })
+    }
+  })
+  await page.goto('/analytics')
+  const cards = page.getByRole('group', { name: 'Live listings by city' })
+  const cityButtons = cards.getByRole('button')
+  const surat = cards.getByRole('button', { name: /Surat/ })
+  const pune = cards.getByRole('button', { name: /Pune/ })
+  await expect(cityButtons).toHaveCount(7)
+  await expect(cityButtons.first()).toHaveAccessibleName(/Surat/)
+  await expect(surat).toContainText('60% of live')
+  await surat.click()
+  await expect(page).toHaveURL(/city=surat/)
+  await expect(surat).toHaveAttribute('aria-pressed', 'true')
+  await expect(cityButtons).toHaveCount(7)
+  await page.getByLabel('Source', { exact: true }).selectOption('facebook')
+  await expect(cityButtons.first()).toHaveAccessibleName(/Pune/)
+  await expect(surat).toContainText('0% of live')
+  await expect(pune).toContainText('100% of live · +13,193 net')
+  await page.getByRole('button', { name: '7d', exact: true }).click()
+  await expect(pune).toContainText('100% of live · +5 net')
+  await page.getByRole('group', { name: 'Date range' }).getByRole('button', { name: 'All', exact: true }).click()
+  await expect(pune).toContainText('100% of live · +5 net')
+  await page.getByRole('button', { name: '7d', exact: true }).click()
+  await pune.click()
+  await expect(page).toHaveURL(/city=pune/)
+  await expect(pune).toHaveAttribute('aria-pressed', 'true')
+  await pune.click()
+  await expect(page.getByLabel('City', { exact: true })).toHaveValue('')
+  await expect(pune).toHaveAttribute('aria-pressed', 'false')
+
+  const kpi = page.locator('.analytics-kpi dd').filter({ hasText: '13,195' })
+  for (const [width, columns] of [[1920, 6], [1280, 6], [900, 3], [390, 2]] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await cards.evaluate(node => getComputedStyle(node).gridTemplateColumns.split(' ').length)).toBe(columns)
+    await expect(kpi).toHaveCSS('white-space', 'nowrap')
+    expect(await kpi.evaluate(node => {
+      const value = document.createRange()
+      value.selectNode(node.firstChild!)
+      return value.getBoundingClientRect().width
+    })).toBeLessThanOrEqual(await kpi.evaluate(node => node.clientWidth))
+  }
+})
+
 for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 }]) {
   test.describe(`Analytics at ${viewport.width}px`, () => {
     test.use({ viewport, hasTouch: viewport.width === 390 })
@@ -220,6 +283,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const activity = page.getByRole('region', { name: 'Recent Activity' })
       const captureTab = activity.getByRole('button', { name: 'Capture Pushes' })
       const pollsTab = activity.getByRole('button', { name: 'Automated Polls' })
+      await expect(page.locator('.analytics-kpis + .analytics-city-listings[aria-hidden="true"] .analytics-city-card')).toHaveCount(6)
       await expect(captureTab).toHaveAttribute('aria-pressed', 'true')
       await pollsTab.click()
       await expect(pollsTab).toHaveAttribute('aria-pressed', 'true')
