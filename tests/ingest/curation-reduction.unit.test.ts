@@ -580,3 +580,60 @@ describe('sale-only ingest', () => {
     },
   )
 })
+
+describe('field ownership in rent evidence', () => {
+  it.each([
+    ['a section header before the label', 'RENT & DEPOSIT * Rent: ₹6,000 per person/month', 6000, 'room'],
+    ['the next field after the amount', 'Rent : 14k Shifting: Immediately', 14000, 'room'],
+    ['a dotted next field', 'Rent...30k Maintenance..2 k Advance...6 months', 30000, 'flat'],
+    ['a combined label with a qualifier', 'Rent+Maintainance (per head, per month): 17,677\nWe also have a maid that charges 3000 per month', 17677, 'room'],
+    ['a per-bedroom label', 'rent for per bedroom 30000', 30000, 'room'],
+    ['decimal shorthand', 'Rent - 21.75 + maint', 21750, 'room'],
+    ['a glued currency', 'Room Rent - 14.7kRs /month (including maintenance)', 14700, 'room'],
+    ['a glued next field', 'Rent: ₹ 16,800Location: Whitefield', 16800, 'room'],
+    ['a list comma', 'Sector 31, 19k\nRent 19k', 19000, 'room'],
+    ['litres', 'Rent: ₹20,000\n1,100L water storage', 20000, 'flat'],
+    ['area', '3BHK 1874 sft, rent 90k + maintenance', 90000, 'flat'],
+    ['an appliance list', 'Rent: ₹11,666/month\nFurniture(refrigerator + washing machine): ₹1,429', 11666, 'room'],
+    ['utility ranges', 'Rent: ₹16,600\nUtilities: ₹1,200 – ₹1,300/month\nSummers: ~₹3,500–4,000/person', 16600, 'room'],
+    ['a deposit counted in months', 'Rent: ₹23,000/month Advance: 6 Months (₹1,38,000)', 23000, 'flat'],
+    ['split notation', 'Rent: 46k/3 i.e. 15333.33 only Maintenance: 5k/3 Maid: 3K/3', 15333, 'room'],
+    ['a restated flat total', 'Rent: ₹16,000/month (50% of ₹32k)', 16000, 'room'],
+    ['an itemised all-in total', 'Room rent: ₹14,710/month\nMaintenance: ₹1,776\nTotal = {18,314/month', 14710, 'room'],
+    ['markdown escapes', '\\- Rent: ₹20,000/month\n\\- Security deposit: \\ ₹50,000', 20000, 'room'],
+    ['a monthly rent-and-deposit label', 'Rent & Deposit: ₹44K / month', 44000, 'flat'],
+    ['a glued deposit field', 'Rent: ₹20,000/monthDeposit: ₹50,000', 20000, 'room'],
+    ['asking rent with a glued suffix', 'Rent ask: 45kask', 45000, 'room'],
+    ['an opening parenthesis', 'rent(10,500', 10500, 'room'],
+    ['a trailing rupee symbol', '19,000 ₹ /month', 19000, 'room'],
+    ['a bare split', 'Rent: 46k/3', 15333, 'room'],
+    ['a half-rent restatement', 'Rent: ₹12,500/month (half of ₹25,000)', 12500, 'room'],
+  ] as const)('confirms the rent despite %s', (_case, source, amount, category) => {
+    expect(sourceRentEvidence(source, amount, category)).toEqual({ amount, ambiguous: false })
+    expect(safetyFlags(source)).not.toContain('multi_listing')
+  })
+
+  it.each([
+    ['Rent: 19k\nZero brokerage - ₹36,000 master', 19000, 'room'],
+    ['Rent: 19k\nNo deposit: ₹36,000', 19000, 'room'],
+    ['Rent: 19k\nBrokerage: none. Master ₹36,000', 19000, 'room'],
+    ['Rent: 19k\nImmediate move in: yes, master ₹36,000', 19000, 'room'],
+    ['Rent 19k\n2 wheeler parking ₹36,000 (2 members)', 19000, 'room'],
+    ['Rent 19k\nBalcony with washing machine @ 36k', 19000, 'room'],
+    ['Rent 19k\nfridge, washing machine - ₹36,000', 19000, 'room'],
+    ['Deposit 50,000, rent (36,000\nRent: 19000', 19000, 'room'],
+    ['Rent: ₹19,000\nTotal: ₹27,000', 19000, 'room'],
+    ['Rent: ₹19,000\nMaintenance: ₹2,000\nTotal: ₹36,000', 19000, 'room'],
+    ['Cook: available. Single room ₹36,000\nRent: 19k', 19000, 'room'],
+    ['Two rooms available: ₹32k + ₹28k', 32000, 'room'],
+    ['Rent: ₹26/000/month', 26000, 'flat'],
+    ['Rent: ₹35,000 (₹32,000 per room)', 35000, 'room'],
+    ['Rent ₹30,000 (2 members) / ₹32,000 (4 members)', 30000, 'flat'],
+    ['Rent: ₹950000', 950000, 'flat'],
+    ['Rent: ₹19,000\nRent: ₹ 1,100L', 19000, 'room'],
+    ['Rent: ₹19,000\nMaintenance: ₹2,000\nTotal: ₹27,000\nMaster room: ₹27,000', 19000, 'room'],
+    ['Rent: ₹19,000\nPin code: 411001\nTotal: ₹27,000', 19000, 'room'],
+  ] as const)('still holds %s', (source, knownRent, category) => {
+    expect(sourceRentEvidence(source, knownRent, category).amount).not.toBe(knownRent)
+  })
+})

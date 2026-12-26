@@ -43,6 +43,7 @@ it.each([
   ['an unverified source flag', { flags: ['source_unverified'] }],
   ['an invalid source URL', { canonical_url: 'http://www.facebook.com/groups/example/posts/123' }],
   ['unconfirmed rent', { raw_text: 'Flat for rent. Security deposit: Rs 24000' }],
+  ['a parsed rent that differs from the stored rent', { raw_text: 'Flat for rent ₹42,000', rent: 40000 }],
   ['sale evidence', { raw_text: 'Flat for sale or rent. Monthly rent: Rs 24000' }],
   ['an old captured date', { posted_at: daysAgo(30) }],
   ['a future captured date', { posted_at: daysAgo(-1) }],

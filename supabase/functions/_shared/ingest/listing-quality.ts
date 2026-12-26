@@ -182,6 +182,7 @@ export async function recheckPendingIngest(
 
     const parsedRent = parseSourceRent(text, knownRent, typeof category === 'string' ? category : null)
     if ((knownRent !== null && knownRent > 500000) || !isPublishableRent(parsedRent)) return 'kept_pending'
+    if (knownRent !== null && parsedRent !== knownRent) return 'kept_pending'
     if (flags.includes('source_unverified') && kind !== 'tg_channel' && kind !== 'portal_search') return 'kept_pending'
     // The extension captured the post directly. Server probes can hit a login wall.
     const skipSourceFetch = kind === 'chrome_push'
