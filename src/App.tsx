@@ -1,6 +1,6 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useLayoutEffect, useRef } from 'react'
 import { usePageView } from './analytics/track'
-import { Route, Routes, useLocation, type Location } from 'react-router-dom'
+import { Route, Routes, useLocation, useNavigationType, type Location } from 'react-router-dom'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { useAuth } from './auth/session'
 import { useDevStatus } from './auth/useIsDev'
@@ -52,10 +52,23 @@ function AnalyticsAccess() {
 function AppRoutes() {
   usePageView()
   const location = useLocation()
+  const navigationType = useNavigationType()
   const choosing = location.pathname === '/choose'
   const signIn = choosing ? location.state as { background?: Location; intent?: Intent } | null : null
   const background = signIn?.background
   const page = choosing ? background ?? '/' : location
+  const pagePath = typeof page === 'string' ? page : page.pathname
+  const pageHash = typeof page === 'string' ? '' : page.hash
+  const previousPagePath = useRef(pagePath)
+
+  useLayoutEffect(() => {
+    const pathChanged = previousPagePath.current !== pagePath
+    previousPagePath.current = pagePath
+    if (pathChanged && !choosing && !pageHash && navigationType !== 'POP') {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' })
+    }
+  }, [choosing, navigationType, pageHash, pagePath])
+
   return (
     <>
       <DisclaimerModal />
@@ -88,7 +101,7 @@ function AppRoutes() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
-      <SiteFooter pagePath={typeof page === 'string' ? page : page.pathname} />
+      <SiteFooter pagePath={pagePath} />
       {choosing && (
         <Suspense fallback={null}>
           <Choose hasBackground={Boolean(background)} intent={signIn?.intent} />

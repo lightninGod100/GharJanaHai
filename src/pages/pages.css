@@ -4,7 +4,8 @@
     background: #fffcf7;
   }
 
-  .ed-page-legal-root:scope { background: #fff; }
+  .ed-page-legal-root:scope,
+  :scope:has(.ed-page-support, .ed-page-faq) { background: #fff; }
 
   .ed-page-frame {
     --ed-ink: #1b1814;
@@ -164,10 +165,22 @@
   .ed-page-handoff { margin-top: 1.35rem; color: var(--ed-muted); font-size: .92rem; }
 
   .ed-page-frame:has(.ed-page-support) { padding-top: clamp(20px, 3.5vw, 48px); }
-  .ed-page-support-header { margin-bottom: clamp(24px, 4vw, 42px); }
+  .ed-page-support-header { max-width: 640px; margin-bottom: 32px; }
   .ed-page-support-header h1 { max-width: none; font-size: clamp(1.85rem, 3.6vw, 3rem); text-wrap: balance; }
-  .ed-page-support {
-    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  .ed-page-support { grid-template-columns: minmax(0, 1fr); }
+  @media (min-width: 960px) {
+    .ed-page-frame:has(.ed-page-support) {
+      min-height: calc(100dvh - 64px);
+      padding-block: clamp(28px, 6vh, 64px) 24px;
+    }
+    .ed-page-support-header h1 { font-size: 40px; }
+    .ed-page-support-header .ed-page-eyebrow + h1 { margin-top: 6px; }
+    .ed-page-support-header h1 + p { margin-top: 6px; }
+    .ed-page-support {
+      grid-template-columns: minmax(0, 640fr) minmax(0, 456fr);
+      column-gap: 64px;
+      align-items: stretch;
+    }
   }
   .ed-page-support-main, .ed-page-support-side {
     display: flex;
@@ -177,9 +190,11 @@
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: .5rem;
+    margin-bottom: 16px;
   }
-  @media (min-width: 1200px) {
+  @media (min-width: 960px) {
     .ed-page-support-topics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .ed-page-support-topics button { min-height: 64px; }
   }
   .ed-page-support-topics button {
     flex-direction: column;
@@ -199,10 +214,16 @@
     background: var(--ed-wash);
     border-color: var(--ed-sienna);
   }
-  .ed-page-form.ed-page-support-form { margin-top: 1rem; }
+  .ed-page-form.ed-page-support-form {
+    flex: 1;
+    grid-template-rows: 1fr;
+    grid-auto-rows: max-content;
+    margin-top: 0;
+  }
   .ed-page-support-form fieldset {
-    display: grid;
-    gap: .7rem;
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -210,20 +231,28 @@
   }
   .ed-page-support-contact {
     display: grid;
-    gap: .65rem;
+    gap: 16px;
   }
-  @media (min-width: 641px) {
+  @media (min-width: 769px) {
     .ed-page-support-contact:has(select) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   }
-  .ed-page-support-form label { margin: 0; line-height: 1.25; }
+  .ed-page-form.ed-page-support-form label { margin: 0; font-size: 14px; line-height: 18px; }
   .ed-page-support-form label > :is(input, select, textarea) {
     display: block;
-    margin-top: .25rem;
+    margin-top: 4px;
     padding-block: .4rem;
   }
-  .ed-page-support-form label > :is(input, select) { min-height: 40px; }
-  .ed-page-support-form textarea { resize: vertical; }
-  .ed-page-support-form button { justify-self: start; }
+  .ed-page-support-form label > :is(input, select) { min-height: 34px; }
+  .ed-page-support-form label:has(textarea) { padding-bottom: 4px; }
+  .ed-page-support-form label > textarea { min-height: 86px; line-height: 1.35; resize: vertical; }
+  .ed-page-support-form button[type='submit'] {
+    align-self: flex-end;
+    min-width: 120px;
+    min-height: 36px;
+    margin-top: auto;
+    padding-block: 4px;
+    font-size: 13px;
+  }
   .ed-page-support-confirmation {
     background: var(--ed-wash);
     padding: clamp(18px, 3vw, 36px);
@@ -233,25 +262,34 @@
   .ed-page-support-email {
     display: flex;
     flex-wrap: wrap;
-    align-items: center;
-    gap: .35rem .75rem;
-    margin-top: .85rem;
-    padding-top: .5rem;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: .35rem .6rem;
+    min-height: 44px;
+    padding-top: 11px;
     border-top: 1px solid var(--ed-rule);
     color: var(--ed-muted);
-    font-size: .86rem;
+    font-size: 14px;
   }
-  .ed-page-support-email button { padding-inline: .6rem; }
-  .ed-page-support-email [role='status'] { color: var(--ed-green); }
-  .ed-page-support-email [role='status']:empty { display: none; }
+  .ed-page-support-email a { color: inherit; }
+  .ed-page-support-email button { min-height: 32px; padding: .2rem .6rem; font-size: inherit; }
+  .ed-page-support-email [role='status'] { flex-basis: 100%; color: var(--ed-green); text-align: right; }
+  .ed-page-support-email [role='status']:empty { position: absolute; }
 
-  .ed-page-support-side { gap: 1.5rem; }
+  .ed-page-support-side { gap: 24px; }
   .ed-page-support-side h2 { font-size: 1.35rem; }
+  @media (min-width: 960px) {
+    .ed-page-support-side { gap: 8px; }
+    .ed-page-support-solve { min-height: 184px; }
+    .ed-page-support-side .ed-page-guardrail { min-height: 152px; }
+    .ed-page-support-email { margin-top: auto; }
+  }
   .ed-page-support-links {
     padding: 0;
-    margin: .85rem 0 0;
+    margin: .6rem 0 0;
     border-top: 1px solid var(--ed-rule);
     list-style: none;
+    font-size: 15px;
   }
   .ed-page-support-links li { border-bottom: 1px solid var(--ed-rule); }
   .ed-page-support-links a {
@@ -259,7 +297,7 @@
     align-items: baseline;
     justify-content: space-between;
     gap: .75rem;
-    padding: .85rem 0;
+    padding: 11px 0;
     color: var(--ed-ink);
     font-weight: 650;
     text-decoration: none;
@@ -267,15 +305,19 @@
   .ed-page-support-links a:hover { text-decoration: underline; }
   .ed-page-support-links span { color: var(--ed-sienna); }
   .ed-page-guardrail {
-    padding: clamp(18px, 3vw, 32px);
+    padding: 16px;
     background: #efede9;
     border: 1px solid #dedad2;
     border-radius: 10px;
+    font-size: 14px;
   }
   .ed-page-guardrail h2 { color: var(--ed-ink); }
-  .ed-page-guardrail p { color: var(--ed-body); }
+  .ed-page-guardrail p { margin-top: 8px; color: var(--ed-body); }
   .ed-page-guardrail button {
-    margin-top: 1rem;
+    margin-top: .5rem;
+    min-height: 36px;
+    padding-block: 4px;
+    font-size: inherit;
     border-color: var(--ed-edge);
     background: var(--ed-paper);
     color: var(--ed-ink);

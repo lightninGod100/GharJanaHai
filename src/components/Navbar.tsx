@@ -156,14 +156,13 @@ function scrollToCities(offset: number) {
 function useCitiesLanding(pathname: string, offset: number) {
   const landing = useRef({ pathname, offset })
   useEffect(() => {
-    // mount-only: land at top on plain '/' or land the Cities section on '/#popular-cities'
+    // On mount, offset the Cities section for the fixed navbar.
     const { pathname: p, offset: o } = landing.current
     if (p !== '/') return
     if (window.location.hash === '#popular-cities') {
       const t = window.setTimeout(() => scrollToCities(o), 90)
       return () => window.clearTimeout(t)
     }
-    if (!window.location.hash) scrollToTop(false)
   }, [])
   return useCallback(() => {
     if (pathname === '/') window.setTimeout(() => scrollToCities(offset), 60)

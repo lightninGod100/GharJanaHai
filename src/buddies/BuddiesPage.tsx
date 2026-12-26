@@ -31,7 +31,6 @@ function Skyline() {
 }
 
 export default function BuddiesPage() {
-  useLayoutEffect(() => { window.scrollTo(0, 0) }, [])
   const [params, setParams] = useSearchParams()
   const latestParams = useRef(params)
   useLayoutEffect(() => { latestParams.current = params }, [params])

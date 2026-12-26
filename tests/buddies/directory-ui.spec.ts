@@ -52,7 +52,7 @@ test('Buddies uses a white responsive directory with live search results', async
 
   const social = items.find(buddy => buddy.source_url)
   if (social) {
-    const source = cards.nth(items.indexOf(social)).getByRole('link', { name: 'Open original post ↗' })
+    const source = cards.nth(items.indexOf(social)).getByRole('link', { name: 'Original post ↗', exact: true })
     await expect(source).toHaveAttribute('href', social.source_url!)
     await expect(source).toHaveAttribute('target', '_blank')
     await expect(source).toHaveAttribute('rel', 'noopener noreferrer')

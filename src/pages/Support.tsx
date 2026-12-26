@@ -154,15 +154,9 @@ export function Support() {
               {error && <p role="alert">{error}{error === submissionError && <> <a href={mailto}>{email}</a>.</>}</p>}
             </form>
           </>}
-          <div className="ed-page-support-email">
-            <span>Prefer email? {email}</span>
-            <button type="button" className="ed-page-button" onClick={copyEmail}>Copy</button>
-            <a href={mailto}>Open mail app</a>
-            <span role="status">{copyStatus}</span>
-          </div>
         </section>
         <aside className="ed-page-support-side">
-          <section>
+          <section className="ed-page-support-solve">
             <h2>Solve it right away</h2>
             <ul className="ed-page-support-links">
               {selfService.map(({ to, label }) => <li key={to}>
@@ -178,6 +172,11 @@ export function Support() {
               Report a suspicious listing →
             </button>
           </section>
+          <div className="ed-page-support-email">
+            <span>Prefer email? <a href={mailto}>{email}</a></span>
+            <button type="button" className="ed-page-button" onClick={copyEmail}>Copy</button>
+            <span role="status">{copyStatus}</span>
+          </div>
         </aside>
       </div>
     </main>

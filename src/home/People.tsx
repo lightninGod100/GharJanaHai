@@ -58,9 +58,8 @@ export function useBuddies(city = 'pune', mode?: SeekerMode) {
 }
 
 export function Buddies({query, onConnect}: {query: ReturnType<typeof useBuddies>; onConnect: (buddy: BuddyCard) => void}) {
-  const [showAll, setShowAll] = useState(false)
   const buddies = query.data ?? []
-  const visible = showAll ? buddies : buddies.slice(0, 4)
+  const visible = buddies.slice(0, 4)
   return <div className="buddies-right" aria-busy={query.isPending || undefined}>
     {query.isPending ? <div className="people-list">
       <Repeat n={4}><div className="person-sheet skel-wave" aria-hidden="true">
@@ -79,10 +78,7 @@ export function Buddies({query, onConnect}: {query: ReturnType<typeof useBuddies
     {!buddies.length && <p>{query.isError ? 'Search buddies could not be loaded.' : 'No active searches.'}</p>}
   </div>}
     <div className="fm-footline">
-      {buddies.length > 4 && <button type="button" className="fm-see-all" aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-        {showAll ? 'Show less ↑' : 'Show more →'}
-      </button>}
-      <Link className="fm-see-all" to="/buddies">Browse all people looking ↗</Link>
+      <Link className="fm-see-all" to="/buddies">Show more →</Link>
     </div>
   </div>
 }
@@ -100,7 +96,7 @@ export function BuddyCardActions({ buddy, onConnect, directory = false }: {
     return <>
       <span className="private-note" title={directory ? source : undefined}>{directory ? shortSource : source}</span>
       <a className="people-action" href={buddy.source_url} target="_blank" rel="noopener noreferrer">
-        {directory ? 'Open original post ↗' : 'View post ↗'}
+        {directory ? 'Original post ↗' : 'View post ↗'}
       </a>
     </>
   }

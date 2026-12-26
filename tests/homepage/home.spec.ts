@@ -60,17 +60,15 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     }
     await expect(page.locator('#carTrack .mini-price').first()).toContainText('₹')
     await expect(page.locator('#fmGrid .price-line').first()).toContainText('₹')
-    await expect(page.locator('#buddiesGrid .person-sheet .fact-pair')).toHaveCount(Math.min(buddies.length, 4))
-    if (buddies.length > 4) {
-      await page.getByRole('button', { name: /Show more/ }).click()
-      await expect(page.locator('#buddiesGrid .person-sheet .fact-pair')).toHaveCount(buddies.length)
-      await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(buddies.filter(buddy => !buddy.source_url).length)
-      await page.getByRole('button', { name: /Show less/ }).click()
-      await expect(page.locator('#buddiesGrid .person-sheet .fact-pair')).toHaveCount(4)
-      await page.getByRole('button', { name: /Show more/ }).click()
-    } else {
-      await expect(page.getByRole('button', { name: 'Connect', exact: true })).toHaveCount(buddies.filter(buddy => !buddy.source_url).length)
-    }
+    const homeBuddies = buddies.slice(0, 4)
+    const buddiesSection = page.locator('#buddies')
+    await expect(buddiesSection.locator('#buddiesGrid .person-sheet .fact-pair')).toHaveCount(homeBuddies.length)
+    const connectButtons = buddiesSection.getByRole('button', { name: 'Connect', exact: true })
+    await expect(connectButtons).toHaveCount(homeBuddies.filter(buddy => !buddy.source_url).length)
+    const buddiesFooter = buddiesSection.locator('.fm-footline')
+    const showMoreBuddies = buddiesFooter.getByRole('link', { name: 'Show more →', exact: true })
+    await expect(buddiesFooter).toHaveText('Show more →')
+    await expect(showMoreBuddies).toHaveAttribute('href', '/buddies')
     await expect(page.locator('#fmGrid .room-sheet')).toHaveCount(4)
     const displayedIds = await page.locator('#carTrack .shot-link, #fmGrid .room-action').evaluateAll(links =>
       Array.from(new Set(links.map(link => link.getAttribute('href')!.split('/').pop()!))))
@@ -135,13 +133,15 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       .getByRole('button', { name: 'Continue with Google' })).toBeVisible()
     await page.goBack()
     await expect(page).toHaveURL('/')
-    if (buddies.some(buddy => !buddy.source_url)) {
-      const more = page.getByRole('button', { name: /Show more/ })
-      if (await more.isVisible()) await more.click()
-      await page.getByRole('button',{name:'Connect',exact:true}).first().click()
+    if (homeBuddies.some(buddy => !buddy.source_url)) {
+      await connectButtons.first().click()
       await expect(page).toHaveURL(/\/choose$/)
       await page.goBack()
     }
+    await showMoreBuddies.click()
+    await expect(page).toHaveURL('/buddies')
+    await page.goBack()
+    await expect(page).toHaveURL('/')
     await page.locator('#intent').selectOption('room')
     await page.locator('#near').fill('Baner')
     await page.locator('#budget').selectOption('15000')

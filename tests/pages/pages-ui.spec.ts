@@ -104,7 +104,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           }
         })
         expect(layout.overflow).toBe(0)
-        expect(layout.sidebarGap).toBeCloseTo(24)
+        expect(layout.sidebarGap).toBeCloseTo(viewport.width >= 960 ? 8 : 24)
         if (viewport.width <= 768) {
           expect(layout.sidebarTop).toBeGreaterThan(layout.leftBottom)
         }
@@ -123,11 +123,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     test('support offers an email fallback', async ({ context, page }) => {
       await context.grantPermissions(['clipboard-read', 'clipboard-write'])
       await page.goto('/support')
-      await page.getByRole('button', { name: 'Copy', exact: true }).click()
+      const fallback = page.locator('.ed-page-support-email')
+      await expect(fallback.getByRole('link', { name: 'support@kakshulabs.com', exact: true }))
+        .toHaveAttribute('href', 'mailto:support@kakshulabs.com')
+      const copy = fallback.getByRole('button', { name: 'Copy', exact: true })
+      await expect(copy).toBeVisible()
+      await copy.click()
       await expect(page.getByText('Copied', { exact: true })).toBeVisible()
       expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('support@kakshulabs.com')
-      await expect(page.getByRole('link', { name: 'Open mail app' })).toHaveAttribute('href',
-        'mailto:support@kakshulabs.com')
     })
 
     test('waitlist keeps the form accessible', async ({ page }) => {
