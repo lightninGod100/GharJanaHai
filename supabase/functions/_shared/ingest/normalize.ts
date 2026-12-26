@@ -143,8 +143,10 @@ export function rentInSource(text: string, rent: number) {
   return false
 }
 
-const flatmateOffer = /\b(?:looking for|seek(?:ing)?|need(?:ed)?|wanted|required)\s+(?:(?:a|an|one|male|female|new|vegetarian|veg|working|professional)\s+)*(?:flat|room)\s*mates?\b|\breplacement\b/i
-const flatmateSeeker = /\b(?:budget|together)\b|\b(?:looking for|seek(?:ing)?|need|want)\s+(?:(?:a|an|one|any|private|shared|furnished|single|[1-9]\s*bhk)\s+)*(?:room|flat|apartment)\b(?!\s+mates?\b)|\bif\s+(?:any(?:\s+\w+){0,8}\s+available|(?:(?:a|the|my)\s+)?(?:room|flat|apartment)\s+(?:is\s+)?available)\b/i
+const flatmateOffer = /\b(?:looking for|seek(?:ing)?|need(?:ed)?|wanted|required)\s+(?:(?:a|an|one|male|female|new|vegetarian|veg|working|professional)\s+)*(?:flat|room)\s*mates?\b|\b(?:flat|room)\s*mates? (?:needed|wanted|required)\b|\b(?:my|our) replacement\b|\breplacement (?:needed |wanted |required )?for\b/i
+const marathiFlatmate = /(?<![\p{L}\p{M}])(?:रुम|रूम) पार्टनर (?:हवा|हवी) आहे(?![\p{L}\p{M}])/u
+const flatmateSeeker = /\b(?:budget|together|wish ?list|willing to pay)\b|\b(?:looking for|searching for|seek(?:ing)?|need|want)\s+(?:(?:a|an|one|any|either|private|shared|furnished|single|master|[1-9]\s*bhk)\s+)*(?:room|flat|apartment)\b(?!\s+mates?\b)|\bif\s+(?:any(?:\s+\w+){0,8}\s+available|(?:(?:a|the|my)\s+)?(?:room|flat|apartment)\s+(?:is\s+)?available)\b/i
+const flatNotFinalised = /\b(?:flat|apartment) (?:isn t|is not|not|hasn t been|has not been|yet to be) (?:yet )?finali[sz]ed\b/i
 const offeredSpace = /\bin\s+(?:(?:my|our)\s+(?:(?:furnished|shared|[1-9]\s*bhk)\s+)*(?:flat|apartment|room)\b|(?:a\s+)?[1-9]\s*bhk\b)|\bvacating\s+(?:my|our)\s+room\b|\b(?:my|our)\s+replacement\b/i
 const monthlyRent = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + price +
   String.raw`\s*(?:/\s*(?:mo(?:nth)?|mth)|per\s+month|monthly)\b`, 'gi')
@@ -437,9 +439,15 @@ export function shouldSkipSocialRental(text: string, normalized: string, localit
 
 export function isFlatmateOffer(text: string, rent: number | null) {
   const normalized = normText(text)
-  if (rent === null || flatmateSeeker.test(normalized) || !flatmateOffer.test(normalized) || !rentInSource(text, rent)) {
-    return false
+  if (flatmateSeeker.test(normalized) || flatNotFinalised.test(normalized)) return false
+
+  if (marathiFlatmate.test(normalized) && marathiRent.test(normalized) &&
+    bhkFromText(text) !== null && /\bdeposit\s*[:=–—-]?\s*(?:₹\s*)?\d/i.test(phoneText(text))) {
+    const evidence = sourceRentEvidence(text, rent, 'room')
+    return isPublishableRent(evidence.amount) && (rent === null || evidence.amount === rent)
   }
+
+  if (rent === null || !flatmateOffer.test(normalized) || !rentInSource(text, rent)) return false
   if (offeredSpace.test(normalized)) return true
   const source = phoneText(text)
   return [labelledRent, monthlyRent].some(pattern => Array.from(source.matchAll(pattern)).some(

@@ -7,22 +7,43 @@ import { createIngestProcessor } from '../../supabase/functions/_shared/ingest/r
 
 const localities = [{ id: 'area', name: 'Kharadi', aliases: ['Kharadi Gaon'], lng: 73.94, lat: 18.55 }]
 
-async function processPost(raw_text: string, credentials: ExtractionSettings = { openAIKey: 'test' }) {
+async function processPost(
+  raw_text: string,
+  credentials: ExtractionSettings = { openAIKey: 'test' },
+  fixture?: { city: 'pune' | 'bengaluru' | 'mumbai' | 'hyderabad'; area: string; rent: number },
+) {
   const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
     const name = String(input).split('/').at(-1)
     if (name === 'ingest_check_item') return Response.json({ duplicate: false, phone_clusters_30d: 0 })
     if (name === 'ingest_save_item') return Response.json({ stage: JSON.parse(String(init?.body)).p_item.stage })
     if (name === 'ingest_reserve_budget') return Response.json(true)
+    if (name === 'upsert_ingested_buddy') return Response.json({ created: true })
     throw new Error('Unexpected RPC: ' + name)
   })
-  const providerFetch = vi.fn<typeof fetch>(async () => Response.json({ status: 'completed', output: [] }))
+  const providerFetch = vi.fn<typeof fetch>(async () => Response.json({
+    status: 'completed',
+    output: fixture ? [{ type: 'message', content: [{
+      type: 'output_text', text: JSON.stringify({
+        post_intent: 'wanted_seeker', category: 'flat', rent_basis: 'flat', locality: fixture.area,
+        title: null, city: null, society: null, phone: null,
+        charges: [{
+          type: 'rent', state: 'amount', amount_inr: fixture.rent, due: 'monthly',
+          multiplier_months: null, multiplier_basis: null, first_payment_at_signing: null,
+        }],
+        household: {
+          gender: null, furnishing: null, diet: null, vibe: null,
+          no_smoking: null, no_alcohol: null, attached_washroom: null,
+        },
+      }),
+    }] }] : [],
+  }))
   const { processCandidate } = createIngestProcessor({
     url: 'https://example.test', serviceKey: 'test', invocationSecret: 'test', phonePepper: 'test', ...credentials, backendFetch,
   })
   const stats = { llm_calls: 0, llm_tokens: 0, geocode_calls: 0 }
-  const result = await processCandidate({ source_id: 'source', run_id: null, city: 'pune' }, {
+  const result = await processCandidate({ source_id: 'source', run_id: null, city: fixture?.city ?? 'pune' }, {
     external_id: 'post', canonical_url: 'https://example.test/post', posted_at: null, raw_text, access: 'Reddit',
-  }, localities, stats, providerFetch)
+  }, fixture ? [{ ...localities[0]!, name: fixture.area, aliases: [] }] : localities, stats, providerFetch)
   return { result, stats, providerFetch, backendFetch }
 }
 
@@ -70,6 +91,59 @@ describe('social ingestion prefilters', () => {
     const { stats, providerFetch } = await processPost(post)
     expect(stats.llm_calls).toBe(1)
     expect(providerFetch).toHaveBeenCalledOnce()
+  })
+})
+
+describe('flatmate intent routing', () => {
+  it.each([
+    {
+      city: 'bengaluru', area: 'Sarjapur Road', rent: 27000,
+      post: 'Looking for a female flatmate for a room with attached washroom in a fully furnished 3 BHK. Deposit : 83.3k Rent : 27k ( including maintenance ) Move in : 1st Feb No brokerage No set up cost Fully furnished Society : Bren Celestia, Sarjapur Road',
+    },
+    {
+      city: 'pune', area: 'ABC chowk', rent: 2800,
+      post: 'रुम पार्टनर हवा आहे 1 boy urgent फ्लॅट/रूम-1bhk भाडे-2800+light bill Deposit :5000 24/7 पाणी पार्किंग - available Opposite to Venus Traders Vinayak Tower ABC chowk Pune',
+    },
+    {
+      city: 'pune', area: 'Baner', rent: 14000,
+      post: 'Looking for a male flatmate / replacement for 1 room in our occupied 2BHK in Baner, Rent 14k, Deposit 30k, available from 1 Feb',
+    },
+  ] as const)('routes an existing room in $area to rental review', async ({ post, ...fixture }) => {
+    const { result, backendFetch } = await processPost(post, undefined, fixture)
+    expect(result).toMatchObject({ stage: 'queued' })
+    const save = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/ingest_save_item'))
+    expect(JSON.parse(String(save?.[1]?.body)).p_item).toMatchObject({
+      extraction: { post_intent: 'rent_offer', category: 'room', rent_basis: 'room' },
+      flags: ['intent_overridden'],
+      rent_inr: fixture.rent,
+    })
+    expect(backendFetch.mock.calls.some(([url]) => String(url).endsWith('/upsert_ingested_buddy'))).toBe(false)
+  })
+
+  it.each([
+    {
+      city: 'mumbai', area: 'Ghatkopar', rent: 15000, mode: 'team_up',
+      post: "Looking for a Female Flatmate in Ghatkopar, Mumbai! The flat isn't finalised yet, so we can go flat hunting together... Budget: Up to ₹15,000 per person, Move-in: 11th January 2027, Strictly vegetarian",
+    },
+    {
+      city: 'bengaluru', area: 'HSR Layout', rent: 15000, mode: 'room_seeker',
+      post: 'Looking for a Room in a Pre-Occupied (Female) Flat near HSR Layout, Bangalore... My wishlist: Master bedroom, attached washroom, no brokerage plz',
+    },
+    {
+      city: 'hyderabad', area: 'hi-tech city', rent: 20000, mode: 'room_seeker',
+      post: "Looking for flat/ replacement | Male | hi-tech city — I'm relocating to Hyderabad for work and am looking for either a private room in a shared flat or a flatmate to join me in looking for a place (2BHK/3BHK). Budget: ₹17K–₹20K",
+    },
+  ] as const)('routes a genuine seeker in $area to the buddy directory', async ({ post, mode, ...fixture }) => {
+    const { result, backendFetch } = await processPost(post, undefined, fixture)
+    expect(result).toMatchObject({ stage: 'rejected_intent' })
+    const save = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/ingest_save_item'))
+    expect(JSON.parse(String(save?.[1]?.body)).p_item).toMatchObject({
+      extraction: { post_intent: 'wanted_seeker' },
+    })
+    const upsert = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/upsert_ingested_buddy'))
+    expect(JSON.parse(String(upsert?.[1]?.body)).p_input).toMatchObject({
+      city_slug: fixture.city, seeker_mode: mode, preferred_areas: [fixture.area],
+    })
   })
 })
 

@@ -96,6 +96,9 @@ describe('flatmate offer intent', () => {
     'Open to replacement. Need a flat. Ping me if a flat is available. Rent 15000',
     'Looking for a flatmate to find a flat together. Rent 15000',
     'Looking for a flatmate. Available room. Deposit 15000',
+    'Female flatmate wanted in Baner. Flat not yet finalized. Rent 15000. Deposit 30000.',
+    'Open to replacement in a 2BHK in Baner. Rent 15000.',
+    'रूम पार्टनर हवा आहे. 2BHK भाडे 15000.',
   ])('keeps the seeker classification for %s', text => {
     expect(isFlatmateOffer(text, 15000)).toBe(false)
   })
@@ -106,6 +109,8 @@ describe('flatmate offer intent', () => {
     ['Looking for my replacement in a 2BHK. 15000', 15000],
     ['Looking for a roommate. 15k per month', 15000],
     ['Looking for a flatmate. 15000/mo', 15000],
+    ['Female flatmate wanted for a room in our 2BHK. Rent 15000. Deposit 30000.', 15000],
+    ['रूम पार्टनर हवा आहे. 1BHK भाडे-15000 Deposit: 30000.', null],
   ])('accepts a source-backed offer for %s', (text, rent) => {
     expect(isFlatmateOffer(text, rent)).toBe(true)
   })

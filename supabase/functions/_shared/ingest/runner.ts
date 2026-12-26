@@ -450,10 +450,11 @@ export function createIngestProcessor(config: IngestConfig) {
       usage = { total_tokens: tokens }
       if (output.state === 'unusable') return save('failed', { usage, flags: ['extraction_unusable'] })
       extraction = extractionFrom(output.result, text)
-      if (extraction.post_intent === 'wanted_seeker' && isFlatmateOffer(text, getRent(extraction.charges))) {
-        extraction = { ...extraction, post_intent: 'rent_offer' }
-        flags.push('intent_overridden')
-      }
+    }
+    if (extraction.post_intent === 'wanted_seeker' && isFlatmateOffer(text, getRent(extraction.charges))) {
+      extraction = { ...extraction, post_intent: 'rent_offer', category: 'room',
+        rent_basis: extraction.rent_basis === 'bed' ? 'bed' : 'room' }
+      flags.push('intent_overridden')
     }
 
     if (hasSaleEvidence) flags.push('sale_candidate')
