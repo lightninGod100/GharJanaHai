@@ -62,7 +62,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     await expect(page.locator('#fmGrid .price-line').first()).toContainText('₹')
     const homeBuddies = buddies.slice(0, 4)
     const buddiesSection = page.locator('#buddies')
-    await expect(buddiesSection.locator('#buddiesGrid .person-sheet .fact-pair')).toHaveCount(homeBuddies.length)
+    const buddyCards = buddiesSection.locator('#buddiesGrid article')
+    await expect(buddyCards).toHaveCount(homeBuddies.length)
+    for (const card of await buddyCards.all()) {
+      await expect(card.locator('footer')).toHaveCSS('background-color', 'rgb(250, 247, 242)')
+      await expect(card.locator('footer dt')).toHaveText(['Budget / person', 'Move-in'])
+    }
+    await expect(buddiesSection.getByRole('link', { name: /View post/ }))
+      .toHaveCount(homeBuddies.filter(buddy => buddy.source_url).length)
     const connectButtons = buddiesSection.getByRole('button', { name: 'Connect', exact: true })
     await expect(connectButtons).toHaveCount(homeBuddies.filter(buddy => !buddy.source_url).length)
     const buddiesFooter = buddiesSection.locator('.fm-footline')

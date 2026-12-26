@@ -603,6 +603,13 @@ Following locked single-screen HTML templates, Codex ported all seven screens on
 - Four Chromium directory tests passed against disposable PostgreSQL 17.5 through a loopback RPC adapter. The rollback-only SQL suite passed for filters, exact totals, invalid cursors, and all three sort orders. The rollout report lists the hosted push of `20261226030000_search_buddies_pagination.sql` as in progress.
 - Typecheck, build, changed-file ESLint, 38 focused Vitest tests, and diff checks passed. Full ESLint flagged an existing unnecessary escape in `supabase/functions/_shared/ingest/richness.ts`. Vite reported its existing chunk-size warning.
 
+### Homepage buddy ledger cards
+
+- Ported the approved Editorial Ledger Sheet to Home with the shared 12-portrait renderer, blurb-first context, deduplicated areas, and a compact ledger and skeleton. The footer uses the existing connection flow for direct posts and links to the original source for social posts.
+- Headless Chromium verified zero overflow and aligned Budget and Move-in columns at 1440, 1024, and 390 px, including the skeleton, sparse social rows, and a full disposable Dev search. The search was deleted after verifying the owner state.
+- Typecheck, production build, changed-file ESLint, and all five portrait tests passed. Vite reported its existing chunk-size warning.
+- The homepage Playwright run finished with six first-pass successes. The Featured homes save test timed out on a hover-preview click and passed on retry and in isolation.
+
 ### Product decisions and engineering lessons
 
 - [LEARNING.md](LEARNING.md) records the partial-page filtering and subgrid spacing lessons. [DESIGN-DECISIONS.md](DESIGN-DECISIONS.md) summarizes cost and pin transparency, Direct-first discovery, Explore filters, Buddies, and six-city ingest.

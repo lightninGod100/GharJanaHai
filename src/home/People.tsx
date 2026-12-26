@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Bone, Repeat } from '../components/Skeleton'
 import { useAuth } from '../auth/session'
+import { Portrait } from '../buddies/Portrait'
+import { DetailIcon } from '../discover/DetailIcon'
 import { formatBuddyBudget, listSearchBuddies, requestBuddyConnect, seekerModeLabels, type BuddyCard, type SeekerMode } from '../buddies/data'
 import '../buddies/cards.css'
 
@@ -61,22 +63,12 @@ export function Buddies({query, onConnect}: {query: ReturnType<typeof useBuddies
   const buddies = query.data ?? []
   const visible = buddies.slice(0, 4)
   return <div className="buddies-right" aria-busy={query.isPending || undefined}>
-    {query.isPending ? <div className="people-list">
-      <Repeat n={4}><div className="person-sheet skel-wave" aria-hidden="true">
-        <div className="person-top"><span className="monogram skel-fill" />
-          <div><h3 className="person-name"><Bone w="100px" /></h3><p className="role-line"><Bone w="120px" /></p></div>
-        </div>
-        <div className="area-list"><Bone w="53px" kind="pill" /> <Bone w="62px" kind="pill" /></div>
-        <div className="fact-pair"><Repeat n={2}><div className="skel-fact">
-          <div><Bone w="70px" /></div><div><Bone w="58px" /></div>
-        </div></Repeat></div>
-        <div className="traits"><Bone w="64px" /></div>
-        <div className="person-end"><span className="people-action"><Bone w="51px" /></span></div>
-      </div></Repeat>
-    </div> : <div className="people-list" id="buddiesGrid">
-    {visible.map(buddy => <BuddyProfileCard key={buddy.id} buddy={buddy} onConnect={onConnect} />)}
-    {!buddies.length && <p>{query.isError ? 'Search buddies could not be loaded.' : 'No active searches.'}</p>}
-  </div>}
+    {query.isPending ? <div className="buddy-stack">
+      <Repeat n={4}><BuddyProfileCardSkeleton /></Repeat>
+    </div> : <div className="buddy-stack" id="buddiesGrid">
+      {visible.map(buddy => <BuddyProfileCard key={buddy.id} buddy={buddy} onConnect={onConnect} />)}
+      {!buddies.length && <p>{query.isError ? 'Search buddies could not be loaded.' : 'No active searches.'}</p>}
+    </div>}
     <div className="fm-footline">
       <Link className="fm-see-all" to="/buddies">Show more →</Link>
     </div>
@@ -87,42 +79,111 @@ export function BuddyModeBadge({mode}: {mode: SeekerMode}) {
   return <span className="buddy-mode">{seekerModeLabels[mode] ?? seekerModeLabels.team_up}</span>
 }
 
+const socialSources = [
+  { name: 'Telegram', hosts: /(?:^|\.)(?:t\.me|telegram\.(?:me|org))$/i, icon: <path d="m21.5 3.5-18 7 6.5 2.5L19 6.5l-7 8.5v5l3.5-3.5 4 3z" /> },
+  { name: 'Reddit', hosts: /(?:^|\.)(?:reddit\.com|redd\.it)$/i, icon: <>
+    <circle cx="12" cy="13" r="7" /><path d="M12 6 14 3l4 1" />
+    <circle cx="9.5" cy="12.5" r="1" fill="currentColor" stroke="none" />
+    <circle cx="14.5" cy="12.5" r="1" fill="currentColor" stroke="none" />
+    <path d="M9.5 16c1.4 1 3.6 1 5 0" />
+  </> },
+  { name: 'Facebook', hosts: /(?:^|\.)(?:facebook\.com|fb\.com|fb\.watch)$/i, icon: <path d="M18 2h-3a5 5 0 0 0-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 0 1 1-1h3z" /> },
+]
+
 export function BuddyCardActions({ buddy, onConnect, directory = false }: {
   buddy: BuddyCard; onConnect: (buddy: BuddyCard) => void; directory?: boolean
 }) {
   if (buddy.source_url) {
     const source = buddy.source_label || 'From social media'
     const shortSource = /reddit/i.test(source) ? 'Reddit' : /facebook/i.test(source) ? 'Facebook' : source
+    const host = buddy.source_url.match(/^https?:\/\/([^/:?#]+)/i)?.[1] ?? ''
+    const social = directory ? undefined : socialSources.find(({ name, hosts }) =>
+      source.toLowerCase().includes(name.toLowerCase()) || hosts.test(host))
     return <>
-      <span className="private-note" title={directory ? source : undefined}>{directory ? shortSource : source}</span>
-      <a className="people-action" href={buddy.source_url} target="_blank" rel="noopener noreferrer">
-        {directory ? 'Original post ↗' : 'View post ↗'}
+      <span className={directory ? 'private-note' : 'bc-source'} title={source}>
+        {social && <svg viewBox="0 0 24 24" aria-hidden="true">{social.icon}</svg>}
+        {directory ? shortSource : social?.name ?? source}
+      </span>
+      <a className={directory ? 'people-action' : 'bc-cta bc-cta-ext'}
+        href={buddy.source_url} target="_blank" rel="noopener noreferrer">
+        {directory ? 'Original post ↗' : <>View post <span aria-hidden="true">↗</span></>}
       </a>
     </>
   }
   return <>
-    <span className="private-note" data-direct={directory || undefined}>{directory ? 'Direct' : 'Phone stays private'}</span>
-    <button type="button" className="people-action" disabled={buddy.is_owner || !!buddy.connection_state}
-      onClick={() => onConnect(buddy)}>
+    <span className={directory ? 'private-note' : 'bc-source is-direct'} data-direct={directory || undefined}>
+      {directory ? 'Direct' : <><DetailIcon name="lock" />Phone stays private</>}
+    </span>
+    <button type="button" className={directory ? 'people-action' : 'bc-cta bc-cta-direct'}
+      disabled={buddy.is_owner || !!buddy.connection_state} onClick={() => onConnect(buddy)}>
       {buddy.is_owner ? 'Your search' : buddy.connection_state ?? 'Connect'}
     </button>
   </>
 }
 
-function BuddyProfileCard({buddy: b, onConnect}: {
-  buddy: BuddyCard; onConnect: (buddy: BuddyCard) => void
-}) {
-  return <article className="person-sheet">
-      <div className="person-top"><BuddyAvatar buddy={b}/>
-        <div><h3 className="person-name">{b.display_name}</h3><p className="role-line">{b.role_blurb}</p></div></div>
-      <div className="buddy-area">
-        <p className="buddy-meta"><BuddyModeBadge mode={b.seeker_mode} /></p>
-        <ul className="area-list" aria-label="Preferred areas">{b.preferred_areas.map(a => <li key={a}>{a}</li>)}</ul>
+function areaWords(text: string) {
+  return text.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ').trim()
+}
+
+function BuddyProfileCard({ buddy, onConnect }: { buddy: BuddyCard; onConnect: (buddy: BuddyCard) => void }) {
+  const blurb = ' ' + areaWords(buddy.role_blurb) + ' '
+  const extraAreas = buddy.preferred_areas.filter(area => !blurb.includes(' ' + areaWords(area) + ' '))
+  const mode = buddy.seeker_mode in seekerModeLabels ? buddy.seeker_mode : 'team_up'
+  const budget = formatBuddyBudget(buddy)
+  const moveIn = buddy.move_in.trim()
+  const moveInStyle = /^flexible$/i.test(moveIn) ? ' is-open' : /^immediate$/i.test(moveIn) ? ' is-urgent' : ''
+
+  return <article className="buddy-sheet" data-origin={buddy.source_url ? 'social' : 'direct'}>
+    <div className="bc-head">
+      <span className="bc-avatar"><Portrait buddy={buddy} /></span>
+      <div className="bc-copy">
+        <h3 className="bc-title">{buddy.role_blurb}</h3>
+        <div className="bc-sub">
+          <span className="bc-who">{buddy.display_name}</span>
+          {extraAreas.length > 0 && <>
+            <span className="bc-sep" aria-hidden="true">·</span>
+            <span className="bc-extra-areas"><DetailIcon name="pin" /><span>Also {extraAreas.join(', ')}</span></span>
+          </>}
+          {buddy.tags.length > 0 && <ul className="bc-tags" aria-label="Preferences">
+            {buddy.tags.map((tag, index) => <li key={index}>{tag}</li>)}
+          </ul>}
+        </div>
       </div>
-      <dl className="fact-pair"><div><dt>Budget / person</dt><dd>{formatBuddyBudget(b)}</dd></div><div><dt>Move-in</dt><dd>{b.move_in}</dd></div></dl>
-      <ul className="traits" aria-label="Preferences">{b.tags.map(t => <li key={t}>{t}</li>)}</ul>
-      <div className="person-end"><BuddyCardActions buddy={b} onConnect={onConnect} /></div>
-    </article>
+      <span className="bc-mode" data-mode={mode}>{seekerModeLabels[mode]}</span>
+    </div>
+    <footer className="bc-ledger">
+      <dl className="bc-facts">
+        <div className="bc-fact">
+          <dt className="bc-label">Budget / person</dt>
+          <dd className={'bc-val' + (budget === 'Open' ? ' is-open' : '')}>{budget}</dd>
+        </div>
+        <div className="bc-fact">
+          <dt className="bc-label">Move-in</dt>
+          <dd className={'bc-val' + moveInStyle}>{moveIn}</dd>
+        </div>
+      </dl>
+      <div className="bc-actions"><BuddyCardActions buddy={buddy} onConnect={onConnect} /></div>
+    </footer>
+  </article>
+}
+
+function BuddyProfileCardSkeleton() {
+  return <div className="buddy-sheet skel-wave" aria-hidden="true">
+    <div className="bc-head">
+      <span className="bc-avatar skel-fill" />
+      <div className="bc-copy"><div className="bc-title"><Bone w="min(240px, 90%)" /></div>
+        <div className="bc-sub"><Bone w="88px" /></div>
+      </div>
+      <span className="bc-mode bc-mode-skeleton"><Bone w="90px" kind="pill" /></span>
+    </div>
+    <div className="bc-ledger">
+      <div className="bc-facts">
+        <div className="bc-fact"><div className="bc-label"><Bone w="70px" /></div><div className="bc-val"><Bone w="62px" /></div></div>
+        <div className="bc-fact"><div className="bc-label"><Bone w="40px" /></div><div className="bc-val"><Bone w="52px" /></div></div>
+      </div>
+      <div className="bc-actions"><Bone w="72px" /><Bone w="87px" kind="chip" /></div>
+    </div>
+  </div>
 }
 
 export function useBuddyDialog(initialDialog: () => DialogState | null = () => null) {
