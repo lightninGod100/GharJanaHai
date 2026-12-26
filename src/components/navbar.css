@@ -488,7 +488,7 @@
   padding: 8px;
   border: 1px solid var(--o1-line);
   border-radius: 16px;
-  background: var(--o1-ivory);
+  background: var(--o1-paper);
   color: var(--o1-ink);
   text-shadow: none;
   box-shadow: 0 18px 42px -18px rgba(27, 24, 20, 0.36), 0 2px 6px rgba(27, 24, 20, 0.06);
@@ -531,11 +531,12 @@
   align-items: flex-start;
   gap: 5px;
   padding: 9px 10px;
+  border: 1px solid var(--o1-line);
   border-radius: 10px;
-  background: var(--o1-linen);
+  background: var(--o1-paper);
   color: var(--o1-ink);
   text-align: left;
-  transition: background-color 0.15s ease;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
 .ghj-nav-root .o1-tile:first-child {
@@ -550,7 +551,12 @@
 .ghj-nav-root .o1-tile:hover,
 .ghj-nav-root .o1-tile:focus-visible,
 .ghj-nav-root .o1-tile[aria-current='page'] {
-  background: #ede5d5;
+  background: #faf7f2;
+  border-color: var(--o1-line-2);
+}
+
+.ghj-nav-root .o1-tile[aria-current='page'] {
+  border-color: var(--o1-ink);
 }
 
 .ghj-nav-root .o1-tile-icon {
@@ -741,7 +747,7 @@
   width: min(88vw, 384px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--o1-ivory);
+  background: var(--o1-paper);
   color: var(--o1-ink);
   box-shadow: -28px 0 64px -26px rgba(20, 15, 11, 0.55);
 }
@@ -767,7 +773,7 @@
   min-height: 62px;
   padding: 0 14px 0 20px;
   border-bottom: 1px solid var(--o1-line);
-  background: var(--o1-ivory);
+  background: var(--o1-paper);
 }
 
 .ghj-nav-root .o1-close {
@@ -821,7 +827,7 @@
   bottom: 0;
   padding: 14px 20px calc(16px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--o1-line);
-  background: var(--o1-ivory);
+  background: var(--o1-paper);
 }
 
 .ghj-nav-root .o1-sheet-foot p {
