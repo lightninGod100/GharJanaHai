@@ -246,6 +246,40 @@ function isStage(value: unknown): value is ItemStage {
 const localityCacheTtlMs = 15 * 60_000
 const localityCache = new Map<string, { promise: Promise<Locality[]>; expiresAt: number }>()
 
+const ingestWriteRpcConcurrency = 3
+let activeIngestWriteRpcs = 0
+const waitingIngestWriteRpcs = new Set<() => void>()
+
+async function acquireIngestWriteRpc(budget?: AbortSignal) {
+  budget?.throwIfAborted()
+  if (activeIngestWriteRpcs < ingestWriteRpcConcurrency) {
+    activeIngestWriteRpcs++
+    return
+  }
+  await new Promise<void>((resolve, reject) => {
+    const start = () => {
+      budget?.removeEventListener('abort', cancel)
+      resolve()
+    }
+    const cancel = () => {
+      waitingIngestWriteRpcs.delete(start)
+      reject(budget?.reason)
+    }
+    waitingIngestWriteRpcs.add(start)
+    budget?.addEventListener('abort', cancel, { once: true })
+  })
+}
+
+function releaseIngestWriteRpc() {
+  const next = waitingIngestWriteRpcs.values().next().value
+  if (next) {
+    waitingIngestWriteRpcs.delete(next)
+    next()
+  } else {
+    activeIngestWriteRpcs--
+  }
+}
+
 const publishableFlags = ['broker', 'date_estimated', 'rent_on_request']
 export const dailyLlmBudgetExhausted = 'Ingest LLM daily budget exhausted'
 
@@ -258,19 +292,26 @@ export function createIngestProcessor(config: IngestConfig) {
     ...(!config.serviceKey.startsWith('sb_secret_') && { Authorization: 'Bearer ' + config.serviceKey }),
   }
   const callRpc = async (name: string, params: object = {}, budget?: AbortSignal): Promise<unknown> => {
-    const timeout = AbortSignal.timeout(5_000)
-    let response: Response
+    const limited = name === 'ingest_check_item' || name === 'ingest_save_item'
+    if (limited) await acquireIngestWriteRpc(budget)
     try {
-      response = await send(config.url + '/rest/v1/rpc/' + name, {
-        method: 'POST', headers, body: JSON.stringify(params),
-        signal: budget ? AbortSignal.any([timeout, budget]) : timeout,
-      })
-    } catch {
-      if (timeout.aborted) throw new DOMException(name + ' timed out', 'TimeoutError')
-      throw new Error(name + ' request failed')
+      if (limited) budget?.throwIfAborted()
+      const timeout = AbortSignal.timeout(limited ? 10_000 : 5_000)
+      let response: Response
+      try {
+        response = await send(config.url + '/rest/v1/rpc/' + name, {
+          method: 'POST', headers, body: JSON.stringify(params),
+          signal: budget ? AbortSignal.any([timeout, budget]) : timeout,
+        })
+      } catch {
+        if (timeout.aborted) throw new DOMException(name + ' timed out', 'TimeoutError')
+        throw new Error(name + ' request failed')
+      }
+      if (!response.ok) throw new Error(`${name} failed (HTTP ${response.status})`)
+      return await response.json().catch(() => { throw new Error(name + ' returned invalid JSON') })
+    } finally {
+      if (limited) releaseIngestWriteRpc()
     }
-    if (!response.ok) throw new Error(`${name} failed (HTTP ${response.status})`)
-    return response.json().catch(() => { throw new Error(name + ' returned invalid JSON') })
   }
 
   const rpc = callRpc
@@ -765,7 +806,7 @@ export function createIngestPollHandler(config: IngestConfig) {
         const result = await rpc('ingest_check_item', {
           p_source_id: source.source_id, p_external_id: id, p_canonical_url: null,
           p_text_hash: null, p_norm_text: null, p_phone_hashes: [],
-        })
+        }, budgetSignal)
         return isRecord(result) && result.duplicate === true && result.reason === 'external_id' ? id : null
       }))
       return new Set(checks.filter((id): id is string => id !== null))

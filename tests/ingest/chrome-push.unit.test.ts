@@ -873,17 +873,17 @@ describe('chrome push', () => {
     expect(providerFetch.mock.calls.every(([url]) => String(url).includes('api.openai.com'))).toBe(true)
   })
 
-  it('keeps six item slots busy as fast duplicates finish around a slow item', async () => {
+  it('drains fast duplicates around a slow item with three concurrent check RPCs', async () => {
     const slow = latch()
-    const firstSix = latch()
+    const firstThree = latch()
     let active = 0
     let peak = 0
     let started = 0
     const { post, drain } = setup({ checkItem: async id => {
       active++
       peak = Math.max(peak, active)
-      if (++started === 6) firstSix.resolve()
-      await firstSix.promise
+      if (++started === 3) firstThree.resolve()
+      await firstThree.promise
       if (id === '500') await slow.promise
       active--
       return Response.json({ duplicate: true, reason: 'external_id', phone_clusters_30d: 0 })
@@ -895,9 +895,9 @@ describe('chrome push', () => {
     try {
       await vi.waitFor(() => expect(started).toBe(8))
       expect(active).toBe(1)
-      expect(peak).toBe(6)
+      expect(peak).toBe(3)
     } finally {
-      firstSix.resolve()
+      firstThree.resolve()
       slow.resolve()
       await response
     }
