@@ -6,7 +6,11 @@ import { NavLink } from 'react-router-dom'
 import { HuntAccess } from '../hunt/Hunt'
 
 export function TenantAccess({path,children}:{path:'/post'|'/requests';children:(user:string)=>ReactNode}) {
-  return <HuntAccess>{owner=><div className="post-page-root">{path==='/requests' && <WorkspaceHeader owner={owner}/>}{children(owner)}</div>}</HuntAccess>
+  const isRequests = path === '/requests'
+  return <HuntAccess>{owner=><div className={isRequests ? 'post-page-root requests-page' : 'post-page-root'}>
+    {isRequests && <WorkspaceHeader owner={owner}/>}
+    {children(owner)}
+  </div>}</HuntAccess>
 }
 
 function WorkspaceHeader({owner}:{owner:string}) {

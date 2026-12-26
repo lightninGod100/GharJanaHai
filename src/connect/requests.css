@@ -1,0 +1,27 @@
+.requests-page :is(.ws-tabs, .state-card, .my-listing, .req-card, .hunt-panel, .photo-prev, .ml-confirm) {
+  border-color: var(--white-page-border);
+}
+
+.requests-page :is(.ws-tabs, .state-card, .manage-controls fieldset) {
+  background: var(--white-page-surface);
+}
+
+.requests-page .manage-controls fieldset {
+  border-color: var(--white-page-border);
+}
+
+.requests-page :is(.my-listing.filled, .live-pill.filled, .rstatus.declined) {
+  background: #f7f4ee;
+}
+
+.requests-page :is(.live-pill.filled, .rstatus.declined) {
+  box-shadow: inset 0 0 0 1px var(--white-page-border);
+}
+
+.requests-page :is(.btn.line, .hunt-secondary) {
+  border-color: var(--white-page-control-border);
+}
+
+.requests-page :is(.btn.line, .hunt-secondary):hover {
+  border-color: var(--ink);
+}

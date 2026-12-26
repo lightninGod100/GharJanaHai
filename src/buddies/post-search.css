@@ -1,6 +1,6 @@
 @scope (.post-search-root) {
 :scope {
-  --bg: #fffcf7;
+  --field-surface: #faf7f2;
   --paper: #ffffff;
   --parchment: #f4ede0;
   --linen: #f6f1e6;
@@ -9,7 +9,8 @@
   --body: #3d372e;
   --muted: #605b52;
   --seam: #d9d0c1;
-  --line: #e5dcc9;
+  --line: #d9d0c1;
+  --control-line: #968873;
   --gold: #ffce51;
   --gold-hover: #f5c13b;
   --sienna: #995116;
@@ -33,7 +34,7 @@
 :scope {
   margin: 0;
   min-height: calc(100vh - 64px);
-  background: var(--bg);
+  background: var(--paper);
   color: var(--ink);
   font: 15px/1.5 'House', system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-variant-numeric: tabular-nums;
@@ -224,7 +225,7 @@ h1 {
   height: 24px;
   border-radius: 50%;
   border: 1px solid var(--seam);
-  background: var(--bg);
+  background: var(--field-surface);
   color: var(--sienna);
   font-size: 11px;
   font-weight: 800;
@@ -396,25 +397,31 @@ h1 {
   min-width: 0;
   border: 1px solid var(--seam);
   border-radius: 11px;
-  background: var(--bg);
   padding: 10px 12px;
   font-size: 14.5px;
   color: var(--ink);
   transition: border-color .15s, background .15s, box-shadow .15s;
 }
 
-.text-in:hover, .select-in:hover, .area-in:hover {
-  border-color: #b5a790;
+:scope :is(.text-in, .select-in, .area-in) {
+  border-color: var(--control-line);
+  background-color: var(--field-surface);
 }
 
-.text-in:focus, .select-in:focus, .area-in:focus {
+:scope :is(.text-in, .select-in, .area-in):hover {
+  border-color: var(--muted);
+}
+
+:is(.text-in, .area-in)::placeholder { color: var(--muted); opacity: 1; }
+
+:scope :is(.text-in, .select-in, .area-in):focus {
   background: var(--paper);
   border-color: var(--ink);
   box-shadow: 0 0 0 3px rgba(27, 24, 20, .07);
   outline: none;
 }
 
-.text-in.invalid, .area-in.invalid {
+:scope :is(.text-in, .area-in).invalid {
   border-color: var(--err);
   background: #fffafa;
 }
@@ -548,7 +555,7 @@ h1 {
   padding: 8px 10px;
   border-radius: 12px;
   border: 1px dashed var(--seam);
-  background: var(--bg);
+  background: var(--field-surface);
   align-items: center;
   margin-bottom: 10px;
 }
@@ -762,8 +769,8 @@ h1 {
 .preset-btn {
   padding: 5px 11px;
   border-radius: 999px;
-  border: 1px solid var(--seam);
-  background: var(--bg);
+  border: 1px solid var(--control-line);
+  background: var(--field-surface);
   font-size: 12.5px;
   font-weight: 750;
   color: var(--ink);
@@ -802,8 +809,8 @@ h1 {
 .move-btn {
   padding: 9px 10px;
   border-radius: 11px;
-  border: 1.5px solid var(--line);
-  background: var(--bg);
+  border: 1.5px solid var(--control-line);
+  background: var(--field-surface);
   font-size: 13px;
   font-weight: 700;
   color: var(--body);
@@ -811,7 +818,7 @@ h1 {
   transition: border-color .14s, background .14s, color .14s;
 }
 
-.move-btn:hover { border-color: var(--seam); background: var(--paper); }
+.move-btn:hover { border-color: var(--muted); background: var(--paper); }
 .move-btn[aria-pressed="true"] {
   border-color: var(--ink);
   background: var(--ink);
@@ -831,13 +838,13 @@ h1 {
   gap: 9px;
   padding: 11px 13px;
   border-radius: 13px;
-  border: 1.5px solid var(--line);
-  background: var(--bg);
+  border: 1.5px solid var(--control-line);
+  background: var(--field-surface);
   cursor: pointer;
   transition: border-color .14s, background .14s, box-shadow .14s;
 }
 
-.radio-card:hover { border-color: var(--seam); }
+.radio-card:hover { border-color: var(--muted); }
 
 .radio-card.on {
   border-color: var(--ink);
@@ -943,7 +950,7 @@ h1 {
 .btn.dark:hover { background: #2f2a24; }
 .btn.gold { background: var(--gold); color: var(--ink); }
 .btn.gold:hover { background: var(--gold-hover); }
-.btn.line { border: 1px solid var(--seam); background: var(--paper); color: var(--ink); }
+.btn.line { border: 1px solid var(--control-line); background: var(--paper); color: var(--ink); }
 .btn.line:hover { border-color: var(--ink); background: #fffaf0; }
 .btn.sm { height: 34px; padding: 0 13px; font-size: 12.5px; }
 .btn.lg { height: 44px; padding: 0 20px; font-size: 14.5px; width: 100%; }
@@ -1315,7 +1322,7 @@ h1 {
 .peek-card {
   padding: 8px 11px;
   border-radius: 10px;
-  background: var(--bg);
+  background: var(--field-surface);
   border: 1px solid var(--line);
   display: grid;
   gap: 4px;
@@ -1492,7 +1499,7 @@ h1 {
   bottom: 0;
   z-index: 55;
   padding: 10px 14px calc(10px + env(safe-area-inset-bottom, 0px));
-  background: rgba(255, 252, 247, .96);
+  background: var(--paper);
   backdrop-filter: blur(8px);
   border-top: 1px solid var(--seam);
   box-shadow: 0 -8px 24px -12px rgba(27, 24, 20, .25);

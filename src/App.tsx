@@ -69,9 +69,7 @@ function AppRoutes() {
     }
   }, [choosing, navigationType, pageHash, pagePath])
 
-  return (
-    <>
-      <DisclaimerModal />
+  const routes = (
       <Suspense fallback={<RouteSkeleton />}>
         <Routes location={page}>
           <Route path="/" element={<Home />} />
@@ -101,6 +99,13 @@ function AppRoutes() {
           <Route path="*" element={<NotFound />} />
         </Routes>
       </Suspense>
+  )
+
+  const isWhitePage = /^\/(?:account|post(?:-search)?|requests)\/*$/i.test(pagePath)
+  return (
+    <>
+      <DisclaimerModal />
+      {isWhitePage ? <div className="white-page">{routes}</div> : routes}
       <SiteFooter pagePath={pagePath} />
       {choosing && (
         <Suspense fallback={null}>

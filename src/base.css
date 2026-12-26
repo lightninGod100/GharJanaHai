@@ -42,3 +42,29 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   min-height: 100svh;
   place-items: center;
 }
+
+.white-page {
+  display: contents;
+  --white-page-surface: #faf7f2;
+  --white-page-border: #d9d0c1;
+  --white-page-control-border: #968873;
+}
+
+:root:has(.white-page),
+.white-page > :is(.hunt-page-root, .skel-route),
+.white-page .account-page {
+  background: #ffffff;
+}
+
+.white-page .hunt-page-root > main > .state-card {
+  background: var(--white-page-surface);
+  border-color: var(--white-page-border);
+}
+
+.white-page .hunt-page-root > main > .state-card .btn.line {
+  border-color: var(--white-page-control-border);
+}
+
+.white-page .hunt-page-root > main > .state-card .btn.line:hover {
+  border-color: #1b1814;
+}

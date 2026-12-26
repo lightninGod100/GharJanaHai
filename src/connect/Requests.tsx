@@ -8,6 +8,7 @@ import { RoomPhoto, uploadRoomPhoto } from '../post/RoomPhoto'
 import { calculateCosts } from '../domain/costs'
 import { fetchDetail, formatMoney } from '../discover/catalog'
 import { decideContact, manageRoom, myListings, photoOperation, photoURL, usePhotos, withdrawPhoto, type OwnedListing, type RoomRequest } from './data'
+import './requests.css'
 
 const labels={pending:'Pending',accepted:'Approved',declined:'Declined'}
 function FlatSearchesPending() {

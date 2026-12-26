@@ -1,6 +1,9 @@
 /* Guided Architectural Chapter Desk */
 .post-room-desk {
-  background: #fffcf7;
+  --post-room-line: #d9d0c1;
+  --post-room-control-line: #968873;
+  --post-room-soft: #faf7f2;
+  background: #ffffff;
   color: #1b1814;
   font-family: 'House', system-ui, -apple-system, sans-serif;
   font-variant-numeric: tabular-nums;
@@ -23,7 +26,7 @@
   gap: 24px;
   flex-wrap: wrap;
   padding-bottom: 22px;
-  border-bottom: 1px solid #e5dcc9;
+  border-bottom: 1px solid var(--post-room-line);
 }
 
 .post-room-desk .c2-eyebrow {
@@ -95,7 +98,7 @@
   gap: 6px;
   flex-wrap: wrap;
   padding: 14px 0;
-  border-bottom: 1px solid #e5dcc9;
+  border-bottom: 1px solid var(--post-room-line);
 }
 
 .post-room-desk .c2-ribbon button {
@@ -104,8 +107,8 @@
   gap: 6px;
   padding: 6px 12px;
   border-radius: 999px;
-  border: 1px solid #e5dcc9;
-  background: #ffffff;
+  border: 1px solid var(--post-room-control-line);
+  background: var(--post-room-soft);
   color: #655e52;
   font: inherit;
   font-size: 12.5px;
@@ -123,14 +126,14 @@
 
 .post-room-desk .c2-af-box {
   padding: 16px 0;
-  border-bottom: 1px solid #e5dcc9;
+  border-bottom: 1px solid var(--post-room-line);
   display: grid;
   gap: 10px;
 }
 
 .post-room-desk .c2-af-box textarea {
-  width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid #d9d0c1;
-  background: #ffffff; font: inherit; font-size: 14px;
+  width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--post-room-control-line);
+  background: var(--post-room-soft); font: inherit; font-size: 14px;
 }
 
 .post-room-desk .c2-af-acts { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; font-size: 12.5px; color: #655e52; }
@@ -153,7 +156,7 @@
 }
 
 .post-room-desk .c2-ch {
-  border-bottom: 1px solid #e5dcc9;
+  border-bottom: 1px solid var(--post-room-line);
 }
 
 .post-room-desk .c2-ch-head {
@@ -192,8 +195,10 @@
 .post-room-desk .c2-fld input,
 .post-room-desk .c2-fld select {
   width: 100%; height: 42px; padding: 0 12px; border-radius: 10px;
-  border: 1px solid #d9d0c1; background: #ffffff; color: #1b1814; font: inherit; font-size: 14px;
+  border: 1px solid var(--post-room-control-line); background: var(--post-room-soft); color: #1b1814; font: inherit; font-size: 14px;
 }
+
+.post-room-desk :is(input, textarea)::placeholder { color: #655e52; opacity: 1; }
 
 .post-room-desk .c2-ledger { display: grid; gap: 14px; }
 .post-room-desk .c2-lrow {
@@ -212,7 +217,7 @@
 
 .post-room-desk .c2-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
 .post-room-desk .c2-pills button {
-  padding: 4px 10px; border-radius: 999px; border: 1px solid #d9d0c1;
+  padding: 4px 10px; border-radius: 999px; border: 1px solid var(--post-room-control-line);
   background: #ffffff; color: #655e52; font: inherit; font-size: 12px; font-weight: 650; cursor: pointer;
 }
 .post-room-desk .c2-pills button[aria-pressed='true'] { background: #1b1814; border-color: #1b1814; color: #fffcf7; }
@@ -221,10 +226,10 @@
 .post-room-desk .c2-green { color: #1b6b4a !important; }
 
 .post-room-desk .c2-stack { display: grid; gap: 14px; }
-.post-room-desk .c2-radio-list { display: grid; border-top: 1px solid #ede5d6; }
+.post-room-desk .c2-radio-list { display: grid; border-top: 1px solid var(--post-room-line); }
 .post-room-desk .c2-radio-list label {
   display: flex; align-items: flex-start; gap: 10px; padding: 12px 0;
-  border-bottom: 1px solid #ede5d6; cursor: pointer;
+  border-bottom: 1px solid var(--post-room-line); cursor: pointer;
 }
 .post-room-desk .c2-radio-list input { margin-top: 3px; accent-color: #1b1814; }
 .post-room-desk .c2-radio-list strong { display: block; font-size: 14px; }
@@ -236,7 +241,7 @@
 .post-room-desk .c2-coords summary { cursor: pointer; font-weight: 650; margin-bottom: 8px; }
 
 .post-room-desk .c2-upload {
-  width: 100%; padding: 22px; border-radius: 12px; border: 1.5px dashed #d9d0c1;
+  width: 100%; padding: 22px; border-radius: 12px; border: 1.5px dashed var(--post-room-control-line);
   background: #f6f1e6; font: inherit; cursor: pointer; text-align: center;
 }
 .post-room-desk .c2-upload strong { display: block; font-size: 14px; }
@@ -257,7 +262,7 @@
 
 .post-room-desk .c2-next { margin-top: 18px; }
 .post-room-desk .c2-next button {
-  padding: 8px 14px; border-radius: 999px; border: 1px solid #d9d0c1;
+  padding: 8px 14px; border-radius: 999px; border: 1px solid var(--post-room-control-line);
   background: #f6f1e6; color: #1b1814; font: inherit; font-size: 13px; font-weight: 750; cursor: pointer;
 }
 .post-room-desk .c2-next button:hover { border-color: #1b1814; }
@@ -274,7 +279,7 @@
   padding: 18px;
   border-radius: 20px;
   background: #f6f1e6;
-  border: 1px solid #e5dcc9;
+  border: 1px solid var(--post-room-line);
   display: grid;
   gap: 14px;
 }
@@ -324,7 +329,7 @@
   background: #ffce51; color: #1b1814; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer;
 }
 .post-room-desk .c2-btn-line {
-  height: 36px; padding: 0 13px; border-radius: 999px; border: 1px solid #d9d0c1;
+  height: 36px; padding: 0 13px; border-radius: 999px; border: 1px solid var(--post-room-control-line);
   background: #ffffff; color: #1b1814; font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
   display: inline-flex; align-items: center; justify-content: center; text-decoration: none;
 }
