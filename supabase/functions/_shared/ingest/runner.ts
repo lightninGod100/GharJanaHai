@@ -243,6 +243,9 @@ function isStage(value: unknown): value is ItemStage {
     value === 'extracted' || value === 'queued' || value === 'failed' || value === 'published'
 }
 
+const localityCacheTtlMs = 15 * 60_000
+const localityCache = new Map<string, { promise: Promise<Locality[]>; expiresAt: number }>()
+
 const publishableFlags = ['broker', 'date_estimated', 'rent_on_request']
 export const dailyLlmBudgetExhausted = 'Ingest LLM daily budget exhausted'
 
@@ -583,10 +586,41 @@ export function createIngestProcessor(config: IngestConfig) {
     }, ready)
   }
 
-  async function loadLocalities(city: IngestCity = 'pune', budgetSignal?: AbortSignal) {
+  async function fetchLocalities(city: IngestCity, budgetSignal?: AbortSignal) {
     const rows = await rpc('ingest_localities', { p_city: city }, budgetSignal)
     if (!Array.isArray(rows) || !rows.every(isLocality)) throw new Error('Invalid locality list')
     return rows
+  }
+
+  async function loadLocalities(city: IngestCity = 'pune', budgetSignal?: AbortSignal): Promise<Locality[]> {
+    budgetSignal?.throwIfAborted()
+    if (config.backendFetch !== undefined) return fetchLocalities(city, budgetSignal)
+
+    const key = `${config.url}::${city}`
+    let entry = localityCache.get(key)
+    if (!entry || entry.expiresAt <= Date.now()) {
+      // The shared RPC has its own timeout. Start the TTL after a successful fetch.
+      const pending = { promise: fetchLocalities(city), expiresAt: Infinity }
+      pending.promise = pending.promise.then(rows => {
+        if (rows.length) pending.expiresAt = Date.now() + localityCacheTtlMs
+        else localityCache.delete(key)
+        return rows
+      }).catch(error => {
+        localityCache.delete(key)
+        throw error
+      })
+      localityCache.set(key, pending)
+      entry = pending
+    }
+
+    const { promise } = entry
+    if (!budgetSignal) return promise
+    return new Promise((resolve, reject) => {
+      const onAbort = () => reject(budgetSignal.reason)
+      budgetSignal.addEventListener('abort', onAbort, { once: true })
+      if (budgetSignal.aborted) onAbort()
+      void promise.then(resolve, reject).finally(() => budgetSignal.removeEventListener('abort', onAbort))
+    })
   }
 
   return { rpc, externalFetch, processCandidate, loadLocalities }
@@ -933,7 +967,10 @@ export function createIngestPollHandler(config: IngestConfig) {
     function localitiesFor(city: IngestCity = 'pune') {
       let pending = byCity.get(city)
       if (!pending) {
-        pending = loadLocalities(city)
+        pending = loadLocalities(city, rentMeUpCandidate ? budgetSignal : pollSignal).catch(error => {
+          byCity.delete(city)
+          throw error
+        })
         byCity.set(city, pending)
       }
       return pending

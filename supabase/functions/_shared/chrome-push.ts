@@ -194,7 +194,7 @@ export function createChromePushHandler(config: IngestConfig & { r2?: R2Config }
     function localitiesFor(city: IngestCity) {
       let pending = localitiesByCity.get(city)
       if (!pending) {
-        pending = loadLocalities(city)
+        pending = loadLocalities(city, signal)
         localitiesByCity.set(city, pending)
         // Later items must be able to retry a failed lookup.
         pending.catch(() => localitiesByCity.delete(city))
