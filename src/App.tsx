@@ -102,10 +102,12 @@ function AppRoutes() {
   )
 
   const isWhitePage = /^\/(?:account|post(?:-search)?|requests)\/*$/i.test(pagePath)
+  const hasWhitePageBackground = /^\/(?:import(?:\/[^/]+)?|curator(?:\/intake(?:\/[^/]+)?)?|analytics)\/*$/i.test(pagePath)
   return (
     <>
       <DisclaimerModal />
-      {isWhitePage ? <div className="white-page">{routes}</div> : routes}
+      {isWhitePage ? <div className="white-page">{routes}</div> :
+        hasWhitePageBackground ? <div className="white-page-background">{routes}</div> : routes}
       <SiteFooter pagePath={pagePath} />
       {choosing && (
         <Suspense fallback={null}>

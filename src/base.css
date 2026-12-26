@@ -43,15 +43,20 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
   place-items: center;
 }
 
-.white-page {
+.white-page,
+.white-page-background {
   display: contents;
+}
+
+.white-page {
   --white-page-surface: #faf7f2;
   --white-page-border: #d9d0c1;
   --white-page-control-border: #968873;
 }
 
-:root:has(.white-page, .explore-page, .skel-explore),
+:root:has(.white-page, .white-page-background, .explore-page, .skel-explore),
 .white-page > :is(.hunt-page-root, .skel-route),
+.white-page-background > :is(.hunt-page-root, .skel-route, .route-loading),
 .white-page .account-page,
 .skel-route.skel-explore {
   background: #ffffff;
