@@ -72,7 +72,7 @@ export function createExtractHandler(config:ImportSettings) {
         image={bytes,mime:ref.mime}
       } else if (!text) return await settle('preflight_failed')
 
-      if (!config.openAIKey) {
+      if (!(image ? config.openAIKey : config.openCodeKey || config.openAIKey)) {
         await settle('preflight_failed')
         return outcome('disabled')
       }

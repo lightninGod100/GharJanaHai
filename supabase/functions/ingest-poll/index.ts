@@ -1,4 +1,5 @@
 import postgres from 'npm:postgres@3.4.8'
+import { readExtractionSettings } from '../_shared/import-gateway.ts'
 import { createIngestPollHandler } from '../_shared/ingest/runner.ts'
 import type { RentMeUpArchiveStore } from '../_shared/ingest/rentmeup-bangalore.ts'
 
@@ -34,9 +35,8 @@ Deno.serve(createIngestPollHandler({
   invocationSecret: Deno.env.get('INGEST_POLL_SECRET') ?? '',
   phonePepper: Deno.env.get('INGEST_PHONE_PEPPER') ?? '',
   rentMeUpArchive,
-  openAIKey: Deno.env.get('OPENAI_API_KEY'),
+  ...readExtractionSettings(name => Deno.env.get(name)),
   autoPublish: Deno.env.get('INGEST_AUTO_PUBLISH') === 'true',
-  openAIModel: Deno.env.get('OPENAI_MODEL'),
   geoapifyKey: Deno.env.get('GEOAPIFY_API_KEY'),
   redditClientId: Deno.env.get('REDDIT_CLIENT_ID'),
   redditClientSecret: Deno.env.get('REDDIT_CLIENT_SECRET'),

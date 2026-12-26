@@ -1,12 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import { extractProvider } from '../../supabase/functions/_shared/extract-provider.ts'
+import type { ExtractionSettings } from '../../supabase/functions/_shared/import-gateway.ts'
 import { recheckPendingIngest } from '../../supabase/functions/_shared/ingest/listing-quality.ts'
 import { sourceRentEvidence } from '../../supabase/functions/_shared/ingest/normalize.ts'
 import { createIngestProcessor } from '../../supabase/functions/_shared/ingest/runner.ts'
 
 const localities = [{ id: 'area', name: 'Kharadi', aliases: ['Kharadi Gaon'], lng: 73.94, lat: 18.55 }]
 
-async function processPost(raw_text: string) {
+async function processPost(raw_text: string, credentials: ExtractionSettings = { openAIKey: 'test' }) {
   const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
     const name = String(input).split('/').at(-1)
     if (name === 'ingest_check_item') return Response.json({ duplicate: false, phone_clusters_30d: 0 })
@@ -16,7 +17,7 @@ async function processPost(raw_text: string) {
   })
   const providerFetch = vi.fn<typeof fetch>(async () => Response.json({ status: 'completed', output: [] }))
   const { processCandidate } = createIngestProcessor({
-    url: 'https://example.test', serviceKey: 'test', invocationSecret: 'test', phonePepper: 'test', openAIKey: 'test', backendFetch,
+    url: 'https://example.test', serviceKey: 'test', invocationSecret: 'test', phonePepper: 'test', ...credentials, backendFetch,
   })
   const stats = { llm_calls: 0, llm_tokens: 0, geocode_calls: 0 }
   const result = await processCandidate({ source_id: 'source', run_id: null, city: 'pune' }, {
@@ -70,6 +71,13 @@ describe('social ingestion prefilters', () => {
     expect(stats.llm_calls).toBe(1)
     expect(providerFetch).toHaveBeenCalledOnce()
   })
+})
+
+it('dispatches ingest extraction with an OpenCode key alone', async () => {
+  const { stats, providerFetch } = await processPost('Room for rent in Kharadi. 18000', { openCodeKey: 'opencode' })
+  expect(stats.llm_calls).toBe(1)
+  expect(providerFetch).toHaveBeenCalledOnce()
+  expect(providerFetch.mock.calls[0]?.[0]).toBe('https://opencode.ai/inference/go/openai/v1/chat/completions')
 })
 
 it.each([

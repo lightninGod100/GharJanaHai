@@ -1,4 +1,5 @@
 import { createChromePushHandler } from '../_shared/chrome-push.ts'
+import { readExtractionSettings } from '../_shared/import-gateway.ts'
 import { readR2Config } from '../_shared/r2.ts'
 
 Deno.serve(createChromePushHandler({
@@ -7,8 +8,7 @@ Deno.serve(createChromePushHandler({
   r2: readR2Config(name => Deno.env.get(name)),
   invocationSecret: Deno.env.get('INGEST_POLL_SECRET') ?? '',
   phonePepper: Deno.env.get('INGEST_PHONE_PEPPER') ?? '',
-  openAIKey: Deno.env.get('OPENAI_API_KEY'),
+  ...readExtractionSettings(name => Deno.env.get(name)),
   autoPublish: Deno.env.get('INGEST_AUTO_PUBLISH') === 'true',
-  openAIModel: Deno.env.get('OPENAI_MODEL'),
   geoapifyKey: Deno.env.get('GEOAPIFY_API_KEY'),
 }))

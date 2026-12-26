@@ -1,9 +1,25 @@
-export type ImportSettings = {
+export type ExtractionSettings = {
+  openAIKey?: string
+  openAIModel?: string
+  openCodeKey?: string
+  openCodeBaseUrl?: string
+  openCodeModel?: string
+}
+
+export function readExtractionSettings(env: (name: string) => string | undefined): ExtractionSettings {
+  return {
+    openAIKey: env('OPENAI_API_KEY'),
+    openAIModel: env('OPENAI_MODEL'),
+    openCodeKey: env('OPENCODE_API_KEY'),
+    openCodeBaseUrl: env('OPENCODE_BASE_URL'),
+    openCodeModel: env('OPENCODE_MODEL'),
+  }
+}
+
+export type ImportSettings = ExtractionSettings & {
   url: string
   publishableKey: string
   serviceKey: string
-  openAIKey: string
-  openAIModel?: string
   providerFetch?: typeof fetch
   backendFetch?: typeof fetch
 }

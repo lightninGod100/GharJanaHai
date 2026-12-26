@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto'
 import { cities, ingestCityFromHandle, isIngestCity } from '../geo-cities.ts'
 import { extractProvider } from '../extract-provider.ts'
-import { isRecord } from '../import-gateway.ts'
+import { isRecord, type ExtractionSettings } from '../import-gateway.ts'
 import {
   parseRentMeUpDetail, rentMeUpListingLink, fetchPortalSearch, fetchRedditOAuth, fetchTelegramChannel, isNextFlatBackfill, isNextFlatSource,
   type ConnectorResult, type Cursor, type Household, type NextFlatBackfill, type RawCandidate, type StructuredExtraction,
@@ -17,13 +17,11 @@ import {
   safetyFlags, sha256Hex, shouldSkipSocialRental, type Locality,
 } from './normalize.ts'
 
-export type IngestConfig = {
+export type IngestConfig = ExtractionSettings & {
   url: string
   serviceKey: string
   invocationSecret: string
   phonePepper: string
-  openAIKey?: string
-  openAIModel?: string
   geoapifyKey?: string
   redditClientId?: string
   redditClientSecret?: string
@@ -423,15 +421,14 @@ export function createIngestProcessor(config: IngestConfig) {
     let usage: object | null = null
     if (!extraction) {
       llmPauseSignal?.throwIfAborted()
-      if (!config.openAIKey) return { defer: 'Ingest LLM credentials are unset', failed: true }
+      if (!config.openCodeKey && !config.openAIKey) return { defer: 'Ingest LLM credentials are unset', failed: true }
       if (await rpc('ingest_reserve_budget', { p_scope: 'ingest_llm', p_count: 1 }) !== true) {
         return { defer: dailyLlmBudgetExhausted }
       }
       llmPauseSignal?.throwIfAborted()
       stats.llm_calls++
       const output = await extractProvider({
-        url: config.url, serviceKey: config.serviceKey, publishableKey: '',
-        openAIKey: config.openAIKey, openAIModel: config.openAIModel, providerFetch,
+        ...config, publishableKey: '', providerFetch,
       }, rawText)
       if (output.state === 'ambiguous' || output.state === 'confirmed_failure') {
         budgetSignal?.throwIfAborted()
@@ -447,7 +444,8 @@ export function createIngestProcessor(config: IngestConfig) {
         }
       }
       const tokens = countUsage(output.usage, 'total_tokens') ||
-        countUsage(output.usage, 'input_tokens') + countUsage(output.usage, 'output_tokens')
+        countUsage(output.usage, 'input_tokens') + countUsage(output.usage, 'output_tokens') ||
+        countUsage(output.usage, 'prompt_tokens') + countUsage(output.usage, 'completion_tokens')
       stats.llm_tokens += tokens
       usage = { total_tokens: tokens }
       if (output.state === 'unusable') return save('failed', { usage, flags: ['extraction_unusable'] })
