@@ -116,6 +116,33 @@ describe('extracted rent confirmation', () => {
 
 describe('rent and property type evidence', () => {
   it.each([
+    ['all-in costs', 'Costs (Your Share): Rent: ₹21,500 | Deposit: ₹27,250 (1.5 months) Cook + Maid: ₹3,250 Wi-Fi (~₹500) & Electricity: Split 50/50 Total: ~₹26.5k–₹28.5k/month all-in', 21500, 'room'],
+    ['seasonal electricity', "Monthly Expenses: * Rent: ₹23,500/month * Security Deposit: 2 months' rent * Electricity: ₹10/unit, as per actual monthly consumption (approximately ₹2,000/month maximum during summers and around ₹500/month during winters).", 23500, 'room'],
+    ['a distance in kilometers', '1RK full furnished for rent Premier floor sector 65 gurgaon Sector 61 Society poineer park Near by Zomato office Rent: 17000/month Nera by worldmark golf Estate Urbana premium office IFSC Zomato office 2 K.m', 17000, 'flat'],
+    ['Marathi rent and deposit labels', '-💰 भाडे: ₹15,000 प्रति महिना\n- 🛡 डिपॉझिट: ₹30,000', 15000, 'room'],
+    ['a stated Marathi rent share', '💵  भाडे - 16500÷4=4000+electricity', 4000, 'room'],
+    ['a stated Hindi rent share with a slash', 'किराया: 16500/4=4000+electricity', 4000, 'room'],
+    ['a Hindi rent label', 'किराया: 15000 प्रति माह', 15000, 'flat'],
+  ] as const)('confirms the production rent with %s', (_case, source, amount, category) => {
+    expect(sourceRentEvidence(source, amount, category)).toEqual({ amount, ambiguous: false })
+  })
+
+  it.each([
+    ["2 BHK | Fully Furnished | Sector 42 Gurgaon ... DM me your budget is (₹40k -₹1L) and I'll share 10 matching options.", null, 'flat'],
+    ['1BHK 18k, 2BHK 25k', 18000, 'flat'],
+    ['Single 12k, Sharing 8k', 12000, 'pg'],
+    ['Rent: ₹21,500 or ₹23,500/month. Total: ₹26,500/month all-in', 21500, 'room'],
+    ['Rent: ₹23,500/month. Electricity: ₹10/unit (around ₹2,000/month in summer). Rent: ₹25,000/month', 23500, 'room'],
+    ['Rent: 16500÷4=4000+electricity', 4125, 'room'],
+  ] as const)('keeps ambiguous rent unconfirmed in %s', (source, knownRent, category) => {
+    expect(sourceRentEvidence(source, knownRent, category)).toEqual({ amount: null, ambiguous: true })
+  })
+
+  it('flags a comma-separated menu of priced layouts as multiple listings', () => {
+    expect(safetyFlags('1BHK 18k, 2BHK 25k')).toContain('multi_listing')
+  })
+
+  it.each([
     ['💰 *Rent:* ₹36,000/month 🔧 *Maintenance:* ₹2,000/month', 36000, null],
     ['**Rent:** 12,500', 12500, null],
     ['_Rent:_ 18k', 18000, null],
