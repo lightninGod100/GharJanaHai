@@ -352,7 +352,7 @@
 .buddy-stack {
   container-type: inline-size;
   display: grid;
-  gap: 12px;
+  gap: 24px 12px;
   min-width: 0;
 }
 
