@@ -46,7 +46,6 @@ CREATE OR REPLACE FUNCTION private.ingest_check_item_excluding(p_source_id uuid,
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO ''
- SET "pg_trgm.similarity_threshold" TO '0.85'
 AS $function$
 declare
   existing_id uuid;
