@@ -1,6 +1,7 @@
 import { resolveCity, type CityConfig } from '../cities'
 import { formatListingTitle } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
+import { SiteFooter } from '../components/SiteFooter'
 import { lazyMap } from '../components/lazyMap'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -244,7 +245,7 @@ function CityDiscovery({city}: {city:CityConfig}) {
   const mobileOverlay=mobile&&mapVisible&&!reviewing
   return <><div inert={!!open} className={'explore-page'+(mobileOverlay?' mmap':'')+(!mapVisible||reviewing?' nomap':'')}>
     {mapExpanded&&<div className="map-pop-scrim" aria-hidden="true" onClick={()=>setMapExpanded(false)}/>}
-    <ExploreControls inert={mapExpanded} {...{city,categories,locations,locationSelectionLimit,filters,params,update,clear,hubs,office}} count={totalCount} onHub={setHub} onClearLocation={clearLocation} onPlace={()=>{showMap();setPlacing(true)}}>
+    <ExploreControls inert={mapExpanded} {...{city,categories,locations,locationSelectionLimit,filters,params,update,clear,hubs,office,mobile}} count={totalCount} onHub={setHub} onClearLocation={clearLocation} onPlace={()=>{showMap();setPlacing(true)}}>
       {isDev&&<div className="dev-rail"><div className="dev-toolbar" role="group" aria-label="Dev filters">
         <span className="dev-badge">DEV</span>
         <button type="button" className="dev-button" aria-pressed={reviewing} disabled={reviewBusy} onClick={()=>{
@@ -317,7 +318,6 @@ function CityDiscovery({city}: {city:CityConfig}) {
           aria-controls={mapVisible?'mapcol':undefined} onClick={mapVisible?hideMap:showMap}>
           <Icon name="map"/>{mapVisible?'Hide map':'Show map'}
         </button>}</div></div>
-      <p className="lede"><b>Compare monthly and move-in costs.</b> Each home shows the charges quoted so far and whether its pin marks the exact society or just the area.</p>
       {office&&<p className="note">Commute to {office} · Locality drive estimates where available, otherwise straight-line distance.</p>}
       {area&&<button className="btn text" onClick={()=>setArea(null)}>Show all of {city.name}</button>}
       {loadingListings && !openId && <LoadingStatus>Loading {city.name} listings…</LoadingStatus>}
@@ -334,5 +334,9 @@ function CityDiscovery({city}: {city:CityConfig}) {
       </div>}
       {office&&<p className="fine">Commute baselines powered by <a href="https://www.geoapify.com/">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p>}
     </section></main>}
+    {!reviewing && result.isSuccess && !hasMore &&
+      <div className="explore-footer" inert={mapExpanded || mobileOverlay}>
+        <SiteFooter mode="editorial" theme="light" showBanner={false} />
+      </div>}
   </div>{openId && <ListingDetail key={openKind+':'+openId} kind={openKind} modalId={openId} initialCard={openCard} onClose={closeDetail}/>}</>
 }

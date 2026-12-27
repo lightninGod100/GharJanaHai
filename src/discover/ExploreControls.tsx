@@ -55,8 +55,8 @@ export function readFilters(params:URLSearchParams): Filters {
 }
 type Change = (values:Record<string,string | null>)=>void
 type Props={city:CityConfig;children?:ReactNode;categories:Category[];locations:string[];locationSelectionLimit:number;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
-  onHub:(hub:Hub)=>void;onClearLocation:(includeLocalities:boolean)=>void;onPlace:()=>void;count:number;inert?:boolean}
-export function ExploreControls({city:activeCity,categories,locations,locationSelectionLimit,filters,params,update,clear,hubs,office,onHub,onClearLocation,onPlace,count,inert,children}:Props) {
+  onHub:(hub:Hub)=>void;onClearLocation:(includeLocalities:boolean)=>void;onPlace:()=>void;count:number;mobile:boolean;inert?:boolean}
+export function ExploreControls({city:activeCity,categories,locations,locationSelectionLimit,filters,params,update,clear,hubs,office,onHub,onClearLocation,onPlace,count,mobile,inert,children}:Props) {
   const cities=useQuery(citySummaryOptions)
   const [locationInput,setLocationInput]=useState('')
   const [pop,setPop]=useState('')
@@ -96,10 +96,11 @@ export function ExploreControls({city:activeCity,categories,locations,locationSe
     setPos({left:Math.max(12,Math.min(rect.left,innerWidth-330-12)),top:rect.bottom+8})
     setMin(String(filters.min_rent??''));setMax(String(filters.max_rent??''));setError('');setPop(name)
   }
-  const strict=Object.keys(filters).filter(k=>!['min_rent','max_rent'].includes(k)).length
+  const budget=filters.min_rent!==undefined||filters.max_rent!==undefined
+  const strict=Object.keys(filters).filter(k=>k!=='min_rent'&&k!=='max_rent').length
+  const badgeCount=strict+Number(mobile&&budget)
   const city=<button className="city-pill" aria-expanded={pop==='city'} onClick={e=>open(e,'city')}>
     <i className="dot"/>{activeCity.name}<span className="sep">·</span><span className="live">{cities.data?.find(c=>findCity(c.slug)?.slug===activeCity.slug)?.live_count??'…'} live</span><Icon name="chevron"/></button>
-  const budget=filters.min_rent!==undefined||filters.max_rent!==undefined
   const social = filters.source_type === 'social'
   const officeLabel = office || params.get('hub')?.trim() || (params.get('pin') ? 'Map pin' : '')
   const hasLocation = locations.length > 0 || !!officeLabel
@@ -128,18 +129,40 @@ export function ExploreControls({city:activeCity,categories,locations,locationSe
     const label = chipLabel(key, value)
     return label === undefined ? [] : [{ key, label }]
   })
-  return <><div className="top" ref={top} inert={inert}><Navbar surface="app" />
-    <div className="cmd"><div className="cmd-row">{city}<div className="cmd-filters"><div className="seg" role="group" aria-label="Category">
+  const categoryControl=<div className="seg" role="group" aria-label="Category">
       <button aria-pressed={!categories.length} onClick={()=>params.has('category')&&update({category:null})}>All</button>
       {(Object.keys(categoryLabels) as Category[]).map(value=><button key={value} aria-pressed={categories.includes(value)} onClick={()=>{
         const next=toggleCategory(categories,value)
         if(next!==categories)update(categoryFilters(next))
-      }}>{categoryLabels[value]}</button>)}</div>
-    <button className={'ctl'+(budget?' on':'')} id="budgetBtn" aria-expanded={pop==='budget'} onClick={e=>open(e,'budget')}><Icon name="budget"/>Budget<Icon name="chevron"/></button>
-    <button className={'ctl'+(hasLocation?' on':'')} id="officeBtn" aria-expanded={pop==='office'} onClick={e=>open(e,'office')}><Icon name="pin"/><span className="location-label">{locationLabel(locations,officeLabel)}</span><Icon name="chevron"/></button>
-    <button className={'ctl'+(social?' on':'')} aria-pressed={social} onClick={()=>update({source_type:social?null:'social'})}>Social &amp; direct</button>
-    <button className="ctl" id="allBtn" aria-expanded={pop==='filters'} onClick={e=>open(e,'filters')}><Icon name="filters"/>All filters<b id="allBadge" className="badge" hidden={!strict}>{strict}</b></button>
-    </div></div>
+      }}>{mobile&&value==='pg'?'PG':categoryLabels[value]}</button>)}</div>
+  const locationControl=<button key="location" className={'ctl'+(hasLocation?' on':'')} id="officeBtn" aria-expanded={pop==='office'} onClick={e=>open(e,'office')}><Icon name="pin"/><span className="location-label">{locationLabel(locations,officeLabel)}</span><Icon name="chevron"/></button>
+  const filtersControl=<button key="filters" className="ctl" id="allBtn" aria-expanded={pop==='filters'} onClick={e=>open(e,'filters')}><Icon name="filters"/>{mobile?'Filters':'All filters'}<b id="allBadge" className="badge" hidden={!badgeCount}>{badgeCount}</b></button>
+  const budgetInDrawer=pop==='filters'
+  function saveBudget(nextMin:string,nextMax:string) {
+    update({min_rent:nextMin||null,max_rent:nextMax||null})
+    if(!budgetInDrawer){close();return}
+    setMin(nextMin);setMax(nextMax);setError('')
+  }
+  const budgetForm=<form className={budgetInDrawer?'fgroup budget-group':undefined} onSubmit={e=>{
+    e.preventDefault()
+    if(min&&max&&+min>+max){setError('Max should be higher than min.');return}
+    saveBudget(min,max)
+  }}>
+    {budgetInDrawer?<h3>Monthly budget</h3>:<h4>Monthly budget</h4>}
+    <p className="hint">Matches known monthly costs, including quoted maintenance. Homes with unquoted rent are hidden.</p><div className="fields">
+    <label className="field">Min ₹<input type="number" min="0" max="999999999" placeholder="No min" value={min} onChange={e=>setMin(e.target.value)}/></label>
+    <label className="field">Max ₹<input type="number" min="0" max="999999999" placeholder="No max" value={max} onChange={e=>setMax(e.target.value)}/></label></div>
+    <div className="presets">{[12000,18000,25000].map(n=><button key={n} className="opt" type="button" onClick={()=>saveBudget('',String(n))}>Under ₹{n/1000}k</button>)}</div>
+    <p className="err" role="alert">{error}</p><div className="pop-foot"><button type="button" className="btn text" onClick={()=>saveBudget('','')}>Clear</button><button className="btn dark">Apply budget</button></div>
+  </form>
+  return <><div className="top" ref={top} inert={inert}><Navbar surface="app" />
+    <div className="cmd"><div className="cmd-row">{city}<div className="cmd-filters">
+      {!mobile&&categoryControl}
+      {!mobile&&<button className={'ctl'+(budget?' on':'')} id="budgetBtn" aria-expanded={pop==='budget'} onClick={e=>open(e,'budget')}><Icon name="budget"/>Budget<Icon name="chevron"/></button>}
+      {locationControl}
+      {!mobile&&<button className={'ctl'+(social?' on':'')} aria-pressed={social} onClick={()=>update({source_type:social?null:'social'})}>Social &amp; direct</button>}
+      {filtersControl}
+    </div>{mobile&&categoryControl}</div>
     <div className="chips" hidden={!chips.length&&!hasLocation&&!categories.length&&!furnishing.length}>
       {categories.map(value=><span className="chip" key={value}>{categoryLabels[value]}<button aria-label={'Remove '+categoryLabels[value]} onClick={()=>update(categoryFilters(toggleSelection(categories,value)))}>&#215;</button></span>)}
       {chips.map(({key,label})=><span className="chip" key={key}>{label}<button aria-label={'Remove '+(['bhk','source_type','has_contact','has_photos','show_brokers'].includes(key)?label:key)} onClick={()=>update({[key]:null})}>&#215;</button></span>)}
@@ -153,6 +176,7 @@ export function ExploreControls({city:activeCity,categories,locations,locationSe
     </div>{children}</div></div>
     {pop==='filters'?<><div className="scrim open" onClick={close}/><div ref={panel} className="drawer open" inert={inert} role="dialog" aria-modal="true" aria-label="All filters">
       <div className="dr-head"><h2>All filters</h2><button className="xbtn" onClick={close} aria-label="Close filters">×</button></div><div className="dr-body">
+      {mobile&&budgetForm}
       <section className="fgroup source-contact" aria-labelledby="listing-source-label">
         <h3 id="listing-source-label">Listing source</h3>
         <div className="opts" role="group" aria-labelledby="listing-source-label" aria-describedby="listing-source-hint">
@@ -193,7 +217,7 @@ export function ExploreControls({city:activeCity,categories,locations,locationSe
       <div className="fgroup"><h3>Move in by</h3><input className="date-in" aria-label="Move in by" type="date" value={filters.move_in_by??''} onChange={e=>update({move_in_by:e.target.value||null})}/></div>
       <div className="fgroup"><h3>House rules & comforts</h3>{Object.entries(toggles).map(([k,t])=><label className="tgl" key={k}>{t}<input type="checkbox" checked={params.get(k)==='true'} onChange={e=>update({[k]:e.target.checked?'true':null})}/><span className="track"/></label>)}</div>
       <div className="honest"><Icon name="info"/>Strict filters only show listings with confirmed details.</div></div>
-      <div className="dr-foot"><button className="btn text" onClick={clear}>Clear all</button><span className="grow"/><button className="btn dark" onClick={close}>Show {count} homes</button></div></div></>:
+      <div className="dr-foot"><button className="btn text" onClick={()=>{clear();setMin('');setMax('');setError('')}}>Clear all</button><span className="grow"/><button className="btn dark" onClick={close}>Show {count} homes</button></div></div></>:
       pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} inert={inert} className={'pop'+(pop==='office'?' location-pop':'')} role="dialog"
       aria-label={pop==='office'?'Location':pop} style={pop==='office'?{...pos,'--location-top':pos.top+'px'} as CSSProperties:pos}>
       {pop==='city'&&<><h4>Cities</h4>{cities.data?.map(c=><Link key={c.slug} className="city-row"
@@ -236,11 +260,6 @@ export function ExploreControls({city:activeCity,categories,locations,locationSe
           <button className="btn dark" type="button" onClick={close}>Done</button>
         </div>
       </form>}
-      {pop==='budget'&&<form onSubmit={e=>{e.preventDefault();if(min&&max&&+min>+max){setError('Max should be higher than min.');return}update({min_rent:min||null,max_rent:max||null});close()}}>
-      <h4>Monthly budget</h4><p className="hint">Matches known monthly costs, including quoted maintenance. Homes with unquoted rent are hidden.</p><div className="fields">
-      <label className="field">Min ₹<input type="number" min="0" max="999999999" placeholder="No min" value={min} onChange={e=>setMin(e.target.value)}/></label>
-      <label className="field">Max ₹<input type="number" min="0" max="999999999" placeholder="No max" value={max} onChange={e=>setMax(e.target.value)}/></label></div>
-      <div className="presets">{[12000,18000,25000].map(n=><button key={n} className="opt" type="button" onClick={()=>{update({min_rent:null,max_rent:String(n)});close()}}>Under ₹{n/1000}k</button>)}</div>
-      <p className="err" role="alert">{error}</p><div className="pop-foot"><button type="button" className="btn text" onClick={()=>{update({min_rent:null,max_rent:null});close()}}>Clear</button><button className="btn dark">Apply budget</button></div></form>}</div></>}
+      {pop==='budget'&&budgetForm}</div></>}
   </>
 }

@@ -6,6 +6,125 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
 })
 
+for (const [width, height] of [[320, 800], [360, 800], [390, 844], [760, 844]] as const) {
+  test('Explore fits the two-row mobile filter bar at ' + width, async ({ page }) => {
+    devEnv()
+    await page.setViewportSize({ width, height })
+    await page.goto('/explore')
+    const row = page.locator('.cmd-row')
+    const city = row.locator('.city-pill')
+    const location = row.getByRole('button', { name: 'Location', exact: true })
+    const filters = row.getByRole('button', { name: 'Filters', exact: true })
+    const category = row.getByRole('group', { name: 'Category' })
+    await expect(city).toContainText(/Pune.*\d+ live/)
+    await page.evaluate(() => document.fonts.ready)
+    const top = (await city.boundingBox())!.y
+    for (const control of [city, location, filters]) {
+      await expect(control).toBeInViewport({ ratio: 1 })
+      expect((await control.boundingBox())!.y).toBe(top)
+    }
+    for (const name of ['All', 'Rooms', 'Full Flats', 'PG']) {
+      const button = category.getByRole('button', { name, exact: true })
+      await expect(button).toBeInViewport({ ratio: 1 })
+      expect((await button.boundingBox())!.y).toBeGreaterThan(top)
+      expect(await button.evaluate(element => element.scrollWidth - element.clientWidth)).toBe(0)
+    }
+    const overflow = () => page.evaluate(() => [
+      document.documentElement.scrollWidth - innerWidth,
+      ...Array.from(document.querySelectorAll('.cmd-row, .cmd-filters, .chips'), element =>
+        element.scrollWidth - element.clientWidth),
+    ])
+    expect(await overflow()).toEqual([0, 0, 0, 0])
+    await expect(row.getByRole('button', { name: /Budget|Social & direct/ })).toHaveCount(0)
+
+    await filters.click()
+    const sheet = page.getByRole('dialog', { name: 'All filters' })
+    await expect(sheet).toBeVisible()
+    const sheetBounds = (await sheet.boundingBox())!
+    expect(sheetBounds.y).toBeGreaterThan(0)
+    expect(sheetBounds.y + sheetBounds.height).toBe(height)
+    const min = sheet.getByRole('spinbutton', { name: /Min/ })
+    const max = sheet.getByRole('spinbutton', { name: /Max/ })
+    await expect(sheet.getByRole('heading', { name: 'Monthly budget' })).toBeVisible()
+    await sheet.getByRole('button', { name: 'Under ₹18k' }).click()
+    await expect(page).toHaveURL(/max_rent=18000/)
+    await expect(max).toHaveValue('18000')
+    await min.fill('12000')
+    await max.fill('16000')
+    await sheet.getByRole('button', { name: 'Apply budget' }).click()
+    await expect(page).toHaveURL(url =>
+      url.searchParams.get('min_rent') === '12000' && url.searchParams.get('max_rent') === '16000')
+    await sheet.getByRole('button', { name: 'Furnished', exact: true }).click()
+    await sheet.getByRole('button', { name: 'Social & direct (free)', exact: true }).click()
+    await sheet.getByRole('button', { name: 'Close filters' }).click()
+    await expect(page.locator('#allBadge')).toHaveText('3')
+    const stickyOffsetMatches = () => page.locator('.explore-page').evaluate(root =>
+      getComputedStyle(root).getPropertyValue('--top') === root.querySelector<HTMLElement>('.top')!.offsetHeight + 'px')
+    await expect.poll(stickyOffsetMatches).toBe(true)
+    expect(await overflow()).toEqual([0, 0, 0, 0])
+  })
+}
+
+for (const width of [1440, 390]) {
+  test('Explore ends with footer links on white at ' + width, async ({ page }) => {
+    devEnv()
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    await page.goto('/')
+    const footer = page.getByRole('contentinfo', { name: 'Site footer' })
+    const footerContent = () => footer.locator('h3').allTextContents()
+    const footerBanner = footer.getByText('Full cost upfront.', { exact: true })
+    await expect(footer).toHaveCSS('background-color', 'rgb(30, 27, 23)')
+    await expect(footerBanner).toBeVisible()
+    const homeHeadings = await footerContent()
+    expect(homeHeadings).toEqual(['Explore', 'Tools', 'Help & legal', 'Our promise'])
+
+    await page.route('https://tiles.openfreemap.org/**', route => route.fulfill({
+      json: { version: 8, sources: {}, layers: [] },
+    }))
+    await page.goto('/explore?category=room&q=Wakad')
+    const sentinel = page.locator('.load-more')
+    const cards = page.locator('#list .card')
+    await expect(sentinel).toBeAttached()
+    await expect(footer).toHaveCount(0)
+    while (await sentinel.count()) {
+      const previousCount = await cards.count()
+      await sentinel.evaluate(element => element.scrollIntoView({ block: 'end' }))
+      await expect.poll(() => cards.count()).toBeGreaterThan(previousCount)
+    }
+    await expect(footer).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+    await expect(footerBanner).toHaveCount(0)
+    await expect(footer).toHaveCSS('border-top', '1px solid rgb(229, 220, 201)')
+    await expect(footer.getByRole('link', { name: 'GharJanaHai' })).toBeVisible()
+    await expect(footer.getByRole('link', { name: 'Places to rent in Pune' })).toBeVisible()
+    await expect(footer.getByRole('link', { name: 'Privacy Policy' })).toBeVisible()
+    await expect(footer.getByText('© 2026 GharJanaHai')).toBeVisible()
+
+    await page.goto('/explore?q=NoSuchLocalityFooterCheck')
+    await expect(page.getByText('No matching homes')).toBeVisible()
+    await page.getByRole('button', { name: 'Show map' }).click()
+    if (width === 390) {
+      await expect(footer).toHaveCount(0)
+      await page.getByRole('button', { name: 'Hide map' }).click()
+    }
+    await expect(footer).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+    await expect(footerBanner).toHaveCount(0)
+    expect(await footerContent()).toEqual(homeHeadings)
+    const backToTop = footer.getByRole('button', { name: 'Back to top' })
+    await backToTop.scrollIntoViewIfNeeded()
+    expect(await backToTop.evaluate(element => {
+      const footer = element.closest('footer')!
+      const listings = document.querySelector('.ws')!
+      const map = document.querySelector('#mapcol')
+      const footerTop = footer.getBoundingClientRect().top
+      return footerTop >= listings.getBoundingClientRect().bottom &&
+        (!map || footerTop >= map.getBoundingClientRect().bottom) &&
+        document.documentElement.scrollWidth === innerWidth && window.scrollY > 0
+    })).toBe(true)
+    await backToTop.click()
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  })
+}
+
 for (const width of [1440, 390]) {
   test('Explore shows public source tags at ' + width, async ({ page }) => {
     const { url } = devEnv()
@@ -246,15 +365,24 @@ for (const width of [1440, 390]) {
     await initialRequest
 
     const quick = page.getByRole('button', { name: 'Social & direct', exact: true })
+    const filters = page.locator('#allBtn')
+    const drawer = page.getByRole('dialog', { name: 'All filters' })
     const socialRequest = discover({ source_type: 'social' })
-    await quick.click({ timeout: 5000 })
-    await expect(quick).toHaveClass(/\bon\b/)
-    await expect(quick).toHaveAttribute('aria-pressed', 'true')
+    if (width === 390) {
+      await expect(quick).toHaveCount(0)
+      await filters.click()
+      const social = drawer.getByRole('button', { name: 'Social & direct (free)', exact: true })
+      await social.click()
+      await expect(social).toHaveAttribute('aria-pressed', 'true')
+    } else {
+      await quick.click({ timeout: 5000 })
+      await expect(quick).toHaveClass(/\bon\b/)
+      await expect(quick).toHaveAttribute('aria-pressed', 'true')
+      await filters.click()
+    }
     await expect(page).toHaveURL(/source_type=social/)
     await socialRequest
 
-    await page.getByRole('button', { name: /All filters/ }).click()
-    const drawer = page.getByRole('dialog', { name: 'All filters' })
     const portalRequest = discover({ source_type: 'portal' })
     await drawer.getByRole('button', { name: 'Portals (NoBroker, etc.)' }).click()
     await expect(page).toHaveURL(/source_type=portal/)
@@ -264,16 +392,18 @@ for (const width of [1440, 390]) {
     await drawer.getByText('Has contact number', { exact: true }).click()
     await expect(drawer.getByRole('checkbox', { name: 'Has contact number' })).toBeChecked()
     await expect(page).toHaveURL(/has_contact=true/)
-    await contactRequest
+    const contactResponse = await (await contactRequest).response()
+    expect(contactResponse?.ok()).toBe(true)
     const horizontalOverflow = () => page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     expect(await horizontalOverflow()).toBe(0)
 
     await drawer.getByRole('button', { name: 'Close filters' }).click()
     await expect(page.getByRole('button', { name: 'Remove Portals' })).toBeVisible()
     await expect(page.getByRole('button', { name: 'Remove Has contact no.' })).toBeVisible()
-    await expect(quick).toHaveAttribute('aria-pressed', 'false')
+    if (width === 1440) await expect(quick).toHaveAttribute('aria-pressed', 'false')
     expect(await horizontalOverflow()).toBe(0)
     await expect(page.locator('body')).not.toContainText(/whatsapp/i)
+    await expect(page.locator('.explore-page .skel-wave')).toHaveCount(0)
     expect(await page.locator('.explore-page').evaluate(root =>
       Array.from(root.querySelectorAll('*')).filter(element =>
         ['', '::before', '::after'].some(pseudo => getComputedStyle(element, pseudo).backgroundImage.includes('gradient(')),

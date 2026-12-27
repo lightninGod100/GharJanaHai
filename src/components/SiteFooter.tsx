@@ -7,7 +7,7 @@ type FooterMode = 'none' | 'slim' | 'full'
 function getFooterMode(pathname: string): FooterMode {
   if (
     pathname === '/' ||
-    pathname === '/explore' ||
+    /^\/explore\/*$/i.test(pathname) ||
     pathname === '/choose' ||
     pathname === '/auth/callback' ||
     pathname === '/curator' ||
@@ -48,7 +48,15 @@ function UpArrowIcon() {
   )
 }
 
-export function SiteFooter({ mode: forcedMode, onBackToTop, pagePath }: { mode?: 'full' | 'slim'; onBackToTop?: () => void; pagePath?: string } = {}) {
+type SiteFooterProps = {
+  mode?: 'full' | 'slim' | 'editorial'
+  onBackToTop?: () => void
+  pagePath?: string
+  theme?: 'light' | 'dark'
+  showBanner?: boolean
+}
+
+export function SiteFooter({ mode: forcedMode, onBackToTop, pagePath, theme = 'dark', showBanner = true }: SiteFooterProps = {}) {
   const { pathname } = useLocation()
   const mode = forcedMode ?? getFooterMode(pagePath ?? pathname)
   if (mode === 'none') return null
@@ -61,6 +69,55 @@ export function SiteFooter({ mode: forcedMode, onBackToTop, pagePath }: { mode?:
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const handleBrandClick = () => window.scrollTo({ top: 0, behavior: 'instant' })
+
+  if (mode === 'editorial') {
+    return (
+      <footer className={theme === 'light' ? 'ed-foot ed-foot-light' : 'ed-foot'} aria-label="Site footer">
+        <div className="ed-foot-inner">
+          {showBanner && <p className="ed-foot-sign">Real homes.<br /><span>Full cost upfront.</span></p>}
+          <div className="ed-foot-top">
+            <div className="ed-foot-brand">
+              <Link to="/" className="ed-foot-brand-link" onClick={handleBrandClick}><BrandIcon /> GharJanaHai</Link>
+              <p>Compare monthly rent, move-in cash, and daily commute before you visit. Direct first, brokers kept separate.</p>
+            </div>
+            <div className="ed-foot-col" role="navigation" aria-label="Explore">
+              <h3>Explore</h3>
+              <Link to="/explore">Places to rent in Pune</Link>
+              <Link to="/#popular-cities">Popular cities</Link>
+              <Link to="/#flatmates">Find a flatmate</Link>
+              <Link to="/#buddies">House-hunt together</Link>
+            </div>
+            <div className="ed-foot-col" role="navigation" aria-label="Tools">
+              <h3>Tools</h3>
+              <ProtectedLink to="/import">AI Import</ProtectedLink>
+              <ProtectedLink to="/hunt">My Hunt</ProtectedLink>
+              <ProtectedLink to="/post">Post a Room</ProtectedLink>
+              <Link to="/waitlist">For Landlords / PG Owners</Link>
+              <Link to="/#brokers">Connect with brokers</Link>
+            </div>
+            <div className="ed-foot-col" role="navigation" aria-label="Help and legal">
+              <h3>Help &amp; legal</h3>
+              <Link to="/faq">FAQ</Link>
+              <Link to="/support">Support &amp; removal</Link>
+              <Link to="/terms">Terms &amp; Conditions</Link>
+              <Link to="/privacy">Privacy Policy</Link>
+            </div>
+            <div className="ed-foot-col">
+              <h3>Our promise</h3>
+              <span>Honest cost · Direct first</span>
+              <span>Phone stays private</span>
+              <span>Brokers kept separate</span>
+            </div>
+          </div>
+          <div className="ed-foot-bottom">
+            <p className="ed-foot-removal">We aggregate public links and never book on your behalf — owners or portals can <Link to="/support">request listing removal</Link>.</p>
+            <span>© 2026 GharJanaHai</span>
+            <button type="button" onClick={scrollTop}>Back to top <UpArrowIcon /></button>
+          </div>
+        </div>
+      </footer>
+    )
+  }
 
   if (mode === 'slim') {
     return (

@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { LoadingStatus } from '../components/Skeleton'
 import { Navbar } from '../components/Navbar'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { SiteFooter } from '../components/SiteFooter'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { citySummaryOptions, type Card } from '../discover/catalog'
 import { prefetchExplore } from '../discover/loadExplore'
@@ -241,50 +242,7 @@ export function Home() {
     </article>
   </div>
 </section>
-<footer className="ed-foot">
-  <div className="wrap">
-    <p className="ed-foot-sign">Real homes.<br /><span>Full cost upfront.</span></p>
-    <div className="ed-foot-top">
-      <div className="ed-foot-brand">
-        <a href="#top" className="brand"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 19V9l7-5 7 5v10H9V9l6-5 7 5v10"/></svg> GharJanaHai</a>
-        <p>Compare monthly rent, move-in cash, and daily commute before you visit. Direct first, brokers kept separate.</p>
-      </div>
-      <div className="ed-foot-col" role="navigation" aria-label="Explore">
-        <h3>Explore</h3>
-        <a href="/explore">Places to rent in Pune</a>
-        <a href="#popular-cities">Popular cities</a>
-        <a href="#flatmates">Find a flatmate</a>
-        <a href="#buddies">House-hunt together</a>
-      </div>
-      <div className="ed-foot-col" role="navigation" aria-label="Tools">
-        <h3>Tools</h3>
-        <ProtectedLink to="/import">AI Import</ProtectedLink>
-        <ProtectedLink to="/hunt">My Hunt</ProtectedLink>
-        <ProtectedLink to="/post">Post a Room</ProtectedLink>
-        <a href="/waitlist">For Landlords / PG Owners</a>
-        <a href="#brokers">Connect with brokers</a>
-      </div>
-      <div className="ed-foot-col" role="navigation" aria-label="Help and legal">
-        <h3>Help &amp; legal</h3>
-        <Link to="/faq">FAQ</Link>
-        <Link to="/support">Support &amp; removal</Link>
-        <Link to="/terms">Terms &amp; Conditions</Link>
-        <Link to="/privacy">Privacy Policy</Link>
-      </div>
-      <div className="ed-foot-col">
-        <h3>Our promise</h3>
-        <span>Honest cost · Direct first</span>
-        <span>Phone stays private</span>
-        <span>Brokers kept separate</span>
-      </div>
-    </div>
-    <div className="ed-foot-bottom">
-      <p className="ed-foot-removal">We aggregate public links and never book on your behalf — owners or portals can <a href="/support">request listing removal</a>.</p>
-      <span>© 2026 GharJanaHai</span>
-      <a href="#top">Back to top <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 21V3m-7 7 7-7 7 7"/></svg></a>
-    </div>
-  </div>
-</footer>
+    <SiteFooter mode="editorial" />
     {dialog && <HomeDialog state={dialog} close={() => setDialog(null)} />}
   </div>
     {openListing && <Suspense fallback={<LoadingStatus>Loading property details…</LoadingStatus>}>
