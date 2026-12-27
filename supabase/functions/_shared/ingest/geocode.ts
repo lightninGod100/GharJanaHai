@@ -10,6 +10,10 @@ export type { IngestCity } from '../geo-cities.ts'
 
 const sector = /\bsector\s*(\d+)\b/
 const suburbs = /\b(?:greater noida|noida|gurgaon)\b/g
+const gurgaonLandmark = /\b(?:cyber city|cyber hub|golf course (?:road|extension)|sohna road|huda city centre|millennium city centre|dlf phase|udyog vihar|palam vihar|iffco chowk|sikanderpur|subhash chowk)\b/
+const suburbSector = new RegExp(String.raw`(${suburbs.source}) (sector \d+)\b`, 'g')
+const sectorSuburb = new RegExp(String.raw`\b(sector \d+) (?:in )?(${suburbs.source})`, 'g')
+const nonCityNoida = /\bnoida (?:(?:greater noida )?expressway|extension)\b/g
 const broadNcr = /^(?:delhi(?: ncr)?|new delhi|ncr|gurgaon|noida|greater noida)$/
 
 const genericDirection = /^(?:east|west|north|south|central|(?:north|south) ?(?:east|west))$/
@@ -36,24 +40,31 @@ function qualifiedSector(extracted: string, raw: string) {
   if (place.labels.size > 1 || place.places.size > 1) return null
   const [extractedLabel] = place.labels
   const [extractedSuburb] = place.places
+  const adjacent = new Set<string>()
+  for (const line of raw.split(/[\n;|•!?[\]]|\.(?=\s|$)/)) {
+    const address = normalizeSector(line).replace(nonCityNoida, ' ')
+    for (const [, label, suburb] of address.matchAll(sectorSuburb)) {
+      if (!extractedLabel || label === extractedLabel) adjacent.add(label + ' ' + suburb)
+    }
+    for (const [, suburb, label] of address.matchAll(suburbSector)) {
+      if (!extractedLabel || label === extractedLabel) adjacent.add(label + ' ' + suburb)
+    }
+  }
+  if (adjacent.size > 1) return null
+  const [explicit] = adjacent
+  if (explicit && source.labels.size === 1) return explicit
   if (extractedLabel && extractedSuburb) {
     if ((source.labels.size && !source.labels.has(extractedLabel)) ||
       (source.places.size && !source.places.has(extractedSuburb))) return null
-    if (source.places.size > 1) {
-      const sectorWithSuburb = new RegExp(
-        suburbs.source + ' ' + extractedLabel + '\\b|\\b' + extractedLabel + '(?: in)? ' + suburbs.source, 'g',
-      )
-      const qualifiedMentions = normalizeSector(raw).match(sectorWithSuburb) ?? []
-      if (qualifiedMentions.some(mention => !sectorContext(mention).places.has(extractedSuburb))) return null
-    }
-    return extractedLabel + ' ' + extractedSuburb
+    const qualified = extractedLabel + ' ' + extractedSuburb
+    return explicit && explicit !== qualified ? null : qualified
   }
   if (source.labels.size > 1 || source.places.size > 1) return null
   const [rawLabel] = source.labels
   const [rawSuburb] = source.places
   if (rawLabel && extractedLabel && rawLabel !== extractedLabel) return null
   const label = rawLabel ?? extractedLabel
-  const suburb = rawSuburb ?? extractedSuburb
+  const suburb = rawSuburb ?? extractedSuburb ?? (gurgaonLandmark.test(normalizeSector(raw)) ? 'gurgaon' : null)
   return label && suburb ? label + ' ' + suburb : null
 }
 

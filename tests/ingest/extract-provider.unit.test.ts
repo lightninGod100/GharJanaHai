@@ -52,17 +52,34 @@ it('accepts fenced JSON with a configured base URL and model', async () => {
   expect(JSON.parse(String(request?.body)).model).toBe('configured-deepseek')
 })
 
-it('rejects output that fails shared validation', async () => {
-  const providerFetch = vi.fn<typeof fetch>(async () =>
-    completion(JSON.stringify({ ...extraction, household: { ...extraction.household, diet: 'invalid' } })))
-  await expect(extractProvider({ ...config, openCodeKey: 'opencode', providerFetch }, source))
-    .resolves.toMatchObject({ state: 'unusable' })
+const privateMarker = '9876543210 https://private.example/listing'
+
+it.each([
+  ['json_parse', '{"title":"' + privateMarker + '"', 'stop', 'stop'],
+  ['missing_key:post_intent', JSON.stringify({ ...extraction, post_intent: undefined }), 'stop', 'stop'],
+  ['extra_key', JSON.stringify({ ...extraction, [privateMarker]: true }), 'stop', 'stop'],
+  ['invalid_enum:household.furnishing', JSON.stringify({
+    ...extraction, household: { ...extraction.household, furnishing: 'fully_furnished' },
+  }), 'stop', 'stop'],
+  ['invalid_field:phone', JSON.stringify({ ...extraction, phone: 9876543210 }), 'stop', 'stop'],
+  ['empty_content', null, 'stop', 'stop'],
+  ['finish_reason', JSON.stringify(extraction), 'length', 'length'],
+  ['finish_reason', null, privateMarker, 'unknown'],
+] as const)('reports %s diagnostics without copying provider data', async (reason, content, finishReason, safeFinish) => {
+  const providerFetch = vi.fn<typeof fetch>(async () => completion(content, finishReason))
+  await expect(extractProvider({ ...config, openCodeKey: 'opencode', providerFetch }, source + privateMarker))
+    .resolves.toEqual({
+      state: 'unusable', usage: { total_tokens: 100 },
+      diagnostic: { reason, provider: 'opencode', model: 'deepseek-v4.1-flash', finish_reason: safeFinish },
+    })
 })
 
-it.each(['stop', 'length'])('handles null OpenCode content with finish reason %s', async finishReason => {
-  const providerFetch = vi.fn<typeof fetch>(async () => completion(null, finishReason))
-  await expect(extractProvider({ ...config, openCodeKey: 'opencode', providerFetch }, source))
-    .resolves.toMatchObject({ state: 'unusable' })
+it('reports an invalid response envelope as a separate JSON failure', async () => {
+  const providerFetch = vi.fn<typeof fetch>(async () => new Response(privateMarker))
+  await expect(extractProvider({ ...config, openAIKey: 'key', providerFetch }, source))
+    .resolves.toEqual({ state: 'unusable', usage: null, diagnostic: {
+      reason: 'response_json_parse', provider: 'openai', model: 'gpt-6-luna', finish_reason: null,
+    } })
 })
 
 it.each([408, 409, 425, 429, 500, 502, 503, 504, 520, 522, 524, 529, 401, 501])(

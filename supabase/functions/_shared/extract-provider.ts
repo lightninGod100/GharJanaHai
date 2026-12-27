@@ -97,10 +97,6 @@ export function compressedImage(bytes:Uint8Array,mime:ObjectRef['mime'],maxEdge=
     (mime==='image/jpeg' ? jpegDimensions(bytes,maxEdge) : webpDimensions(bytes,maxEdge))
 }
 
-function inEnum(value:unknown,allowed:string[]) {
-  return value===null || (typeof value==='string' && allowed.includes(value))
-}
-
 function readOutput(body: unknown) {
   if (!isRecord(body) || !Array.isArray(body.output) || body.status !== 'completed') return null
   for (const message of body.output) {
@@ -113,25 +109,41 @@ function readOutput(body: unknown) {
   return null
 }
 
-function readChatOutput(body: unknown) {
-  if (!isRecord(body) || !Array.isArray(body.choices)) return null
-  const choice: unknown = body.choices[0]
+function readChatOutput(choice: unknown) {
   if (!isRecord(choice) || !isRecord(choice.message) || typeof choice.message.content !== 'string') return null
   return choice.message.content.trim().replace(/^```(?:json)?\s*([\s\S]*?)\s*```$/i, '$1')
 }
 
-function validCharge(item: unknown) {
-  if (!isRecord(item) || Object.keys(item).length!==7 || !inEnum(item.type,chargeTypes) || item.type===null ||
-    !inEnum(item.state,['amount','included','zero','unknown']) || item.state===null ||
-    !inEnum(item.due,['monthly','signing','later']) || !inEnum(item.multiplier_basis,bases) ||
-    !(item.first_payment_at_signing===null || typeof item.first_payment_at_signing==='boolean')) return false
-  if (item.first_payment_at_signing!==null && item.due!=='monthly') return false
+function keyIssue(value: Record<string, unknown>, allowed: string[], path = '', required = allowed) {
+  const missing = required.find(key => !Object.hasOwn(value, key))
+  if (missing) return `missing_key:${path}${missing}`
+  // Unknown keys can contain source data. Identify only their schema container.
+  if (Object.keys(value).some(key => !allowed.includes(key))) return path ? `extra_key:${path.slice(0, -1)}` : 'extra_key'
+}
+
+function enumIssue(value: unknown, allowed: string[], path: string, nullable = true) {
+  if (value === null && nullable) return
+  if (typeof value !== 'string') return `invalid_field:${path}`
+  if (!allowed.includes(value)) return `invalid_enum:${path}`
+}
+
+function chargeIssue(item: unknown) {
+  if (!isRecord(item)) return 'invalid_field:charges'
+  const issue = keyIssue(item, schemaCharge.required, 'charges.') ??
+    enumIssue(item.type, chargeTypes, 'charges.type', false) ??
+    enumIssue(item.state, schemaCharge.properties.state.enum, 'charges.state', false) ??
+    enumIssue(item.due, ['monthly','signing','later'], 'charges.due') ??
+    enumIssue(item.multiplier_basis, bases, 'charges.multiplier_basis')
+  if (issue) return issue
+  if (item.first_payment_at_signing!==null &&
+    (typeof item.first_payment_at_signing!=='boolean' || item.due!=='monthly')) return 'invalid_field:charges.first_payment_at_signing'
   const amount=item.amount_inr
   const months=item.multiplier_months
-  if (amount!==null && (typeof amount!=='number' || !Number.isInteger(amount) || amount<0 || amount>999999999)) return false
-  if (months!==null && (typeof months!=='number' || !Number.isFinite(months) || months<0.001 || months>99999.999)) return false
-  if ((item.state==='amount') !== (amount!==null || months!==null) || (item.multiplier_basis!==null && months===null)) return false
-  return item.type!=='rent' || (item.due==='monthly' && months===null)
+  if (amount!==null && (typeof amount!=='number' || !Number.isInteger(amount) || amount<0 || amount>999999999)) return 'invalid_field:charges.amount_inr'
+  if (months!==null && (typeof months!=='number' || !Number.isFinite(months) || months<0.001 || months>99999.999)) return 'invalid_field:charges.multiplier_months'
+  if ((item.state==='amount') !== (amount!==null || months!==null)) return 'invalid_field:charges.state'
+  if (item.multiplier_basis!==null && months===null) return 'invalid_field:charges.multiplier_basis'
+  if (item.type==='rent' && (item.due!=='monthly' || months!==null)) return 'invalid_field:charges'
 }
 
 function normalizeCharge(item: unknown) {
@@ -157,22 +169,35 @@ function boundedSnippets(value:unknown) {
     : []
 }
 
-function review(content:string|null) {
-  const raw: unknown = content === null ? null : JSON.parse(content)
-  if (!isRecord(raw) || Object.keys(raw).some((key)=>!schema.required.includes(key)) ||
-    typeof raw.post_intent!=='string' || !postIntents.includes(raw.post_intent) ||
-    !inEnum(raw.category,['room','pg','flat']) || !inEnum(raw.rent_basis,bases) ||
-    !Array.isArray(raw.charges) || raw.charges.length>32 ||
-    ![raw.title,raw.city,raw.locality,raw.society,raw.phone].every(
-      (value) => value===null || (typeof value==='string' && value.length<=180),
-    ) || !isRecord(raw.household)) return null
+// Evidence arrays retain their existing best-effort normalization below.
+const listingFields = schema.required.filter(key => !['supporting_snippets','uncertainty','charge_evidence'].includes(key))
+
+function review(raw: unknown) {
+  if (!isRecord(raw)) return 'invalid_object'
+  const issue = keyIssue(raw, schema.required, '', listingFields) ??
+    enumIssue(raw.post_intent, postIntents, 'post_intent', false) ??
+    enumIssue(raw.category, ['room','pg','flat'], 'category') ??
+    enumIssue(raw.rent_basis, bases, 'rent_basis')
+  if (issue) return issue
+  for (const key of ['title','city','locality','society','phone']) {
+    const value = raw[key]
+    if (value!==null && (typeof value!=='string' || value.length>180)) return `invalid_field:${key}`
+  }
+  if (!Array.isArray(raw.charges) || raw.charges.length>32) return 'invalid_field:charges'
+  if (!isRecord(raw.household)) return 'invalid_field:household'
   const traits=raw.household
-  if (Object.keys(traits).length!==household.required.length ||
-    !Object.entries(householdChoices).every(([key,choices])=>inEnum(traits[key],choices)) ||
-    !householdFlags.every((key)=>traits[key]===null || typeof traits[key]==='boolean')) return null
+  const householdIssue = keyIssue(traits, household.required, 'household.')
+  if (householdIssue) return householdIssue
+  for (const [key, choices] of Object.entries(householdChoices)) {
+    const issue = enumIssue(traits[key], choices, `household.${key}`)
+    if (issue) return issue
+  }
+  for (const key of householdFlags) {
+    if (traits[key]!==null && typeof traits[key]!=='boolean') return `invalid_field:household.${key}`
+  }
 
   const originalCharges=raw.charges.map(normalizeCharge)
-  const firstRent=originalCharges.findIndex((charge)=>isRecord(charge) && charge.type==='rent' && validCharge(charge))
+  const firstRent=originalCharges.findIndex((charge)=>isRecord(charge) && charge.type==='rent' && !chargeIssue(charge))
   const charges:unknown[]=[]
   const chargeIndices=new Map<number,number>()
   const uncertainty=boundedSnippets(raw.uncertainty)
@@ -184,7 +209,8 @@ function review(content:string|null) {
       else if (charge.state==='zero') uncertainty.push('Additional zero rent in source')
       continue
     }
-    if (!validCharge(charge)) return null
+    const issue = chargeIssue(charge)
+    if (issue) return issue
     chargeIndices.set(index,charges.length)
     charges.push(charge)
   }
@@ -236,8 +262,7 @@ function openCodeRetryAfter(header: string | null) {
 
 type ExtractionImage = {bytes:Uint8Array;mime:ObjectRef['mime']}
 
-function openAIRequest(config: ImportSettings, text: string, image?: ExtractionImage) {
-  const model=config.openAIModel || 'gpt-6-luna'
+function openAIRequest(model: string, text: string, image?: ExtractionImage) {
   return {
     model,store:false,max_output_tokens:1400,
     ...(/^gpt-4/i.test(model) && {temperature:0}),
@@ -256,6 +281,13 @@ export async function extractProvider(config:ImportSettings,text:string,image?:E
   const openCodeKey = image ? undefined : config.openCodeKey
   const openCodeBaseUrl = config.openCodeBaseUrl || 'https://opencode.ai/inference/go/openai/v1'
   const url = openCodeKey ? openCodeBaseUrl.replace(/\/+$/, '') + '/chat/completions' : 'https://api.openai.com/v1/responses'
+  const provider = openCodeKey ? 'opencode' : 'openai'
+  const model = openCodeKey ? config.openCodeModel || 'deepseek-v4.1-flash' : config.openAIModel || 'gpt-6-luna'
+  const unusable = (reason: string, finishReason: string | null, usage: Record<string, unknown> | null) => ({
+    state: 'unusable',
+    diagnostic: { reason, provider, model, finish_reason: finishReason },
+    usage,
+  } as const)
   text=text.normalize('NFKC')
   const options: RequestInit = {
     method:'POST',
@@ -265,10 +297,10 @@ export async function extractProvider(config:ImportSettings,text:string,image?:E
     },
     signal:AbortSignal.timeout(24_000),
     body:JSON.stringify(openCodeKey ? {
-      model:config.openCodeModel || 'deepseek-v4.1-flash',
+      model,
       messages:[{role:'system',content:openCodeInstructions},{role:'user',content:text}],
       temperature:0,max_tokens:1800,reasoning_effort:'none',response_format:{type:'json_object'},
-    } : openAIRequest(config,text,image)),
+    } : openAIRequest(model,text,image)),
   }
   let response:Response
   try {
@@ -308,13 +340,24 @@ export async function extractProvider(config:ImportSettings,text:string,image?:E
   } catch (cause) {
     const transport = timeoutOrAbort(cause) ?? (cause instanceof TypeError ? 'NetworkError' : undefined)
     if (transport) return {state:'ambiguous',transport,status:response.status} as const
-    return {state:'unusable'} as const
+    return unusable('response_json_parse', null, null)
   }
+  const usage = isRecord(body) && isRecord(body.usage) ? body.usage : null
+  const choice: unknown = isRecord(body) && Array.isArray(body.choices) ? body.choices[0] : null
+  const rawFinish = openCodeKey ? (isRecord(choice) ? choice.finish_reason : null) : (isRecord(body) ? body.status : null)
+  const knownFinishes = openCodeKey ? ['stop','length','content_filter','tool_calls','function_call']
+    : ['completed','incomplete','failed','cancelled','in_progress','queued']
+  const finish = rawFinish == null ? null :
+    typeof rawFinish === 'string' && knownFinishes.includes(rawFinish) ? rawFinish : 'unknown'
+  if (finish !== null && finish !== (openCodeKey ? 'stop' : 'completed')) return unusable('finish_reason', finish, usage)
+  const content = openCodeKey ? readChatOutput(choice) : readOutput(body)
+  if (!content?.trim()) return unusable('empty_content', finish, usage)
+  let raw: unknown
   try {
-    const value=review(openCodeKey ? readChatOutput(body) : readOutput(body))
-    const usage=isRecord(body) && isRecord(body.usage) ? body.usage : null
-    return value ? {state:'completed',result:value,usage} as const : {state:'unusable',usage} as const
+    raw = JSON.parse(content)
   } catch {
-    return {state:'unusable'} as const
+    return unusable('json_parse', finish, usage)
   }
+  const result = review(raw)
+  return typeof result === 'string' ? unusable(result, finish, usage) : {state:'completed',result,usage} as const
 }

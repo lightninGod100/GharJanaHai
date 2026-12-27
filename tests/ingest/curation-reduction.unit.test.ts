@@ -358,6 +358,24 @@ it('uses the stored category before republishing a pending split rent', async ()
   ])
 })
 
+it('keeps a legacy low-rent whole flat pending while allowing the same rent for a room', async () => {
+  const row = {
+    version: '1:1', raw_text: '2 BHK in Kharadi. Rent: ₹1,200',
+    posted_at: new Date().toISOString(), rent: 1200, flags: ['rent_unconfirmed'], source_kind: 'chrome_push',
+    canonical_url: 'https://www.facebook.com/groups/a/posts/b',
+  }
+  const rpc = vi.fn<(name: string, params?: object) => Promise<unknown>>(async name => name === 'ingest_pending_recheck_batch'
+    ? [{ ...row, category: 'flat', id: 'flat' }, { ...row, category: 'room', id: 'room' }]
+    : 'published')
+  const fetcher = vi.fn<typeof fetch>(async () => Response.json({ results: [{ flagged: false }] }))
+
+  await expect(recheckPendingIngest(rpc, 'all', null, 'key', fetcher))
+    .resolves.toMatchObject({ published: 1, kept_pending: 1, failed: 0 })
+  expect(rpc.mock.calls.slice(1).map(([, params]) => params)).toEqual([
+    { p_item: 'room', p_version: '1:1', p_posted_at: row.posted_at, p_rent: 1200 },
+  ])
+})
+
 it('screens, dismisses, preserves human review and isolates errors across a pending page', async () => {
   const defaults = {
     version: '1:1', raw_text: 'Flat for rent, \u20b942 ,000', posted_at: null, seen_at: new Date().toISOString(),
@@ -555,6 +573,15 @@ describe('sale-only ingest', () => {
     })
     expect(item).toMatchObject({ stage: 'queued', would_auto_publish: false })
     expect(item.flags).toContain('rent_unconfirmed')
+  })
+
+  it('holds a full 2 BHK with a source-confirmed rent of 1.20k without increasing it', async () => {
+    const item = await capture('2 BHK flat for rent in Kharadi. Rent: 1.20k', true, {
+      ...portalRental, charges: [{ type: 'rent', state: 'amount', amount_inr: 1200 }],
+    })
+    expect(item).toMatchObject({ stage: 'queued', rent_inr: 1200, would_auto_publish: false })
+    expect(item.flags).toContain('rent_below_layout_minimum')
+    expect(item.flags).not.toContain('rent_unconfirmed')
   })
 
   it('keeps a detailed ambiguous offer pending when extraction omitted the rent', async () => {

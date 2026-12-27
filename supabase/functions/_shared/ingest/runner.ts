@@ -12,7 +12,7 @@ import { fetchRentMeUpBackfillDetail, inPublishWindow } from './rentmeup-backfil
 import { collectRentMeUpBangalore, type RentMeUpArchiveStore } from './rentmeup-bangalore.ts'
 import { scoreRentRichness } from './richness.ts'
 import {
-  bhkFromText, explicitlyOffersRentalAlongsideSale, extractIndianPhones, hmacHex, inferSeekerMode, isCommercialPortalListing, isFlatmateOffer, isPublishableRent, isRentalRelevant, layoutLabel,
+  bhkFromText, explicitlyOffersRentalAlongsideSale, extractIndianPhones, hasImplausiblyLowFlatRent, hmacHex, inferSeekerMode, isCommercialPortalListing, isFlatmateOffer, isPublishableRent, isRentalRelevant, layoutLabel,
   matchLocality, normText, parseSourceRent, redactPhones, sourceRentEvidence,
   safetyFlags, sha256Hex, shouldSkipSocialRental, type Locality,
 } from './normalize.ts'
@@ -217,6 +217,12 @@ function countUsage(usage: unknown, key: string) {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 && value <= 1_000_000 ? value : 0
 }
 
+function extractionTokens(usage: unknown) {
+  return countUsage(usage, 'total_tokens') ||
+    countUsage(usage, 'input_tokens') + countUsage(usage, 'output_tokens') ||
+    countUsage(usage, 'prompt_tokens') + countUsage(usage, 'completion_tokens')
+}
+
 function getRent(charges: readonly unknown[]) {
   for (const charge of charges) {
     if (!isRecord(charge) || charge.type !== 'rent') continue
@@ -282,6 +288,9 @@ function releaseIngestWriteRpc() {
 
 const publishableFlags = ['broker', 'date_estimated', 'rent_on_request']
 export const dailyLlmBudgetExhausted = 'Ingest LLM daily budget exhausted'
+
+const openAIRetryHistory = new Set<string>()
+const openAIRetryHistoryLimit = 4096
 
 export function createIngestProcessor(config: IngestConfig) {
   const send = config.backendFetch ?? fetch
@@ -471,9 +480,8 @@ export function createIngestProcessor(config: IngestConfig) {
       }
       llmPauseSignal?.throwIfAborted()
       stats.llm_calls++
-      const output = await extractProvider({
-        ...config, publishableKey: '', providerFetch,
-      }, rawText)
+      const providerConfig = { ...config, publishableKey: '', providerFetch }
+      let output = await extractProvider(providerConfig, rawText)
       if (output.state === 'ambiguous' || output.state === 'confirmed_failure') {
         budgetSignal?.throwIfAborted()
         const details = output.state === 'ambiguous' ? { transport: output.transport, status: output.status }
@@ -487,11 +495,38 @@ export function createIngestProcessor(config: IngestConfig) {
           retryable: output.state === 'ambiguous' || output.retryable,
         }
       }
-      const tokens = countUsage(output.usage, 'total_tokens') ||
-        countUsage(output.usage, 'input_tokens') + countUsage(output.usage, 'output_tokens') ||
-        countUsage(output.usage, 'prompt_tokens') + countUsage(output.usage, 'completion_tokens')
+      let tokens = extractionTokens(output.usage)
+      if (output.state === 'unusable') {
+        const diagnostic = output.diagnostic
+        let retryAttempted = false
+        if (diagnostic.provider === 'opencode' && config.openAIKey && textHash &&
+          !llmPauseSignal?.aborted && !budgetSignal?.aborted && !openAIRetryHistory.has(textHash)) {
+          // Claim the normalized-text hash before awaiting the budget RPC, so concurrent captures share the limit.
+          openAIRetryHistory.add(textHash)
+          const oldest = openAIRetryHistory.values().next().value
+          if (openAIRetryHistory.size > openAIRetryHistoryLimit && oldest) openAIRetryHistory.delete(oldest)
+          try {
+            if (await rpc('ingest_reserve_budget', { p_scope: 'ingest_llm', p_count: 1 }) === true &&
+              !llmPauseSignal?.aborted && !budgetSignal?.aborted) {
+              retryAttempted = true
+              stats.llm_calls++
+              const retry = await extractProvider({ ...providerConfig, openCodeKey: undefined }, rawText)
+              if ('usage' in retry) tokens += extractionTokens(retry.usage)
+              if (retry.state === 'completed') output = retry
+            }
+          } finally {
+            if (!retryAttempted) openAIRetryHistory.delete(textHash)
+          }
+        }
+        usage = {
+          total_tokens: tokens,
+          extraction_diagnostic: diagnostic,
+          openai_retry_attempted: retryAttempted,
+          ...(retryAttempted && { openai_retry_succeeded: output.state === 'completed' }),
+        }
+        console.warn('Ingest extraction unusable', usage)
+      } else usage = { total_tokens: tokens }
       stats.llm_tokens += tokens
-      usage = { total_tokens: tokens }
       if (output.state === 'unusable') return save('failed', { usage, flags: ['extraction_unusable'] })
       extraction = extractionFrom(output.result, text)
     }
@@ -560,6 +595,10 @@ export function createIngestProcessor(config: IngestConfig) {
       ]
     }
     const rent = getRent(extraction.charges)
+    const bhk = extraction.bhk ?? bhkFromText(text)
+    if (hasImplausiblyLowFlatRent(extractedRent, category, bhk) || hasImplausiblyLowFlatRent(rent, category, bhk)) {
+      flags.push('rent_below_layout_minimum')
+    }
     const richness = rent === null ? scoreRentRichness(extraction, text, rawText, {
       precision: pin.precision, hasPhotos: Boolean(candidate.photo_urls?.length),
       hasPhone: phones.length > 0 || check.has_phone === true, isBroker: flags.includes('broker'),

@@ -38,12 +38,13 @@ function latch() {
 }
 
 function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, healed,
-  checkItem, reserve, rateLimitPhoto, extractionResponse, wanted }: {
+  checkItem, reserve, rateLimitPhoto, extractionResponse, wanted, malformedPrimary, withOpenAI = true }: {
   duplicates?: number; photoFailure?: 'download' | 'quality' | 'attach'; extractedRent?: number
   duplicateCheck?: object; healed?: object
   checkItem?: (externalId: string) => Promise<Response>; reserve?: () => Promise<Response>
   rateLimitPhoto?: 'moderation' | 'scoring'
   extractionResponse?: () => Response; wanted?: boolean
+  malformedPrimary?: boolean; withOpenAI?: boolean
 } = {}) {
   let inbox: Record<string, unknown>[] = []
   let photoRateLimited = false
@@ -106,6 +107,10 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
   })
   const providerFetch = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input)
+    if (url.startsWith('https://opencode.ai/')) return Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: '{"phone":"9876543210"' } }],
+      usage: { prompt_tokens: 32, completion_tokens: 8 },
+    })
     if ((roomScores.has(url) || [gateUrl, flyerUrl, duplicateUrl].includes(url)) && photoFailure !== 'download') {
       candidateUrl = url
       const image = jpeg.slice()
@@ -135,6 +140,7 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
         post_intent: wanted || body.includes('Looking for a 1 BHK') ? 'wanted_seeker' : 'rent_offer', category: isPg ? 'pg' : 'flat', locality: null,
         rent_basis: isPg ? 'bed' : 'flat',
         title: null, city: 'Pune', society: null, phone: null,
+        supporting_snippets: [], uncertainty: [], charge_evidence: [],
         charges: rent ? [{
           type: 'rent', state: 'amount', amount_inr: rent, due: 'monthly',
           multiplier_months: null, multiplier_basis: null, first_payment_at_signing: null,
@@ -146,13 +152,14 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
       }
       return Response.json({ status: 'completed', output: [{ type: 'message', content: [
         { type: 'output_text', text: JSON.stringify(extraction) },
-      ] }] })
+      ] }], usage: { input_tokens: 40, output_tokens: 20 } })
     }
     return new Response('Forbidden', { status: 403 })
   })
   const handler = createChromePushHandler({
     url: 'https://backend.example', serviceKey: 'service', phonePepper: 'pepper',
-    invocationSecret: secret, backendFetch, providerFetch, autoPublish: true, openAIKey: 'key',
+    invocationSecret: secret, backendFetch, providerFetch, autoPublish: true,
+    openAIKey: withOpenAI ? 'key' : undefined, openCodeKey: malformedPrimary ? 'opencode' : undefined,
   })
   const post = (posts: unknown[], headers: Record<string, string> = { 'x-ingest-secret': secret }, city?: string) =>
     handler(new Request('https://edge.example', { method: 'POST', headers, body: JSON.stringify({ posts, city }) }))
@@ -162,6 +169,53 @@ function setup({ duplicates = 0, photoFailure, extractedRent, duplicateCheck, he
 }
 
 describe('chrome push', () => {
+  const primaryDiagnostic = {
+    reason: 'json_parse', provider: 'opencode', model: 'deepseek-v4.1-flash', finish_reason: 'stop',
+  }
+
+  it('recovers a capture once with strict OpenAI and skips the retry for the same normalized text', async () => {
+    const { post, drain, backendFetch, providerFetch } = setup({ malformedPrimary: true })
+    const readSaves = () => backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/ingest_save_item'))
+      .map(([, init]) => JSON.parse(String(init?.body)).p_item)
+    await post([{ ...facebookOffer, postedAt: now() }])
+    expect(await (await drain()).json()).toMatchObject({ published: 1, errors: 0 })
+    expect(readSaves()[0]).toMatchObject({ stage: 'queued', rent_inr: 23000, usage: {
+      total_tokens: 100, extraction_diagnostic: primaryDiagnostic,
+      openai_retry_attempted: true, openai_retry_succeeded: true,
+    } })
+    await post([{ ...facebookOffer, url: facebookOffer.url.replace('123', '124'),
+      text: facebookOffer.text.toUpperCase() + '!', postedAt: now() }])
+    expect(await (await drain()).json()).toMatchObject({ errors: 1 })
+    expect(readSaves()[1]).toMatchObject({ stage: 'failed', flags: ['extraction_unusable'], usage: {
+      total_tokens: 40, extraction_diagnostic: primaryDiagnostic, openai_retry_attempted: false,
+    } })
+    expect(readSaves()[1].norm_text).toBe(readSaves()[0].norm_text)
+    expect(readSaves()[1].usage).not.toHaveProperty('openai_retry_succeeded')
+    const openAI = providerFetch.mock.calls.filter(([url]) => String(url).endsWith('/responses'))
+    expect(openAI).toHaveLength(1)
+    expect(JSON.parse(String(openAI[0]?.[1]?.body)).text.format).toMatchObject({ type: 'json_schema', strict: true })
+    const reservations = backendFetch.mock.calls.filter(([url, init]) => String(url).endsWith('/ingest_reserve_budget') &&
+      JSON.parse(String(init?.body)).p_scope === 'ingest_llm')
+    expect(reservations).toHaveLength(3)
+  })
+
+  it.each([
+    ['unconfigured', false, undefined],
+    ['malformed', true, () => Response.json({ status: 'completed', output: [] })],
+    ['HTTP failure', true, () => new Response(null, { status: 503 })],
+  ] as const)('persists the primary diagnostic when OpenAI is %s', async (label, withOpenAI, extractionResponse) => {
+    const { post, drain, backendFetch, providerFetch } = setup({ malformedPrimary: true, withOpenAI, extractionResponse })
+    await post([{ ...facebookOffer, text: `${facebookOffer.text} Fixture ${label}`, postedAt: now() }])
+    expect(await (await drain()).json()).toMatchObject({ errors: 1, deferred: 0 })
+    const save = backendFetch.mock.calls.find(([url]) => String(url).endsWith('/ingest_save_item'))
+    const item = JSON.parse(String(save?.[1]?.body)).p_item
+    expect(item).toMatchObject({ stage: 'failed', flags: ['extraction_unusable'] })
+    expect(item.usage).toEqual({ total_tokens: 40, extraction_diagnostic: primaryDiagnostic,
+      openai_retry_attempted: withOpenAI, ...(withOpenAI && { openai_retry_succeeded: false }),
+    })
+    expect(providerFetch).toHaveBeenCalledTimes(withOpenAI ? 2 : 1)
+  })
+
   it.each([429, 503, null, 200])('defers a temporary OpenAI failure (%s) with diagnostic context', async status => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     try {

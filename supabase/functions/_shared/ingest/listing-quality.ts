@@ -2,7 +2,7 @@ import { isRecord } from '../import-gateway.ts'
 import { r2PhotoURL } from '../ingested-photo-url.ts'
 import { moderateImage, moderateListingText } from '../photo-guard.ts'
 import { parseRentMeUpDetail, rentMeUpListingLink, telegramMessage } from './connectors.ts'
-import { hasResidentialFlatOffer, isCommercialPortalListing, isPublishableRent, marathiRent, noBrokerJunk, parseSourceRent, redactPhones, saleEvidence, safetyFlags } from './normalize.ts'
+import { bhkFromText, hasImplausiblyLowFlatRent, isCommercialPortalListing, isPublishableRent, marathiRent, noBrokerJunk, parseSourceRent, redactPhones, saleEvidence, safetyFlags } from './normalize.ts'
 
 export { saleEvidence } from './normalize.ts'
 
@@ -121,7 +121,7 @@ export async function probeListing(value: string, fetcher: typeof fetch = fetch,
     }
     const telegramText = text ? text + '\n' + storedText : ''
     const verifiedRental = rental.test(text) || (noBroker && noBrokerPg.test(headline)) ||
-      (telegram && (/\brent\b/i.test(telegramText) || marathiRent.test(telegramText)))
+      (telegram && (/\brent\b/i.test(telegramText) || marathiRent.test(telegramText.replace(/\uFE0F/g, ''))))
     return { reason: null, verifiedRental, retry: !text.trim() || (noBroker && !verifiedRental),
       destination: null, postedAt: explicitPostingDate(html, url) }
   } catch {
@@ -177,11 +177,12 @@ export async function recheckPendingIngest(
     const knownRent = typeof rent === 'number' ? rent : null
     const host = new URL(url).hostname
     if (noBrokerHost.test(host) && noBrokerJunk(text, url, knownRent)) return apply({ p_dismiss_reason: 'recheck_nobroker_junk' })
-    if (isCommercialPortalListing(text, url) && !hasResidentialFlatOffer(text)) return apply({ p_dismiss_reason: 'recheck_commercial' })
+    if (isCommercialPortalListing(text, url)) return apply({ p_dismiss_reason: 'recheck_commercial' })
     if (saleEvidence(text)) return 'kept_pending'
 
     const parsedRent = parseSourceRent(text, knownRent, typeof category === 'string' ? category : null)
     if ((knownRent !== null && knownRent > 500000) || !isPublishableRent(parsedRent)) return 'kept_pending'
+    if (hasImplausiblyLowFlatRent(parsedRent, category, bhkFromText(text))) return 'kept_pending'
     if (knownRent !== null && parsedRent !== knownRent) return 'kept_pending'
     if (flags.includes('source_unverified') && kind !== 'tg_channel' && kind !== 'portal_search') return 'kept_pending'
     // The extension captured the post directly. Server probes can hit a login wall.
