@@ -1,3 +1,4 @@
+import { ErrorState } from '../components/ui/ErrorState'
 import { useState, type FormEvent } from 'react'
 import { Navbar } from '../components/Navbar'
 import { Link } from 'react-router-dom'
@@ -85,7 +86,7 @@ export function Waitlist() {
               <input key={contactType} id="waitlist-contact" name="contact" type={contactType === 'email' ? 'email' : 'tel'}
                 autoComplete={contactType === 'email' ? 'email' : 'tel'} required maxLength={254}/>
             </div>
-            {error && <p role="alert">{error}</p>}
+            {error && <ErrorState size="inline" kind="inline" title={error} />}
             <button className="ed-page-button ed-page-button-primary" disabled={state === 'sending'}>
               {state === 'sending' ? 'Joining…' : 'Join waitlist'}
             </button>

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { BuddyAvatar, BuddyModeBadge, useBuddies } from '../home/People'
+import { ErrorState } from '../components/ui/ErrorState'
 import { cities, cityConfigs, type CitySlug } from '../cities'
 import { HuntAccess } from '../hunt/Hunt'
 import { formatBuddyBudget, mySearchBuddies, postSearchBuddy, type BuddyInput, type SeekerMode } from './data'
@@ -479,9 +480,11 @@ function PostSearch({ owner }: { owner: string }) {
                   </li>)}</ul>
                 </div>
                 <div className="rail-panel" id="panel-peek" role="tabpanel" aria-labelledby="tab-peek" aria-hidden={tab !== 'peek'} inert={tab !== 'peek'}>
-                  <p className="peek-note">{buddies.isError ? city.name + ' searches could not be loaded.' : buddies.isPending ? 'Loading ' + city.name + ' searches…'
+                  {buddies.isError ? <ErrorState size="inline" kind="load" title={city.name + ' searches could not be loaded.'}
+                    onRetry={() => void buddies.refetch()} retrying={buddies.isFetching} />
+                    : <p className="peek-note">{buddies.isPending ? 'Loading ' + city.name + ' searches…'
                     : !peers.length ? 'No active ' + city.name + ' searches to compare yet.' : peers.some(peer => peer.overlap)
-                      ? 'Highlighted localities overlap with your current picks.' : 'Pick localities to highlight overlap with active searches.'}</p>
+                      ? 'Highlighted localities overlap with your current picks.' : 'Pick localities to highlight overlap with active searches.'}</p>}
                   <div className="peek-list">{peers.map(({ buddy }) => <div className="peek-card" key={buddy.id}>
                     <div className="peek-top"><strong>{buddy.display_name}</strong><span>{formatBuddyBudget(buddy)}</span></div>
                     <p className="peek-bio">{buddy.role_blurb}</p>
@@ -491,7 +494,7 @@ function PostSearch({ owner }: { owner: string }) {
               </div>
             </div>
             <div className="cta-foot">
-              {publish.isError && <p className="form-alert" role="alert">Could not publish your flat search. Please try again.</p>}
+              {publish.isError && <ErrorState size="inline" kind="inline" title="Could not publish your flat search. Please try again." />}
               <button type="submit" className="btn dark lg" disabled={publish.isPending}>{publish.isPending ? 'Publishing…' : 'Publish flat search →'}</button>
               <div className="cta-meta"><span>Active 30 days · Hidden contact</span><Link to="/requests">Manage my searches (/requests)</Link></div>
             </div>

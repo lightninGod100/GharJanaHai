@@ -1,3 +1,4 @@
+import { ErrorState } from '../components/ui/ErrorState'
 import { Bone, Repeat } from '../components/Skeleton'
 import { formatBhk, formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState, type MouseEvent } from 'react'
@@ -139,7 +140,9 @@ export function Featured({city, query, onOpen}: {city: CityConfig; query: UseQue
       </Link>}
     </div></div>
     <button className="car-arrow car-next" hidden={current >= max} onClick={() => step(1)} aria-label="More properties">→</button>
-    {query.isError && <p className="empty" role="alert">Homes could not be loaded.</p>}
+    {query.isError && <ErrorState size="panel" kind="load" icon="house" title="Featured homes couldn’t load."
+      description="Try loading this section again, or head to Explore to browse listings."
+      onRetry={() => void query.refetch()} retrying={query.isFetching} />}
   </div>
 }
 
@@ -184,7 +187,10 @@ export function Flatmates({query}: {query: ReturnType<typeof useFlatmates>}) {
           <Link className="room-action" to={'/listing/' + card.id}>View home</Link>
         </div>
       </article>)}
-      {!filtered(gender).length && <p>{query.isError ? 'Rooms could not be loaded.' : 'No matching rooms.'}</p>}
+      {!filtered(gender).length && (query.isError
+        ? <ErrorState size="panel" kind="load" icon="house" title="Rooms could not be loaded."
+          onRetry={() => void query.refetch()} retrying={query.isFetching} />
+        : <p>No matching rooms.</p>)}
     </div>}
       <div className="fm-footline"><Link className="fm-see-all" to={seeAllTo}>See all rooms →</Link></div>
     </div></div>

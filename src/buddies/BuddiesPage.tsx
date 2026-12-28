@@ -1,3 +1,4 @@
+import { ErrorState } from '../components/ui/ErrorState'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { Link, useSearchParams } from 'react-router-dom'
@@ -143,9 +144,9 @@ export default function BuddiesPage() {
       <section className="buddies-results" aria-label="People looking for a flat or room"
         aria-busy={buddies.isPending || buddies.isFetchingNextPage || undefined}>
         {buddies.isPending ? <Repeat n={8}><BuddyDirectoryCardSkeleton /></Repeat>
-          : buddies.isError && !buddies.data ? <div className="buddies-empty" role="alert">
-            <p>Searches could not be loaded.</p>
-            <button type="button" onClick={() => void buddies.refetch()}>Try again</button>
+          : buddies.isError && !buddies.data ? <div className="buddies-feedback">
+            <ErrorState size="panel" kind="load" title="Searches could not be loaded."
+              retryLabel="Try again" onRetry={() => void buddies.refetch()} retrying={buddies.isFetching} />
           </div>
           : visible.length ? visible.map(buddy => <BuddyDirectoryCard key={buddy.id} buddy={buddy} onConnect={connect} />)
           : <div className="buddies-empty">
@@ -153,9 +154,9 @@ export default function BuddiesPage() {
             <p>No searches match your filters.</p>
           </div>}
         {buddies.isFetchingNextPage && <Repeat n={4}><BuddyDirectoryCardSkeleton /></Repeat>}
-        {isFetchNextPageError && <div className="buddies-empty">
-          <p role="alert">More searches could not be loaded.</p>
-          <button type="button" onClick={() => void fetchNextPage({ cancelRefetch: false })}>Retry loading more searches</button>
+        {isFetchNextPageError && <div className="buddies-feedback">
+          <ErrorState size="inline" kind="load" title="More searches could not be loaded."
+            retryLabel="Retry loading more searches" onRetry={() => void fetchNextPage({ cancelRefetch: false })} />
         </div>}
       </section>
       {hasNextPage && <div ref={sentinel} className="buddies-scroll-sentinel" aria-hidden="true" />}

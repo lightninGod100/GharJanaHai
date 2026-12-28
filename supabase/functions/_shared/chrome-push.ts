@@ -36,8 +36,18 @@ const accessLabels = {
   facebook: 'Facebook group post',
   wa_channel: 'Channel post',
 }
+type BackfillCandidate = {
+  listing_id: string
+  platform: string
+  photos: string[]
+  seen_at: string
+}
 type InboxItem = NonNullable<Awaited<ReturnType<typeof normalizePost>>> & {
   id: string; attempts: number; claimed_at: string; created_at?: string
+}
+
+function withinBudget(signal: AbortSignal, requestSignal?: AbortSignal | null) {
+  return requestSignal ? AbortSignal.any([requestSignal, signal]) : signal
 }
 
 function captureSort(value: unknown) {
@@ -183,6 +193,72 @@ export function createChromePushHandler(config: IngestConfig & { r2?: R2Config }
   const { rpc, loadLocalities, processCandidate, externalFetch } = createIngestProcessor(config)
   const reply = (data: object, status: number) => Response.json(data, { status, headers: cors })
 
+  function capturedPhotoAttacher(signal: AbortSignal, photoSignal = signal) {
+    const providerFetch: typeof fetch = (input, init) =>
+      externalFetch(input, { ...init, signal: withinBudget(photoSignal, init?.signal) })
+    const photoFetch: typeof fetch = async (input, init) => {
+      photoSignal.throwIfAborted()
+      const response = await providerFetch(input, init)
+      if (response.status !== 429) return response
+      await response.body?.cancel().catch(() => {})
+      await new Promise(resolve => setTimeout(resolve, 1_000 + Math.random() * 1_000))
+      withinBudget(photoSignal, init?.signal).throwIfAborted()
+      return providerFetch(input, init)
+    }
+    const backendFetch = config.backendFetch ?? fetch
+    const { attachPhoto } = createIngestedPhotoStorage(config, (name, args) => rpc(name, args, signal),
+      (input, init) => backendFetch(input, init?.method === 'DELETE' ? init : { ...init, signal: withinBudget(signal, init?.signal) }))
+
+    return async function attachCapturedPhoto(item: { platform: string; photos: string[] }, listingId: string, openAIKey: string) {
+      const warn = () => console.warn('Chrome push photo attempt failed', { listingId, platform: item.platform })
+      const selected = await selectIngestedPhotos(item.photos, {
+        download: url => downloadPhoto(url, providerFetch, capturePhotoHosts),
+        openAIKey, fetcher: photoFetch, signal: photoSignal, onError: warn,
+        onScoringFallback: () => console.warn('Chrome push photo scoring unavailable', { listingId, platform: item.platform }),
+      })
+      let attached = 0
+      try {
+        for (const [position, { url, photo, score }] of selected.entries()) {
+          if (photoSignal.aborted) break
+          await attachPhoto(listingId, item.platform, url, photo, score, position)
+          attached++
+        }
+      } catch {
+        warn()
+      }
+      return attached
+    }
+  }
+
+  async function backfillChromePhotos(limit: number, after: string | null, afterListingId: string | null, openAIKey: string) {
+    const signal = AbortSignal.timeout(75_000)
+    const candidates = await rpc('ingest_chrome_photo_backfill_candidates', {
+      p_limit: limit, p_after: after, p_after_listing_id: afterListingId,
+    }, signal) as BackfillCandidate[]
+    const attachCapturedPhoto = capturedPhotoAttacher(signal)
+    let scanned = 0
+    let listingsEnriched = 0
+    let photosAttached = 0
+    async function worker() {
+      while (scanned < candidates.length && !signal.aborted) {
+        const candidate = candidates[scanned++]!
+        const attached = await attachCapturedPhoto(candidate, candidate.listing_id, openAIKey)
+        if (attached > 0) listingsEnriched++
+        photosAttached += attached
+      }
+    }
+    await Promise.all(Array.from({ length: Math.min(3, candidates.length) }, worker))
+    const done = scanned === candidates.length && candidates.length < limit
+    const cursor = !done && scanned > 0 ? candidates[scanned - 1] : undefined
+    return {
+      scanned, listings_enriched: listingsEnriched, photos_attached: photosAttached,
+      failed_or_expired: scanned - listingsEnriched,
+      next_after_seen_at: done ? null : cursor?.seen_at ?? after,
+      next_after_listing_id: done ? null : cursor?.listing_id ?? afterListingId,
+      done,
+    }
+  }
+
   async function drain(limit: number) {
     // Leave room for Storage cleanup and reporting the final inbox outcomes.
     const signal = AbortSignal.timeout(90_000)
@@ -207,40 +283,9 @@ export function createChromePushHandler(config: IngestConfig & { r2?: R2Config }
     }
     const sources = new Map<string, Promise<unknown>>()
     const stats = { llm_calls: 0, llm_tokens: 0, geocode_calls: 0 }
-    const withinDrain = (requestSignal?: AbortSignal | null) =>
-      requestSignal ? AbortSignal.any([requestSignal, signal]) : signal
-    const providerFetch: typeof fetch = (input, init) => externalFetch(input, { ...init, signal: withinDrain(init?.signal) })
-    const photoFetch: typeof fetch = async (input, init) => {
-      llmPause.signal.throwIfAborted()
-      const response = await providerFetch(input, init)
-      if (response.status !== 429) return response
-      await response.body?.cancel().catch(() => {})
-      await new Promise(resolve => setTimeout(resolve, 1_000 + Math.random() * 1_000))
-      llmPause.signal.throwIfAborted()
-      withinDrain(init?.signal).throwIfAborted()
-      return providerFetch(input, init)
-    }
-    const backendFetch = config.backendFetch ?? fetch
-    const { attachPhoto } = createIngestedPhotoStorage(config, (name, args) => rpc(name, args, signal),
-      (input, init) => backendFetch(input, init?.method === 'DELETE' ? init : { ...init, signal: withinDrain(init?.signal) }))
-    const photoSignal = AbortSignal.any([signal, llmPause.signal])
-
-    async function attachCapturedPhoto(item: InboxItem, listingId: string, openAIKey: string) {
-      const warn = () => console.warn('Chrome push photo attempt failed', { listingId, platform: item.platform })
-      const selected = await selectIngestedPhotos(item.photos, {
-        download: url => downloadPhoto(url, providerFetch, capturePhotoHosts),
-        openAIKey, fetcher: photoFetch, signal: photoSignal, onError: warn,
-      })
-      try {
-        for (const [position, { url, photo, score }] of selected.entries()) {
-          if (photoSignal.aborted) break
-          await attachPhoto(listingId, item.platform, url, photo, score, position)
-          summary.photos_attached++
-        }
-      } catch {
-        warn()
-      }
-    }
+    const providerFetch: typeof fetch = (input, init) =>
+      externalFetch(input, { ...init, signal: withinBudget(signal, init?.signal) })
+    const attachCapturedPhoto = capturedPhotoAttacher(signal, AbortSignal.any([signal, llmPause.signal]))
 
     async function finish(item: InboxItem, state: string, error: string | null, count: Exclude<keyof typeof summary, 'drained' | 'photos_attached'>) {
       const finished = await rpc('finish_chrome_push_item', {
@@ -307,7 +352,7 @@ export function createChromePushHandler(config: IngestConfig & { r2?: R2Config }
           const stage = outcome.stage
           count = outcome.held ? 'held' : stage === 'published' || stage === 'queued' || stage === 'duplicate' ? stage : 'skipped'
           if (stage === 'published' && outcome.listingId && item.photos.length && config.openAIKey) {
-            await attachCapturedPhoto(item, outcome.listingId, config.openAIKey)
+            summary.photos_attached += await attachCapturedPhoto(item, outcome.listingId, config.openAIKey)
           }
         }
       } catch (cause) {
@@ -355,6 +400,27 @@ export function createChromePushHandler(config: IngestConfig & { r2?: R2Config }
         return reply(await drain(Math.min(limit, 25)), 200)
       } catch {
         return reply({ error: 'Ingest worker unavailable' }, 503)
+      }
+    }
+    if (isRecord(body) && body.action === 'backfill_chrome_photos') {
+      const limit = body.limit ?? 20
+      if (typeof limit !== 'number' || !Number.isInteger(limit) || limit < 1) {
+        return reply({ error: 'Expected a positive integer limit' }, 400)
+      }
+      const after = body.after_seen_at ?? null
+      const afterListingId = body.after_listing_id ?? null
+      if (after !== null && (typeof after !== 'string' || !postedDate(after))) {
+        return reply({ error: 'Expected an ISO timestamp for after_seen_at' }, 400)
+      }
+      if (afterListingId !== null && (after === null || typeof afterListingId !== 'string' ||
+        !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(afterListingId))) {
+        return reply({ error: 'Expected a listing UUID with after_seen_at' }, 400)
+      }
+      if (!config.openAIKey) return reply({ error: 'Ingest not configured' }, 503)
+      try {
+        return reply(await backfillChromePhotos(Math.min(limit, 40), after, afterListingId, config.openAIKey), 200)
+      } catch {
+        return reply({ error: 'Ingest photo backfill unavailable' }, 503)
       }
     }
     if (!isRecord(body) || !Array.isArray(body.posts)) return reply({ error: 'Expected a posts array' }, 400)

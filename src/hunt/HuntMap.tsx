@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { LngLatBounds, Map, Marker, NavigationControl, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
+import { ErrorState } from '../components/ui/ErrorState'
 import 'maplibre-gl/dist/maplibre-gl.css'
 
 setWorkerUrl(workerUrl)
@@ -20,6 +21,7 @@ export default function HuntMap({ pins, onPlace, plainAttribution = false }: {
   const markers = useRef<Marker[]>([])
   const [ready, setReady] = useState(false)
   const [failed, setFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => { place.current = onPlace }, [onPlace])
 
@@ -47,8 +49,8 @@ export default function HuntMap({ pins, onPlace, plainAttribution = false }: {
     map.on('webglcontextlost', fail)
     map.once('load', () => {
       window.clearTimeout(deadline)
+      setFailed(false)
       setReady(true)
-
     })
     map.on('click', ({ lngLat }) => {
       const { lng, lat } = lngLat.wrap()
@@ -62,7 +64,7 @@ export default function HuntMap({ pins, onPlace, plainAttribution = false }: {
       activeMap.current = null
       map.remove()
     }
-  }, [plainAttribution])
+  }, [attempt, plainAttribution])
 
   useEffect(() => {
     const map = activeMap.current
@@ -108,8 +110,13 @@ export default function HuntMap({ pins, onPlace, plainAttribution = false }: {
   return <div className="hunt-map" role="region" aria-label={onPlace ? 'Pin placement map' : 'Private listing map'}>
     <div className="hunt-map-canvas" ref={container} />
     {ready && plainAttribution && <small className="hunt-map-credit">OpenFreeMap · © OpenMapTiles · © OpenStreetMap contributors</small>}
-    {!ready && <p className="hunt-map-message" role="status">{failed
-      ? onPlace ? 'Map unavailable. Enter coordinates below.' : 'Map unavailable. Open a listing to see its coordinates.'
-      : 'Loading map…'}</p>}
+    {failed ? <div className="hunt-map-error"><ErrorState size="inline" kind="load" title="Map unavailable."
+      description={onPlace ? 'Enter coordinates below.' : 'Open a listing to see its coordinates.'}
+      onRetry={() => {
+        initialPins.current = pins
+        setFailed(false)
+        setAttempt(current => current + 1)
+      }} /></div>
+      : !ready && <p className="hunt-map-message" role="status">Loading map…</p>}
   </div>
 }

@@ -3,7 +3,7 @@ import { catalogPath, type CatalogRef } from '../discover/catalog'
 const key = 'gharjanahai:save-intent'
 const uuid = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'
 const uuidPattern = new RegExp(`^${uuid}$`, 'i')
-const huntPath = new RegExp(`^/(?:account|post-search|hunt(?:/(?:new|${uuid}))?|import(?:/${uuid})?|curator(?:/intake(?:/${uuid})?)?)$`, 'i')
+const huntPath = new RegExp(`^/(?:account|analytics|post-search|hunt(?:/(?:new|${uuid}))?|import(?:/${uuid})?|curator(?:/intake(?:/${uuid})?)?)$`, 'i')
 const tenantPath = /^\/(?:post|requests)$/i
 const pathnameOf = (path: string) => path.split(/[?#]/, 1)[0]?.replace(/\/+$/, '') ?? ''
 

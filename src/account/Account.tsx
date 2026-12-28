@@ -1,5 +1,6 @@
 import { cityConfigs } from '../cities'
 import { Bone, LoadingStatus } from '../components/Skeleton'
+import { ErrorState } from '../components/ui/ErrorState'
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
@@ -99,6 +100,8 @@ function AccountSettings({
             {google && <span className="astra-provider"><b aria-hidden="true">G</b> Google sign-in</span>}
             {Number.isFinite(joined.getTime()) && <small>Member since {joined.toLocaleDateString('en-IN', { month: 'long', year: 'numeric' })}</small>}
           </div>
+          {profile.avatar_url && failedAvatar === profile.avatar_url &&
+            <ErrorState size="inline" kind="inline" title="Couldn’t load your profile photo." />}
           <nav aria-label="My Hunt">
             <h3>My Hunt</h3>
             {activity.map(item => <Link key={item.to} to={item.to}>
@@ -140,8 +143,9 @@ function AccountSettings({
                 </label>
               </fieldset>
             </div>
+            {saveError && <ErrorState size="inline" kind="inline" title={saveError} />}
             <div className="astra-footer">
-              {saveError ? <small role="alert">{saveError}</small> : <small role="status">{saved ? 'Changes saved' : dirty ? 'Unsaved changes' : ''}</small>}
+              <small role="status">{saved ? 'Changes saved' : dirty ? 'Unsaved changes' : ''}</small>
               <div className="astra-actions">
                 <button type="button" disabled={!dirty || saving || deleting} onClick={onReset}>Discard</button>
                 <button className="astra-save" disabled={!dirty || saving || deleting}>{saving ? 'Saving…' : 'Save changes'}</button>
@@ -157,7 +161,7 @@ function AccountSettings({
               <label>Type DELETE to confirm
                 <input autoFocus disabled={deleting} autoComplete="off" spellCheck={false} value={confirmation} onChange={e => setConfirmation(e.target.value)} />
               </label>
-              {deleteError && <small role="alert">{deleteError}</small>}
+              {deleteError && <ErrorState size="inline" kind="inline" title={deleteError} />}
               <div className="astra-actions">
                 <button type="button" disabled={deleting} onClick={() => {
                   setConfirming(false)
@@ -280,10 +284,8 @@ export function AccountPage({ owner }: { owner: string }) {
       <div className="astra-card astra-body astra-settings" aria-busy={account.isPending || undefined}>
         {account.isPending ? <div className="skel-wave" aria-hidden="true">
           <h2><Bone w="155px" /></h2><p><Bone w="min(280px, 82%)" /></p><p><Bone w="min(220px, 68%)" /></p>
-        </div> : <>
-          <p role="alert">Couldn’t load your profile.</p>
-          <button type="button" disabled={account.isFetching} onClick={() => void account.refetch()}>Try again</button>
-        </>}
+        </div> : <ErrorState size="panel" kind="load" title="Couldn’t load your profile."
+          onRetry={() => void account.refetch()} retryLabel="Try again" retrying={account.isFetching} />}
       </div>
     </div>
   </div>

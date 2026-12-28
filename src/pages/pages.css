@@ -5,7 +5,7 @@
   }
 
   .ed-page-legal-root:scope,
-  :scope:has(.ed-page-support, .ed-page-faq) { background: #fff; }
+  :scope:has(.ed-page-support, .ed-page-faq, .ed-page-error-frame) { background: #fff; }
 
   .ed-page-frame {
     --ed-ink: #1b1814;
@@ -170,7 +170,7 @@
   .ed-page-support { grid-template-columns: minmax(0, 1fr); }
   @media (min-width: 960px) {
     .ed-page-frame:has(.ed-page-support) {
-      min-height: calc(100dvh - 64px);
+      min-height: calc(100dvh - 74px);
       padding-block: clamp(28px, 6vh, 64px) 24px;
     }
     .ed-page-support-header h1 { font-size: 40px; }
@@ -354,15 +354,12 @@
   }
   .ed-page-form [role='alert'] { color: var(--ed-sienna); }
 
-  .ed-page-lost { text-align: center; }
-  .ed-page-lost svg { display: block; width: 200px; max-width: 100%; margin: 0 auto 1.3rem; }
-  .ed-page-lost .ed-page-actions { justify-content: center; margin-top: 1.4rem; }
+  .ed-page-error-frame { padding-block: 0; }
 
   @media (max-width: 768px) {
     .ed-page-faq, .ed-page-support, .ed-page-waitlist { grid-template-columns: minmax(0, 1fr); }
     .ed-page-faq-intro { position: static; }
     .ed-page-waitlist > .ed-page-paper { order: -1; }
-    .ed-page-lost svg { width: 180px; }
   }
 
   @media (max-width: 420px) {

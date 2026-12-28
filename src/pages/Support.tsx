@@ -1,3 +1,4 @@
+import { ErrorState } from '../components/ui/ErrorState'
 import { useRef, useState, type FormEvent } from 'react'
 import { flushSync } from 'react-dom'
 import { Link } from 'react-router-dom'
@@ -151,7 +152,8 @@ export function Support() {
                   {sending ? 'Sending…' : 'Send request →'}
                 </button>
               </fieldset>
-              {error && <p role="alert">{error}{error === submissionError && <> <a href={mailto}>{email}</a>.</>}</p>}
+              {error && <ErrorState size="inline" kind="inline"
+                title={<>{error}{error === submissionError && <> <a href={mailto}>{email}</a>.</>}</>} />}
             </form>
           </>}
         </section>

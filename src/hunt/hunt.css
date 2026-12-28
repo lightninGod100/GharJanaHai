@@ -24,6 +24,7 @@
   --sienna-soft:#fbf0e4;
 }
 :scope{background:var(--bg);color:var(--ink);font:15px/1.5 'House',system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;min-height:100vh;font-variant-numeric:tabular-nums}
+:scope:has(> main > .gjh-err-page){background:#ffffff}
 *{box-sizing:border-box}
 button,input,select,textarea{font:inherit;color:inherit}
 button{cursor:pointer;border:0;background:none}
@@ -54,6 +55,7 @@ svg{flex:none}
 :scope > .wrap,
 :scope > main:not(.wrap) > :is(.hunt-panel, p[role='status']){width:var(--home-rail-width);margin-inline:auto}
 :scope > .wrap{padding-block:28px 80px}
+:scope > .wrap:has(> .gjh-err-page){padding-block:0}
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:18px}
 .eyebrow{display:flex;align-items:center;gap:9px;margin:0 0 6px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--sienna)}
 .eyebrow::before{content:'';width:18px;height:1.5px;background:var(--sienna)}

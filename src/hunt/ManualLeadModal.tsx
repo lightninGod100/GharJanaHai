@@ -1,4 +1,5 @@
 import { ErrorBoundary } from '../components/ErrorBoundary'
+import { ErrorState } from '../components/ui/ErrorState'
 import { lazyMap } from '../components/lazyMap'
 import { useLayoutEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -175,7 +176,7 @@ function ManualLeadSession({ owner, item, onClose, onSaved }: ModalProps) {
             })}</dl>
           </div>
           <footer>
-            {(failure || mutation.error) && <p role="alert">{failure || mutation.error?.message}</p>}
+            {(failure || mutation.error) && <ErrorState size="inline" kind="inline" title={failure || mutation.error?.message} />}
             <button type="submit" disabled={saving}>{saving ? 'Saving…' : 'Save listing'}</button>
             <button type="button" onClick={onClose}>Cancel</button>
           </footer>

@@ -1,3 +1,4 @@
+import { ErrorState } from '../components/ui/ErrorState'
 import { useEffect,useRef,useState } from 'react'
 import { useMutation } from '@tanstack/react-query'
 import { clearIntent,readIntent } from '../auth/intent'
@@ -53,7 +54,7 @@ function Actions({id,signedIn,ready,thirdParty,view}:Props & {signedIn:boolean;r
             <label key={kind}><input required name="kind" value={kind} type="radio"/><span>{label}</span></label>)}</div>
         <textarea aria-label="Reason or verification details" placeholder="Optional details" maxLength={500} name="reason"/>
         <button className="btn dark" disabled={!ready||report.isPending}>Send report</button>
-        {report.error&&<p role="alert">{report.error.message}</p>}
+        {report.error&&<ErrorState size="inline" kind="inline" title={report.error.message} />}
       </form>}</section>
   return <section className={view==='contact'?'contact-actions':'curation-card'} aria-label="Listing actions">
     <div className="hunt-actions">
@@ -63,7 +64,7 @@ function Actions({id,signedIn,ready,thirdParty,view}:Props & {signedIn:boolean;r
         onClick={()=>action('report')}>Report listing</button>}
     </div>
     {handle && <p><strong>{handle.channel==='whatsapp'?'social media':handle.channel}</strong> {handle.handle}</p>}
-    {reveal.error && <p role="alert">{reveal.error.message}</p>}
+    {reveal.error && <ErrorState size="inline" kind="inline" title={reveal.error.message} />}
     {open && <form className="hunt-form" onSubmit={event=>{
       event.preventDefault()
       if(!signedIn){action('report');return}
@@ -77,7 +78,7 @@ function Actions({id,signedIn,ready,thirdParty,view}:Props & {signedIn:boolean;r
       </select></label>
       <label>Reason or verification details<input name="reason" maxLength={500}/></label>
       <button className="hunt-primary" disabled={report.isPending||report.isSuccess}>Send report</button>
-      {report.error && <p role="alert">{report.error.message}</p>}
+      {report.error && <ErrorState size="inline" kind="inline" title={report.error.message} />}
       {report.isSuccess && <p role="status">Report received for review.</p>}
     </form>}
   </section>

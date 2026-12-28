@@ -55,7 +55,7 @@ export function readFilters(params:URLSearchParams): Filters {
 }
 type Change = (values:Record<string,string | null>)=>void
 type Props={city:CityConfig;children?:ReactNode;categories:Category[];locations:string[];locationSelectionLimit:number;filters:Filters;params:URLSearchParams;update:Change;clear:()=>void;hubs:Hub[];office:string;
-  onHub:(hub:Hub)=>void;onClearLocation:(includeLocalities:boolean)=>void;onPlace:()=>void;count:number;mobile:boolean;inert?:boolean}
+  onHub:(hub:Hub)=>void;onClearLocation:(includeLocalities:boolean)=>void;onPlace:()=>void;count?:number;mobile:boolean;inert?:boolean}
 export function ExploreControls({city:activeCity,categories,locations,locationSelectionLimit,filters,params,update,clear,hubs,office,onHub,onClearLocation,onPlace,count,mobile,inert,children}:Props) {
   const cities=useQuery(citySummaryOptions)
   const [locationInput,setLocationInput]=useState('')
@@ -217,7 +217,7 @@ export function ExploreControls({city:activeCity,categories,locations,locationSe
       <div className="fgroup"><h3>Move in by</h3><input className="date-in" aria-label="Move in by" type="date" value={filters.move_in_by??''} onChange={e=>update({move_in_by:e.target.value||null})}/></div>
       <div className="fgroup"><h3>House rules & comforts</h3>{Object.entries(toggles).map(([k,t])=><label className="tgl" key={k}>{t}<input type="checkbox" checked={params.get(k)==='true'} onChange={e=>update({[k]:e.target.checked?'true':null})}/><span className="track"/></label>)}</div>
       <div className="honest"><Icon name="info"/>Strict filters only show listings with confirmed details.</div></div>
-      <div className="dr-foot"><button className="btn text" onClick={()=>{clear();setMin('');setMax('');setError('')}}>Clear all</button><span className="grow"/><button className="btn dark" onClick={close}>Show {count} homes</button></div></div></>:
+      <div className="dr-foot"><button className="btn text" onClick={()=>{clear();setMin('');setMax('');setError('')}}>Clear all</button><span className="grow"/><button className="btn dark" onClick={close}>{count === undefined ? 'Show homes' : `Show ${count} homes`}</button></div></div></>:
       pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} inert={inert} className={'pop'+(pop==='office'?' location-pop':'')} role="dialog"
       aria-label={pop==='office'?'Location':pop} style={pop==='office'?{...pos,'--location-top':pos.top+'px'} as CSSProperties:pos}>
       {pop==='city'&&<><h4>Cities</h4>{cities.data?.map(c=><Link key={c.slug} className="city-row"

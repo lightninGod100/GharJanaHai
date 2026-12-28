@@ -10,11 +10,17 @@ import { curationKey, getIncompleteIngest, getQueue, isCurator, reportOptions, r
 import { categoryLabel, fetchedLabel, flagLabel, httpsUrl, postedLabel, rentLabel } from './presentation'
 import { ReviewDialog } from './ReviewDialog'
 import './curation.css'
+import { ErrorState } from '../components/ui/ErrorState'
 
 export function CuratorOnly({owner,children}:{owner:string;children:ReactNode}) {
   const role=useQuery({queryKey:['hunt',owner,'curator-role'],queryFn:({signal})=>isCurator(signal),retry:false})
   if (role.isPending) return <p role="status">Checking curator access&#8230;</p>
-  if (!role.data) return <section className="hunt-panel"><h1>Curator access required</h1><Link to="/hunt">Back to My Hunt</Link></section>
+  if (role.isError) return <ErrorState size="page" kind="load" title={<>Couldn't <em>verify access</em></>}
+    description="Try again to check your curator access." onRetry={() => void role.refetch()} retrying={role.isFetching}
+    secondary={{ label: 'Back to My Hunt', to: '/hunt' }} />
+  if (role.data !== true) return <ErrorState size="page" kind="access" title={<><em>Curator access</em> required</>}
+    description="This page is restricted to curators."
+    primary={{ label: 'Back to My Hunt', to: '/hunt' }} secondary={{ label: 'Back to Explore', to: '/explore' }} />
   return <>{children}</>
 }
 
@@ -184,7 +190,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
       <LoadingStatus>Loading listings…</LoadingStatus>}
     {mainTab && <section className="curation-results" aria-label={tabs[tab]} aria-busy={queue.isPending || undefined}>
       {queue.isPending && <PendingRows count={6} />}
-      {queue.isError && !isFetchNextPageError && <QueueError retry={() => void queue.refetch()}/>}
+      {queue.isError && !isFetchNextPageError && <QueueError retry={() => void queue.refetch()} retrying={queue.isRefetching}/>}
       {queue.isSuccess && items.length === 0 && <EmptyQueue clear={activeFilters ? clear : undefined}/>}
       {items.map(item => <QueueRow key={item.id} item={item} open={() => setSelection(item)}/>)}
       {hasNextPage && <div ref={sentinel} className="curation-sentinel" aria-hidden="true"/>}
@@ -193,7 +199,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
     </section>}
     {tab === 'incomplete' && <section className="curation-results" aria-label="Incomplete imports" aria-busy={incomplete.isPending || undefined}>
       {incomplete.isPending && <PendingRows count={6} />}
-      {incomplete.isError && <QueueError retry={() => void incomplete.refetch()}/>}
+      {incomplete.isError && <QueueError retry={() => void incomplete.refetch()} retrying={incomplete.isFetching}/>}
       {incomplete.data?.items.length === 0 && <EmptyQueue/>}
       {incomplete.data?.items.map(item => {
         const url = httpsUrl(item.canonical_url)
@@ -261,10 +267,9 @@ function EmptyQueue({ clear }: { clear?: () => void }) {
   </div>
 }
 
-function QueueError({ retry }: { retry: () => void }) {
-  return <div className="curation-error" role="alert">
-    Could not load this queue. <button className="hunt-secondary" type="button" onClick={retry}>Try again</button>
-  </div>
+function QueueError({ retry, retrying }: { retry: () => void; retrying?: boolean }) {
+  return <ErrorState size="panel" kind="load" title="Could not load this queue."
+    onRetry={retry} retryLabel="Try again" retrying={retrying} />
 }
 
 export function ListingReports({ owner, showState = false, includeTest, city, sort }: {
@@ -302,7 +307,7 @@ export function ListingReports({ owner, showState = false, includeTest, city, so
     <LoadingStatus>Loading listing reports…</LoadingStatus>
     <div className="curation-results" aria-busy="true"><PendingRows count={6} /></div>
   </>
-  if (showState && reports.isError) return <QueueError retry={() => void reports.refetch()}/>
+  if (showState && reports.isError) return <QueueError retry={() => void reports.refetch()} retrying={reports.isFetching}/>
   if (!reports.data?.items.length) return showState ? <EmptyQueue/> : null
 
   return <section className="hunt-panel curation-card" aria-label="Listing reports">
@@ -321,6 +326,6 @@ export function ListingReports({ owner, showState = false, includeTest, city, so
         </>}
       </div>
     </li>)}</ul>
-    {handle.error && <p role="alert">{handle.error.message}</p>}
+    {handle.error && <ErrorState size="inline" kind="inline" title={handle.error.message} />}
   </section>
 }

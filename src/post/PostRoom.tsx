@@ -1,5 +1,6 @@
 import { formatBhk } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
+import { ErrorState } from '../components/ui/ErrorState'
 import { lazyMap } from '../components/lazyMap'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -73,6 +74,7 @@ export function PostRoom({owner}:{owner:string}) {
   const [working,setWorking]=useState(false)
   const [pick,setPick]=useState(false)
   const [notice,setNotice]=useState('')
+  const [formError,setFormError]=useState('')
   const localities=useQuery({queryKey:['hunt',owner,'post-localities'],queryFn:({signal})=>loadTenantLocalities(signal),retry:false})
   const listings=useQuery({queryKey:['hunt',owner,'owned-listings'],queryFn:({signal})=>myListings(signal),staleTime:0,refetchOnWindowFocus:true,retry:false})
   const pendingRequests=listings.data?.reduce((n,room)=>n+room.requests.filter(r=>r.state==='pending').length,0) ?? 0
@@ -92,18 +94,21 @@ export function PostRoom({owner}:{owner:string}) {
   }
   async function autofill() {
     if(working || !text.trim()) return
-    setWorking(true);setNotice('');setStepNotice('')
+    setWorking(true);setNotice('');setStepNotice('');setFormError('')
     try {
       const draft=await saveDraft(source?{id:source.id,text}:{create_key:sourceKey,input_kind:'paste',text})
       setSource(draft)
       const result=await extractDraft(draft.id,crypto.randomUUID())
       if(result!=='completed') {
-        setNotice('AI autofill is unavailable. Your text is saved and you can review the room manually.')
+        setFormError('AI autofill is unavailable. Your text is saved and you can review the room manually.')
         return
       }
       const filled=await loadDraft(draft.id)
       const review=filled?.review
-      if(!review) return
+      if(!review) {
+        setFormError('Could not autofill. You can enter the room manually.')
+        return
+      }
       setSource(filled)
       if(review.title) setTitle(review.title)
       const amounts=review.charges ?? []
@@ -118,7 +123,7 @@ export function PostRoom({owner}:{owner:string}) {
       if(match) chooseLocality(match.id)
       setNotice('Autofill ready. Review the costs and confirm a Pune pin.')
     } catch {
-      setNotice('Could not autofill. You can enter the room manually.')
+      setFormError('Could not autofill. You can enter the room manually.')
     } finally {setWorking(false)}
   }
 
@@ -133,7 +138,8 @@ export function PostRoom({owner}:{owner:string}) {
   async function publish() {
     if(working || published || (photos.length > 0 && !consent)) return
     setNotice('')
-    if(!pin) {setNotice('Choose or enter a valid Pune pin.');return}
+    setFormError('')
+    if(!pin) {setFormError('Choose or enter a valid Pune pin.');return}
     setWorking(true)
     try {
       const result=await publishRoom(key,{
@@ -159,13 +165,13 @@ export function PostRoom({owner}:{owner:string}) {
           cache.invalidateQueries({queryKey:['public-catalog']}),
         ])
         if(failed) {
-          setNotice(`Your room is published. ${photos.length-failed} of ${photos.length} selected photos uploaded.`)
+          setFormError(`Your room is published. ${photos.length-failed} of ${photos.length} selected photos uploaded.`)
           return
         }
       }
       navigate(`/listing/${result.id}`,{replace:true})
     } catch(error) {
-      setNotice(error instanceof Error ? error.message : 'Could not publish this room.')
+      setFormError(error instanceof Error ? error.message : 'Could not publish this room.')
     } finally {setWorking(false)}
   }
 
@@ -232,6 +238,7 @@ export function PostRoom({owner}:{owner:string}) {
     e.preventDefault()
     if (disabled) return
     setStepNotice('')
+    setFormError('')
     if (!roomReady) {
       setOpenChapter(0)
       setStepNotice('Check the title, Pune locality, and optional bedroom count (1–10) in “Room & flat”.')
@@ -368,7 +375,8 @@ export function PostRoom({owner}:{owner:string}) {
                             <span>Bedrooms in flat (optional)</span>
                             <input type="number" min="1" max="10" placeholder="e.g. 2" value={bhk} onChange={(e) => setBhk(e.target.value)} />
                           </label>
-                          {localities.isError && <p className="c2-full" role="alert">Could not load Pune localities. <button type="button" onClick={() => void localities.refetch()}>Retry</button></p>}
+                          {localities.isError && <div className="c2-full"><ErrorState size="inline" kind="inline"
+                            title="Could not load Pune localities." onRetry={() => void localities.refetch()} retrying={localities.isFetching} /></div>}
                         </div>
                       )}
 
@@ -581,10 +589,11 @@ export function PostRoom({owner}:{owner:string}) {
             </div>
 
             <button className="c2-publish" type="submit" disabled={disabled}>
-              {working ? 'Publishing…' : 'Publish room →'}
+              {published ? 'Room published' : working ? 'Publishing…' : 'Publish room →'}
             </button>
 
             {(stepNotice || notice) && <p className="c2-notice" role="status">{stepNotice || notice}</p>}
+            {formError && <ErrorState size="inline" kind="inline" title={formError} />}
             {published && <Link className="c2-btn-line c2-manage" to="/requests">Manage published room →</Link>}
           </aside>
         </form>

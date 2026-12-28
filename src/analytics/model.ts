@@ -45,6 +45,7 @@ const captureCountKeys = ['received', 'enqueued', 'duplicates', 'rejected', 'wit
   'pending', 'done', 'failed', 'published', 'queued', 'wasted'] as const
 export type CaptureCounts = Record<typeof captureCountKeys[number], number> & { held?: number }
 export type CaptureBatch = CaptureCounts & {
+  photos_attached?: number
   id: string
   pushed_at: string
   platform: string
@@ -53,6 +54,26 @@ export type CaptureBatch = CaptureCounts & {
   backfilled: boolean
 }
 export type CaptureActivity = { fetched_at: string; batches: CaptureBatch[] }
+
+export type PipelineHealth = {
+  photo_health_24h: {
+    published_with_incoming_photos: number
+    published_with_attached_photos: number
+    listings_missing_photos: number
+  }
+  paused_sources: Array<{
+    handle: string
+    kind: string
+    label: string | null
+    paused_reason: string
+    consecutive_failures: number
+  }>
+  extraction_failures_24h: {
+    total_failed: number
+    extraction_unusable: number
+    openai_retry_failed: number
+  }
+}
 
 const pollCountKeys = ['fetched_items', 'new_items', 'dup_items', 'skipped_items', 'published', 'queued', 'wasted'] as const
 export type PollCounts = Record<typeof pollCountKeys[number], number> & { failed?: number }

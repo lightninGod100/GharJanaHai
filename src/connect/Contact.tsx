@@ -1,3 +1,4 @@
+import { ErrorState } from '../components/ui/ErrorState'
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { clearIntent, readIntent } from '../auth/intent'
@@ -50,6 +51,6 @@ function ContactAction({id,userId,ready}:{id:string;userId?:string;ready:boolean
         if(userId) request.mutate(intro)
         else signIn({kind:'contact',source:{kind:'vacancy',id},intro})
       }}>Request private intro</button></>}
-    {(request.error || reveal.error) && <p role="alert">{(request.error || reveal.error)?.message}</p>}
+    {(request.error || reveal.error) && <ErrorState size="inline" kind="inline" title={(request.error || reveal.error)?.message} />}
   </section>
 }

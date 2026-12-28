@@ -1,4 +1,5 @@
 import { Bone, LoadingStatus } from '../components/Skeleton'
+import { ErrorState } from '../components/ui/ErrorState'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
@@ -33,8 +34,13 @@ export function Requests({owner}:{owner:string}) {
   const requests=rooms.flatMap(item=>item.requests)
   const pending=requests.filter(r=>r.state==='pending').length
   const active=rooms.filter(item=>item.is_live).length
-  if(query.isPending) return <div className="req-layout"><section>
-    <div className="sec-title"><h2>My posted rooms</h2></div>
+  return <div className="req-layout"><section><div className="sec-title"><h2>My posted rooms</h2>
+    {query.data && <span>{active} active {active===1?'room':'rooms'} in Pune · {rooms.length} total</span>}</div>
+    {query.isError && <ErrorState size={query.data ? 'inline' : 'panel'} kind="load"
+      title={query.data ? 'Could not refresh your rooms.' : 'Could not load your rooms.'}
+      description={query.data ? 'Showing your last loaded rooms.' : undefined}
+      onRetry={() => void query.refetch()} retrying={query.isFetching} />}
+    {query.isPending && <>
     <LoadingStatus>Loading your rooms…</LoadingStatus>
     <div className="listings-grid" aria-busy="true"><div className="my-listing skel-wave" aria-hidden="true">
       <div className="ml-thumb skel-fill" /><div className="ml-info">
@@ -42,12 +48,9 @@ export function Requests({owner}:{owner:string}) {
         <h3><Bone w="min(180px, 80%)" /></h3><p className="ml-costs"><Bone w="min(135px, 72%)" /></p>
       </div><div className="ml-acts"><span className="btn line sm"><Bone w="90px" /></span></div>
     </div></div>
-  </section></div>
-  if(query.isError) return <p role="alert">{query.error.message} <button className="btn line sm" onClick={()=>void query.refetch()}>Retry</button></p>
-  return <div className="req-layout"><section><div className="sec-title"><h2>My posted rooms</h2>
-    <span>{active} active {active===1?'room':'rooms'} in Pune · {rooms.length} total</span></div>
-    {rooms.length ? <div className="listings-grid">{rooms.map(item=><OwnedRoom key={item.id} item={item} refresh={refresh}/>)}</div> :
-      <div className="state-card"><h3>No rooms posted yet</h3><p>Post your room to start receiving private introductions.</p><Link className="btn dark" to="/post">Post a room</Link></div>}</section>
+    </>}
+    {query.data && (rooms.length ? <div className="listings-grid">{rooms.map(item=><OwnedRoom key={item.id} item={item} refresh={refresh}/>)}</div> :
+      <div className="state-card"><h3>No rooms posted yet</h3><p>Post your room to start receiving private introductions.</p><Link className="btn dark" to="/post">Post a room</Link></div>)}</section>
     {!!rooms.length && <section><div className="sec-title"><h2>Incoming private intro requests</h2><span>{pending} pending · contact stays hidden until you approve</span></div>
       {requests.length ? <div className="reqs-grid">{rooms.filter(item=>item.requests.length).map(item=><section className="reqs-grid" aria-label={'Requests for '+item.title} key={item.id}>
         {item.requests.map((request,i)=><RequestCard key={request.id} request={request} index={i} item={item} refresh={refresh}/>)}</section>)}</div> :
@@ -70,11 +73,14 @@ function FlatSearches({owner}: {owner: string}) {
 
   return <section aria-labelledby="my-flat-searches">
     <div className="sec-title"><h2 id="my-flat-searches">My flat searches</h2></div>
-    {query.isPending ? <FlatSearchesPending /> :
-      query.isError ? <p role="alert">Flat searches could not be loaded. <button className="btn line sm" onClick={() => void query.refetch()}>Retry</button></p> :
-      query.data.length ? <div className="reqs-grid">
+    {query.isPending && <FlatSearchesPending />}
+    {query.isError && <ErrorState size={query.data ? 'inline' : 'panel'} kind="load"
+      title={query.data ? 'Could not refresh your flat searches.' : 'Flat searches could not be loaded.'}
+      description={query.data ? 'Showing your last loaded flat searches.' : undefined}
+      onRetry={() => void query.refetch()} retrying={query.isFetching} />}
+    {query.data && (query.data.length ? <div className="reqs-grid">
         {query.data.map(buddy => <FlatSearch key={buddy.id} buddy={buddy} refresh={refresh}/>)}
-      </div> : <p>No flat search posted yet. <a href="/#buddies">Post a flat search</a></p>}
+      </div> : <p>No flat search posted yet. <a href="/#buddies">Post a flat search</a></p>)}
   </section>
 }
 
@@ -102,7 +108,7 @@ function FlatSearch({buddy, refresh}: {buddy: OwnedBuddy; refresh: () => Promise
     <button className="btn line sm" disabled={action.isPending} onClick={() => {
       if (window.confirm('Delete this flat search and its intro requests?')) action.mutate(() => deleteSearchBuddy(buddy.id))
     }}>Delete search</button>
-    {action.isError && <p role="alert">{action.error.message || 'Could not update this flat search.'}</p>}
+    {action.isError && <ErrorState size="inline" kind="inline" title={action.error.message || 'Could not update this flat search.'} />}
   </article>
 }
 
@@ -118,7 +124,7 @@ function RequestCard({request,index,item,refresh}:{request:RoomRequest;index:num
         <button className="btn line sm" disabled={decision.isPending} onClick={()=>decision.mutate('declined')}>Decline</button></>}
       {request.state==='accepted' && item.is_live && <span className="shared-pill">Contact shared</span>}
       {request.state==='declined' && <span className="req-for">Contact stays private</span>}</div></div>
-    {decision.error && <p role="alert">{decision.error.message}</p>}</article>
+    {decision.error && <ErrorState size="inline" kind="inline" title={decision.error.message} />}</article>
 }
 
 function OwnedRoom({item,refresh}:{item:OwnedListing;refresh:()=>Promise<void>}) {
@@ -171,6 +177,7 @@ function OwnedRoom({item,refresh}:{item:OwnedListing;refresh:()=>Promise<void>})
           await withdrawPhoto(item.id);return cleanup('Public photo withdrawn')
         })}>Withdraw photo</button>}</div></fieldset>}
       <button className="btn line sm" disabled={action.isPending} onClick={()=>action.mutate(()=>cleanup('Photo cleanup checked'))}>Retry photo cleanup</button></details>
-    {action.error && <p role="alert">{action.error.message}</p>}{action.data && <p role="status">{action.data}</p>}
+    {action.error && <ErrorState size="inline" kind="inline" title={action.error.message} />}
+    {action.data && <p role="status">{action.data}</p>}
   </section>
 }

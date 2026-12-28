@@ -1,3 +1,4 @@
+import { ErrorState } from '../components/ui/ErrorState'
 import { formatListingTitle } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { lazyMap } from '../components/lazyMap'
@@ -48,14 +49,13 @@ export function HuntAccess({ children }: { children: (owner: string) => ReactNod
       <div className="page-head"><div><p className="eyebrow">Private tracker</p><h1>My Hunt</h1></div></div>
       <HuntPending />
     </> : <LoadingStatus>Checking your session…</LoadingStatus> : user ? children(user.id) :
-      <section className="state-card"><div className="state-ico"><HouseIcon heart/></div>
-        <p className="eyebrow">{isAccount ? 'Your account' : 'Private tracker'}</p>
-        <h1>{isAccount ? 'Sign in to view your account' : isHunt ? 'Sign in to view My Hunt' : 'Sign in to continue'}</h1>
-        <p>{isAccount ? 'Manage your profile, preferences, and activity.' :
+      <ErrorState size="page" kind="access" illustration="key"
+        title={isAccount ? <>Sign in to view <em>your account</em></> : isHunt ? <>Sign in to view <em>My Hunt</em></> : <>Sign in to <em>continue</em></>}
+        description={isAccount ? 'Manage your profile, preferences, and activity.' :
           isHunt ? 'Keep saved Pune listings, imported listings from any city, visit dates, and honest side-by-side cost comparisons in one place.' :
-          'Use your account to access this feature.'}</p>
-        <div className="state-acts"><Link className="btn dark" to="/choose" state={{ background: location, intent }}>Sign in</Link>
-          <Link className="btn line" to="/explore">Explore Pune</Link></div></section>}
+          'Use your account to access this feature.'}
+        primary={{ label: 'Sign in', to: '/choose', state: { background: location, intent } }}
+        secondary={{ label: 'Explore Pune', to: '/explore' }} />}
   </PrivateHunt>
 }
 
@@ -86,7 +86,7 @@ function DeleteLeadAction({ label, disabled, pending, error, onConfirm }: {
       {pending ? 'Deleting…' : 'Confirm delete'}
     </button>
     <button className="btn line sm" type="button" disabled={pending} onClick={() => setConfirming(false)}>Cancel</button>
-    {error && <p role="alert">{error.message}</p>}
+    {error && <ErrorState size="inline" kind="inline" title={error.message} />}
   </>
 }
 
@@ -175,8 +175,11 @@ export function HuntList({ owner, initialAddOpen = false }: { owner: string; ini
         <Link className="btn gold" to="/import"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>Import a listing</Link></div></div>
     <ImportSources entries={imports.data ?? []}/>
     {leads.isPending && <HuntPending />}
-    {leads.error && <div role="alert">{leads.error.message} <button className="btn line sm" onClick={()=>void leads.refetch()}>Try again</button></div>}
-    {leads.isSuccess && <><div className="bar"><div className="pills" role="group" aria-label="Filter by hunt status">
+    {leads.isError && <ErrorState size={leads.data ? 'inline' : 'panel'} kind="load"
+      title={leads.data ? 'Could not refresh My Hunt.' : 'Could not load My Hunt.'}
+      description={leads.data ? 'Showing your last loaded listings.' : undefined}
+      onRetry={() => void leads.refetch()} retrying={leads.isFetching} />}
+    {leads.data && <><div className="bar"><div className="pills" role="group" aria-label="Filter by hunt status">
       {Object.entries({'':'All',...statuses}).map(([key,label])=><button className="pill" key={key} aria-pressed={key===filter} onClick={()=>setFilter(key)}>
         {label} <span>{key ? items.filter(i=>i.status===key).length : items.length}</span></button>)}</div>
       <div className="bar-right"><button className="btn line sm map-toggle" aria-pressed={showMap} onClick={()=>setShowMap(!showMap)}>
@@ -199,7 +202,7 @@ export function HuntList({ owner, initialAddOpen = false }: { owner: string; ini
         <p>{items.length ? 'Switch back to All to see your saved listings.' : 'Save homes from Explore Pune, import a social listing from any city, or add a manual listing to compare monthly and move-in costs.'}</p>
         <div className="state-acts">{items.length ? <button className="btn dark" onClick={()=>setFilter('')}>Show all listings</button> :
           <><Link className="btn gold" to="/import">Import a listing</Link><button className="btn dark" type="button" onClick={() => setAddingManual(true)}>Add manual listing</button></>}</div></section>}
-      {statusChange.error && <p role="alert">{statusChange.error.message}</p>}
+      {statusChange.error && <ErrorState size="inline" kind="inline" title={statusChange.error.message} />}
       <div className="leads">{visible.map(item=>{
         const sourceImport = imports.data?.find(entry => entry.saved_lead_id === item.id)
         const checked = selected.includes(item.id)
@@ -257,10 +260,16 @@ export function Lead({ owner }: { owner: string }) {
 
   if (!id) return <LeadForm owner={owner} />
   if (valid && item.isPending) return <p role="status">Loading private listing…</p>
-  if (item.isError) return <div role="alert"><p>{item.error.message}</p>
-    <button className="btn line" type="button" onClick={() => void item.refetch()}>Try again</button></div>
-  if (!item.data) return <><h1>Private listing isn’t available</h1><Link to="/hunt">Back to My Hunt</Link></>
-  return <LeadForm key={item.data.id} owner={owner} item={item.data} />
+  const back = { label: 'Back to My Hunt', to: '/hunt' }
+  const retry = () => void item.refetch()
+  if (item.isError && !item.data) return <ErrorState size="page" kind="load" title="Could not load this private listing."
+    onRetry={retry} retrying={item.isFetching} secondary={back} />
+  if (!item.data) return <ErrorState size="page" kind="missing" title="Private listing isn’t available" primary={back} />
+  return <>
+    {item.isError && <ErrorState size="inline" kind="load" title="Could not refresh this private listing."
+      description="Showing the last loaded listing. Your edits are still here." onRetry={retry} retrying={item.isFetching} />}
+    <LeadForm key={item.data.id} owner={owner} item={item.data} />
+  </>
 }
 
 function LeadForm({ owner, item }: { owner: string; item?: HuntItem }) {
@@ -370,7 +379,7 @@ function LeadForm({ owner, item }: { owner: string; item?: HuntItem }) {
         <textarea id="hunt-notes" name="notes" defaultValue={initial.notes} maxLength={4000} rows={4} />
       </div>
       <ChargesEditor charges={charges} onChange={setCharges} />
-      {failure && <p role="alert">{failure}</p>}
+      {failure && <ErrorState size="inline" kind="inline" title={failure} />}
       {saved && <p role="status">Listing saved</p>}
       <div className="m-foot"><Link className="btn line" to="/hunt">Cancel</Link>
         <button className="btn dark" type="submit" disabled={mutation.isPending || deletion.isPending}>

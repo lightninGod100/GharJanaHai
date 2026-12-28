@@ -4,7 +4,7 @@ import { expect, it, vi } from 'vitest'
 import { moderateImage, scoreRoomPhoto } from '../../supabase/functions/_shared/photo-guard'
 import { fetchPortalSearch, fetchTelegramChannel } from '../../supabase/functions/_shared/ingest/connectors'
 import { magicBricksListingCity, magicBricksPropertyId } from '../../supabase/functions/_shared/ingest/magicbricks'
-import { createIngestedPhotoStorage } from '../../supabase/functions/_shared/ingested-photo'
+import { createIngestedPhotoStorage, selectIngestedPhotos } from '../../supabase/functions/_shared/ingested-photo'
 import { createCleanupHandler } from '../../supabase/functions/_shared/cleanup-imports'
 import { runLiveListingChecks } from '../../supabase/functions/_shared/ingest/listing-quality'
 import { readR2Config } from '../../supabase/functions/_shared/r2'
@@ -17,6 +17,59 @@ const r2 = { accountId: 'fixture-account', bucket: 'gharjanahai-photos', accessK
 const r2Endpoint = 'https://fixture-account.r2.cloudflarestorage.com/gharjanahai-photos/'
 const legacyEndpoint = storageConfig.url + '/storage/v1/object/tenant-listing-photos'
 const roomUrl = 'https://photos.example/room.jpg'
+
+it('caps the scoring fallback at three moderated photos and rejects unsafe or unchecked photos', async () => {
+  const statuses = ['flagged', 'unavailable', 'quota', 'invalid', 'timeout', 'server']
+  const onScoringFallback = vi.fn()
+  const onRejected = vi.fn()
+  const onError = vi.fn()
+  const fetcher = vi.fn<typeof fetch>(async (input, init) => {
+    const request = JSON.parse(String(init?.body))
+    if (String(input).endsWith('/moderations')) {
+      const index = atob(request.input[0].image_url.url.split(',')[1]).charCodeAt(0)
+      if (index === 1) return new Response(null, { status: 503 })
+      return Response.json({ results: [{ flagged: index === 0 }] })
+    }
+    const index = atob(request.messages[0].content[1].image_url.url.split(',')[1]).charCodeAt(0)
+    if (index === 3) return new Response('invalid JSON')
+    if (index === 4) throw new DOMException('Timed out', 'TimeoutError')
+    return new Response(null, { status: index === 2 ? 429 : 500 })
+  })
+
+  const selected = await selectIngestedPhotos(statuses, {
+    download: async url => ({ bytes: new Uint8Array([statuses.indexOf(url)]), mime }),
+    openAIKey: 'key', fetcher, signal: new AbortController().signal, onScoringFallback, onRejected, onError,
+  })
+
+  expect(selected.map(({ url, score }) => ({ url, score }))).toEqual(
+    ['quota', 'invalid', 'timeout'].map(url => ({ url, score: 3 })),
+  )
+  expect(onScoringFallback).toHaveBeenCalledTimes(4)
+  expect(onRejected).toHaveBeenCalledExactlyOnceWith('flagged_nsfw', 'flagged')
+  expect(onError).toHaveBeenCalledOnce()
+  expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/chat/completions'))).toHaveLength(4)
+})
+
+it('ranks scored rooms and property photos ahead of scoring fallbacks', async () => {
+  const photos = ['fallback', 'property', 'room']
+  const scoring = vi.fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({
+      is_real_room: false, is_property_photo: true, is_flyer_or_screenshot: false, quality_score: 5, subject: 'gate',
+    }) } }] }))
+    .mockResolvedValueOnce(Response.json({ choices: [{ message: { content: JSON.stringify({
+      is_real_room: true, is_flyer_or_screenshot: false, quality_score: 3, subject: 'bedroom',
+    }) } }] }))
+
+  const selected = await selectIngestedPhotos(photos, {
+    download: async url => ({ bytes: new Uint8Array([photos.indexOf(url)]), mime }),
+    openAIKey: 'key', signal: new AbortController().signal,
+    fetcher: async input => String(input).endsWith('/moderations')
+      ? Response.json({ results: [{ flagged: false }] }) : scoring(),
+  })
+
+  expect(selected.map(({ url }) => url)).toEqual(['room', 'property', 'fallback'])
+})
 
 it('uses the default R2 bucket and requires all credentials before enabling uploads', () => {
   const env: Record<string, string> = {

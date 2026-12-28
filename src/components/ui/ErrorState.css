@@ -1,0 +1,126 @@
+.gjh-err {
+  --gjh-err-ink: #1b1814;
+  --gjh-err-muted: #655e52;
+  --gjh-err-surface: #faf7f2;
+  --gjh-err-line: #e5dcc9;
+  --gjh-err-edge: #d9d0c1;
+  --gjh-err-honey: #ffce51;
+  --gjh-err-sienna: #995116;
+  --gjh-err-alert: #b42318;
+  --gjh-err-alert-wash: #fef3f2;
+  min-width: 0;
+  color: var(--gjh-err-ink);
+  font-family: 'House', system-ui, -apple-system, sans-serif;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.gjh-err.gjh-err-screen { min-height: 100dvh; background: #ffffff; }
+.gjh-err .gjh-err-rail { width: var(--home-rail-width, min(88%, 1280px)); margin-inline: auto; }
+.gjh-err .gjh-err-copy > :is(h1, h2, h3, p) { margin: 0; }
+.gjh-err .gjh-err-copy > :is(h1, h2, h3) { line-height: 1.13; letter-spacing: -.035em; color: inherit; font-weight: 800; }
+.gjh-err .gjh-err-copy > p { color: var(--gjh-err-muted); }
+.gjh-err :is(.gjh-err-brand, .gjh-err-button):focus-visible { outline: 2px solid var(--gjh-err-sienna); outline-offset: 3px; }
+.gjh-err .gjh-err-icon { width: 1.15em; height: 1.15em; flex: none; vertical-align: middle; }
+
+.gjh-err .gjh-err-button {
+  display: inline-flex;
+  min-height: 42px;
+  justify-content: center;
+  align-items: center;
+  gap: .4em;
+  padding: .55rem 1rem;
+  border: 1px solid #968873;
+  border-radius: 999px;
+  background: #ffffff;
+  font-size: .94rem;
+  font-weight: 750;
+  line-height: 1.2;
+  text-align: center;
+  text-decoration: none;
+}
+.gjh-err .gjh-err-button:hover { background: var(--gjh-err-surface); border-color: var(--gjh-err-ink); }
+.gjh-err .gjh-err-button.gjh-err-primary { border-color: var(--gjh-err-honey); background: var(--gjh-err-honey); }
+.gjh-err .gjh-err-button.gjh-err-primary:hover { background: #ffe08a; border-color: #c68c18; }
+.gjh-err .gjh-err-button:disabled { background: #f4ede0; border-color: var(--gjh-err-edge); color: var(--gjh-err-muted); cursor: wait; }
+
+.gjh-err .gjh-err-brand-bar { background: #ffffff; border-bottom: 1px solid #000000; }
+.gjh-err .gjh-err-brand-inner { min-height: 73px; display: flex; align-items: center; gap: 28px; }
+.gjh-err .gjh-err-brand {
+  display: inline-flex; align-items: center; gap: 10px; flex: none;
+  border-radius: 10px; font-size: 19px; font-weight: 800; letter-spacing: -.025em;
+  text-decoration: none;
+}
+.gjh-err .gjh-err-brand-mark { display: inline-grid; place-items: center; width: 28px; height: 28px; color: var(--gjh-err-sienna); }
+.gjh-err .gjh-err-brand-mark svg { width: 27px; height: 27px; }
+
+.gjh-err.gjh-err-state { display: grid; min-inline-size: 0; overflow-wrap: anywhere; }
+.gjh-err .gjh-err-copy { min-width: 0; }
+.gjh-err .gjh-err-copy p { margin-top: .5rem; }
+.gjh-err .gjh-err-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; }
+.gjh-err .gjh-err-note { font-size: .83rem; color: var(--gjh-err-muted); }
+.gjh-err.gjh-err-page { justify-items: center; text-align: center; gap: 1.3rem; }
+.gjh-err.gjh-err-page .gjh-err-art { display: block; width: 200px; max-width: 100%; }
+.gjh-err.gjh-err-page .gjh-err-copy > h1 { font-size: clamp(2.55rem, 5vw, 4.9rem); letter-spacing: -.055em; line-height: 1.03; text-wrap: balance; }
+.gjh-err.gjh-err-page .gjh-err-copy > h1 em {
+  font-style: normal; text-decoration: underline .13em var(--gjh-err-honey);
+  text-underline-offset: .07em; text-decoration-skip-ink: none;
+}
+.gjh-err.gjh-err-page .gjh-err-copy p { margin: .95rem auto 0; max-width: 48ch; font-size: 1.04rem; line-height: 1.55; }
+.gjh-err.gjh-err-page .gjh-err-actions { justify-content: center; }
+.gjh-err.gjh-err-page .gjh-err-button { min-height: 46px; }
+
+.gjh-err .gjh-err-state-icon {
+  display: inline-grid; place-items: center; flex: none;
+  width: 42px; height: 42px; border-radius: 50%;
+  border: 1px solid var(--gjh-err-line); background: #f4ede0; color: var(--gjh-err-sienna);
+}
+.gjh-err .gjh-err-state-icon .gjh-err-icon { width: 21px; height: 21px; }
+.gjh-err.gjh-err-panel {
+  justify-items: center; text-align: center; gap: .9rem;
+  padding: clamp(22px, 4vw, 44px) clamp(16px, 4vw, 34px);
+  border: 1px solid var(--gjh-err-edge); border-radius: 14px; background: var(--gjh-err-surface);
+}
+.gjh-err.gjh-err-panel .gjh-err-copy > h2 { font-size: clamp(1.4rem, 2.3vw, 1.85rem); text-wrap: balance; }
+.gjh-err.gjh-err-panel .gjh-err-actions { justify-content: center; }
+.gjh-err.gjh-err-inline {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start; gap: 11px; padding: 12px;
+  border: 1px solid var(--gjh-err-edge); border-radius: 10px; background: var(--gjh-err-surface);
+}
+.gjh-err.gjh-err-inline.gjh-err-alert-tone { background: var(--gjh-err-alert-wash); border-color: #ebccc7; }
+.gjh-err.gjh-err-inline.gjh-err-alert-tone .gjh-err-state-icon { color: var(--gjh-err-alert); border-color: #ebccc7; background: #ffffff; }
+.gjh-err.gjh-err-inline .gjh-err-copy { align-self: center; }
+.gjh-err.gjh-err-inline .gjh-err-copy > h3 { font-size: 1rem; letter-spacing: -.012em; }
+.gjh-err.gjh-err-inline .gjh-err-copy p { margin-top: .25rem; font-size: .89rem; }
+.gjh-err.gjh-err-inline .gjh-err-state-icon { width: 31px; height: 31px; }
+.gjh-err.gjh-err-inline .gjh-err-state-icon .gjh-err-icon { width: 16px; height: 16px; }
+.gjh-err.gjh-err-inline .gjh-err-actions { justify-content: end; align-self: center; }
+.gjh-err.gjh-err-inline .gjh-err-button { min-height: 36px; padding: .45rem .75rem; font-size: .84rem; }
+
+.gjh-err .gjh-err-spinner {
+  width: 19px; height: 19px;
+  border: 2px solid var(--gjh-err-edge); border-top-color: var(--gjh-err-sienna); border-radius: 50%;
+  animation: gjh-err-spin .9s linear infinite;
+}
+@keyframes gjh-err-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .gjh-err .gjh-err-spinner { animation: none; } }
+
+
+.gjh-err.gjh-err-page {
+  padding-block: clamp(40px, 7vw, 96px);
+  background: #ffffff;
+}
+.gjh-err .gjh-err-button { box-sizing: border-box; color: inherit; font-family: inherit; }
+.gjh-err .gjh-err-brand { color: inherit; }
+
+@media (max-width: 768px) {
+  .gjh-err .gjh-err-brand-inner { min-height: 59px; }
+  .gjh-err .gjh-err-brand { font-size: 18px; }
+  .gjh-err.gjh-err-page .gjh-err-art { width: 180px; }
+}
+
+@media (max-width: 660px) {
+  .gjh-err.gjh-err-inline { grid-template-columns: auto minmax(0, 1fr); gap: 8px; }
+  .gjh-err.gjh-err-inline .gjh-err-actions { grid-column: 2; justify-content: start; }
+}

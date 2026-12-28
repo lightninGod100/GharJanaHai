@@ -8,6 +8,7 @@ import { formatMoney, type Pin, type Extent } from './catalog'
 import type { CityConfig } from '../cities'
 import type { Hub, Point } from '../commute/data'
 import { Icon } from './ExploreIcon'
+import { ErrorState } from '../components/ui/ErrorState'
 
 setWorkerUrl(workerUrl)
 type Props = {
@@ -59,8 +60,13 @@ export default memo(function DiscoveryMap(props: Props) {
         center, zoom, maxBounds:[[extent[0]-0.25,extent[1]-0.25],[extent[2]+0.25,extent[3]+0.25]], maxZoom:16, maxPitch:0, attributionControl:{compact:true}, renderWorldCopies:false})
     } catch { const timer = setTimeout(() => setFailed(true)); return () => clearTimeout(timer) }
     instance.addControl(new NavigationControl({showCompass:false}), 'top-right')
-    const timer = setTimeout(() => { if (!instance.isStyleLoaded()) setFailed(true) }, 20000)
+    let loaded = false
+    const timer = setTimeout(() => setFailed(true), 20000)
+    instance.on('error', () => {
+      if (!loaded && !instance.getStyle()?.sources) setFailed(true)
+    })
     instance.on('load', () => {
+      loaded = true
       clearTimeout(timer)
       instance.addSource('approx-halo',{type:'geojson',data:{type:'FeatureCollection',features:[]}})
       instance.addLayer({id:'approx-halo-fill',type:'fill',source:'approx-halo',paint:{'fill-color':'#9e4316','fill-opacity':0.11}})
@@ -123,6 +129,10 @@ export default memo(function DiscoveryMap(props: Props) {
     {moved && map && <div className="area-control"><button className="mtool primary" onClick={() => {
       const b = map.getBounds(); props.onArea([b.getWest(),b.getSouth(),b.getEast(),b.getNorth()]); setMoved(false)
     }}>Search this area</button></div>}
-    {!ready && <div className="map-status">{failed ? <div>Map unavailable. <button className="btn line" onClick={() => {setFailed(false); retry(n => n+1)}}>Retry map</button></div> : 'Loading '+props.city.name+' street map…'}</div>}
+    {!ready && <div className="map-status">{failed
+      ? <ErrorState size="panel" kind="load" icon="map" title="The map is unavailable."
+        description="The listings are still available."
+        retryLabel="Retry map" onRetry={() => { setFailed(false); retry(n => n + 1) }} />
+      : 'Loading '+props.city.name+' street map…'}</div>}
   </>
 })

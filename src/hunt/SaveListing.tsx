@@ -1,3 +1,4 @@
+import { ErrorState } from '../components/ui/ErrorState'
 import { useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, useNavigate } from 'react-router-dom'
@@ -81,12 +82,12 @@ function SaveListingAction({ source, variant }: Props) {
   if (variant) return <><button type="button" className={variant} aria-label={savedLeadId ? 'Open saved listing' : 'Save to My Hunt'}
     aria-pressed={!!savedLeadId} disabled={disabled} onClick={()=>savedLeadId ? navigate('/hunt/'+savedLeadId) : save()}>
     <DetailIcon name="heart"/><span className="lbl">{savedLeadId ? 'Saved' : 'Save'}</span></button>
-    {error && <span role="alert">{error.message}</span>}</>
+    {error && <ErrorState size="inline" kind="inline" title={error.message} />}</>
   return <div className="hunt-actions">
     {user && savedLeadId ? <><span role="status">Saved to My Hunt</span><Link to={`/hunt/${savedLeadId}`}>Open saved listing</Link></>
       : <button className="hunt-primary" type="button" disabled={disabled} onClick={save}>
         {isPending ? 'Saving…' : 'Save to My Hunt'}
       </button>}
-    {error && <p role="alert">{error.message}</p>}
+    {error && <ErrorState size="inline" kind="inline" title={error.message} />}
   </div>
 }

@@ -33,12 +33,16 @@
 
 :scope {
   margin: 0;
-  min-height: calc(100vh - 64px);
+  min-height: calc(100vh - 74px);
   background: var(--paper);
   color: var(--ink);
   font: 15px/1.5 'House', system-ui, -apple-system, 'Segoe UI', sans-serif;
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
+}
+
+@media (max-width: 768px) {
+  :scope { min-height: calc(100vh - 60px); }
 }
 
 button, input, select, textarea {

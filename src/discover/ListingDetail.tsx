@@ -1,3 +1,4 @@
+import { ErrorState } from '../components/ui/ErrorState'
 import { cityAtPoint, type CityConfig } from '../cities'
 import { formatListingTitle } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
@@ -257,11 +258,26 @@ export function ListingDetail({kind,modalId,initialCard,onClose,returnFocus}:{ki
     document.addEventListener('keydown',key)
     return ()=>{document.removeEventListener('keydown',key);prior?.focus({preventScroll:true})}
   },[modalId,returnFocus])
-  const unavailable = <><p role="status">{detail.isError?'Couldn’t load this listing.':'Listing isn’t available'}</p>
-    {detail.isError && <button onClick={()=>void detail.refetch()}>Try again</button>}
-    {onClose ? <button onClick={onClose}>Close property details</button> : <Link to="/explore">Back to Explore</Link>}</>
+  const unavailable = !detail.data && (!valid || !detail.isPending)
+  const exit = onClose ? { label: 'Back to results', onClick: onClose } : { label: 'Explore Pune', to: '/explore' }
+  const errorState = <ErrorState size={onClose ? 'panel' : 'page'} kind={detail.isError ? 'load' : 'missing'}
+    title={detail.isError ? <>This listing <em>couldn’t load</em>.</> : <>This listing is <em>no longer available</em>.</>}
+    description={detail.isError ? 'Try again to open this listing.' : onClose
+      ? 'It may have expired or been removed. Close this listing to return to your search.'
+      : 'It may have expired or been removed. You can still browse current listings in Pune.'}
+    onRetry={detail.isError ? () => void detail.refetch() : undefined}
+    retrying={detail.isFetching}
+    primary={exit}
+    secondary={detail.isError
+      ? onClose ? exit : { label: 'Back to Explore', to: '/explore' }
+      : onClose ? undefined : { label: 'Back to homepage', to: '/' }} />
   return <div className={modalId?'detail-modal-root':'detail-page-root'}>{onClose&&<div id="scrim" onClick={onClose}/>}
-    <div ref={shell} id="shell" tabIndex={-1} role={modalId?'dialog':undefined} aria-modal={modalId?true:undefined} aria-label={detail.data?.title??'Property details'}>
-    {detail.data?<DetailBody key={detail.data.kind+":"+detail.data.id} l={detail.data} confirmed={!detail.isPlaceholderData} photo={photos.data?.[detail.data.id]} close={onClose}/>:valid && detail.isPending ? <DetailPending close={onClose} /> : onClose ? <div className="wrap">{unavailable}</div> :
-      <><Navbar surface="app" /><main className="fp">{unavailable}</main></>}</div></div>
+    <div ref={shell} id="shell" className={unavailable ? "detail-error-shell" : undefined} tabIndex={-1} role={modalId?'dialog':undefined} aria-modal={modalId?true:undefined} aria-label={detail.data?.title??'Property details'}>
+    {detail.data?<DetailBody key={detail.data.kind+":"+detail.data.id} l={detail.data} confirmed={!detail.isPlaceholderData} photo={photos.data?.[detail.data.id]} close={onClose}/>:valid && detail.isPending ? <DetailPending close={onClose} /> : onClose ? <>
+      <header className="bar"><Brand close={onClose} /><span className="sp" />
+        <button type="button" className="xbtn" aria-label="Close property details" onClick={onClose}>×</button>
+      </header>
+      <div id="scroller"><div className="detail-error-panel">{errorState}</div></div>
+    </> :
+      <><Navbar surface="app" /><div id="scroller"><main className="fp">{errorState}</main></div></>}</div></div>
 }

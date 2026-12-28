@@ -97,6 +97,14 @@ const pushes = {
   ],
 }
 
+const healthyPipeline = {
+  photo_health_24h: {
+    published_with_incoming_photos: 8, published_with_attached_photos: 8, listings_missing_photos: 0,
+  },
+  paused_sources: [],
+  extraction_failures_24h: { total_failed: 0, extraction_unusable: 0, openai_retry_failed: 0 },
+}
+
 const polls = {
   fetched_at: new Date().toISOString(),
   runs: [
@@ -118,6 +126,7 @@ test('city cards show source-scoped totals and toggle the city filter', async ({
     switch (new URL(route.request().url()).pathname.split('/').pop()) {
       case 'user': return route.fulfill({ json: user })
       case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+      case 'dev_pipeline_health': return route.fulfill({ json: healthyPipeline })
       case 'dev_analytics': return route.fulfill({ json: {
         ...snapshot,
         breakdown: [...snapshot.breakdown, ['live', 'reddit', 'surat', '', 15]],
@@ -185,6 +194,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         switch (new URL(route.request().url()).pathname.split('/').pop()) {
           case 'user': return route.fulfill({ json: user })
           case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+          case 'dev_pipeline_health': return route.fulfill({ json: healthyPipeline })
           case 'dev_analytics': return route.fulfill({ json: snapshot })
           case 'dev_recent_push_batches': return route.fulfill({ json: pushes })
           case 'dev_recent_ingest_runs': return route.fulfill({ json: polls })
@@ -264,6 +274,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           case 'user': return route.fulfill({ json: user })
           case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
           case 'dev_channel_roi': return route.fulfill({ json: channelSnapshot })
+          case 'dev_pipeline_health': return route.fulfill({ json: healthyPipeline })
           case 'dev_analytics':
             await waitForSnapshot
             return route.fulfill({ json: snapshot })
@@ -346,6 +357,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           case 'user': return route.fulfill({ json: user })
           case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
           case 'dev_channel_roi': return route.fulfill({ json: channelSnapshot })
+          case 'dev_pipeline_health': return route.fulfill({ json: healthyPipeline })
           case 'dev_analytics': calls++; return route.fulfill({ json: snapshot })
           case 'dev_recent_push_batches':
             expect(route.request().postDataJSON()).toEqual({ p_limit: 25 })
@@ -433,6 +445,117 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   })
 }
 
+test('hides healthy pipeline alerts and shows attachment counts on capture pushes', async ({ page }) => {
+  await offline(page)
+  await signIn(page)
+  await page.route(backend.origin + '/**', route => {
+    switch (new URL(route.request().url()).pathname.split('/').pop()) {
+      case 'user': return route.fulfill({ json: user })
+      case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+      case 'dev_analytics': return route.fulfill({ json: snapshot })
+      case 'dev_pipeline_health': return route.fulfill({ json: healthyPipeline })
+      case 'dev_recent_push_batches': return route.fulfill({ json: {
+        ...pushes,
+        batches: [
+          { ...pushes.batches[0], photos_attached: 0 },
+          { ...pushes.batches[1], photos_attached: 12 },
+          { ...pushes.batches[0], id: 'pending', source_handle: 'pending_batch', published: 0, photos_attached: 0 },
+          { ...pushes.batches[0], id: 'legacy', source_handle: 'legacy_batch' },
+        ],
+      } })
+      default: return route.fulfill({ json: [] })
+    }
+  })
+
+  const healthResponse = page.waitForResponse(response => response.url().endsWith('/rpc/dev_pipeline_health'))
+  await page.goto('/analytics')
+  expect((await healthResponse).ok()).toBe(true)
+  await expect(page.getByRole('region', { name: 'Pipeline Health Alerts' })).toHaveCount(0)
+  const table = page.getByRole('region', { name: 'Capture push history' })
+  const stalledPhotos = table.getByRole('row', { name: /fb_chrome_pune/ }).getByRole('cell').nth(3)
+  await expect(stalledPhotos).toContainText('2 captured')
+  await expect(stalledPhotos.getByText('0 attached')).toHaveAttribute('data-warning', 'true')
+  await expect(table.getByRole('row', { name: /PuneClassifieds/ }).getByText('12 attached')).toBeVisible()
+  await expect(table.getByRole('row', { name: /pending_batch/ }).getByText('0 attached')).toHaveAttribute('data-warning', 'false')
+  await expect(table.getByRole('row', { name: /legacy_batch/ }).getByText(/attached/)).toHaveCount(0)
+})
+
+test('shows pipeline outages, paused sources and extraction failures on mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await offline(page)
+  await signIn(page)
+  await page.route(backend.origin + '/**', route => {
+    switch (new URL(route.request().url()).pathname.split('/').pop()) {
+      case 'user': return route.fulfill({ json: user })
+      case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+      case 'dev_analytics': return route.fulfill({ json: snapshot })
+      case 'dev_pipeline_health': return route.fulfill({ json: {
+        photo_health_24h: {
+          published_with_incoming_photos: 8, published_with_attached_photos: 0, listings_missing_photos: 8,
+        },
+        paused_sources: [
+          { handle: 'HousingBangalore_bengaluru', kind: 'telegram', label: 'Housing Bangalore',
+            paused_reason: 'Five consecutive run failures', consecutive_failures: 5 },
+          { handle: 'magicbricks_mumbai', kind: 'portal', label: null,
+            paused_reason: 'Portal returned HTTP 403', consecutive_failures: 1 },
+        ],
+        extraction_failures_24h: { total_failed: 10, extraction_unusable: 5, openai_retry_failed: 3 },
+      } })
+      default: return route.fulfill({ json: [] })
+    }
+  })
+
+  await page.goto('/analytics')
+  const strip = page.getByRole('region', { name: 'Pipeline Health Alerts' })
+  await expect(strip.getByRole('heading', { name: 'Photo attachment outage' })).toBeVisible()
+  await expect(strip).toContainText('0 of 8 published listings with incoming photos had photos attached in the last 24h')
+  await expect(strip.getByRole('heading', { name: 'Paused automated sources' })).toBeVisible()
+  await expect(strip).toContainText('HousingBangalore_bengaluru')
+  await expect(strip).toContainText('Five consecutive run failures')
+  await expect(strip).toContainText('magicbricks_mumbai')
+  await expect(strip).toContainText('Portal returned HTTP 403')
+  await expect(strip.getByRole('heading', { name: 'Extraction failure spike' })).toBeVisible()
+  await expect(strip).toContainText('10 total failed')
+  await expect(strip).toContainText('5 unusable extractions')
+  await expect(strip).toContainText('3 OpenAI retries failed')
+  expect(await strip.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
+  await expect(page.getByText('Live Listings', { exact: true })).toBeVisible()
+})
+
+test('retries pipeline health independently and reports a low attach rate', async ({ page }) => {
+  await offline(page)
+  await signIn(page)
+  let healthCalls = 0
+  let dashboardCalls = 0
+  await page.route(backend.origin + '/**', route => {
+    switch (new URL(route.request().url()).pathname.split('/').pop()) {
+      case 'user': return route.fulfill({ json: user })
+      case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+      case 'dev_analytics': dashboardCalls++; return route.fulfill({ json: snapshot })
+      case 'dev_pipeline_health':
+        if (++healthCalls === 1) return route.fulfill({ status: 503, json: { message: 'Unavailable' } })
+        return route.fulfill({ json: {
+          ...healthyPipeline,
+          photo_health_24h: {
+            published_with_incoming_photos: 8, published_with_attached_photos: 1, listings_missing_photos: 7,
+          },
+        } })
+      default: return route.fulfill({ json: [] })
+    }
+  })
+
+  await page.goto('/analytics')
+  const strip = page.getByRole('region', { name: 'Pipeline Health Alerts' })
+  await expect(strip.getByRole('alert')).toContainText('Could not load pipeline health.')
+  await expect(page.getByText('Live Listings', { exact: true })).toBeVisible()
+  await strip.getByRole('button', { name: 'Retry', exact: true }).click()
+  await expect(strip.getByRole('heading', { name: 'Low photo attachment rate' })).toBeVisible()
+  await expect(strip).toContainText('1 of 8 published listings')
+  await expect(strip.getByRole('alert')).toHaveCount(0)
+  expect(healthCalls).toBe(2)
+  expect(dashboardCalls).toBe(1)
+})
+
 test('keeps the dashboard available when Channel ROI fails and retries independently', async ({ page }) => {
   await offline(page)
   await signIn(page)
@@ -442,6 +565,7 @@ test('keeps the dashboard available when Channel ROI fails and retries independe
     switch (new URL(route.request().url()).pathname.split('/').pop()) {
       case 'user': return route.fulfill({ json: user })
       case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+      case 'dev_pipeline_health': return route.fulfill({ json: healthyPipeline })
       case 'dev_analytics': dashboardCalls++; return route.fulfill({ json: snapshot })
       case 'dev_recent_push_batches': return route.fulfill({ json: pushes })
       case 'dev_recent_ingest_runs': return route.fulfill({ json: polls })
@@ -472,6 +596,7 @@ test('keeps the last capture activity visible when Refresh fails and retries inl
     switch (new URL(route.request().url()).pathname.split('/').pop()) {
       case 'user': return route.fulfill({ json: user })
       case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+      case 'dev_pipeline_health': return route.fulfill({ json: healthyPipeline })
       case 'dev_analytics': return route.fulfill({ json: snapshot })
       case 'dev_recent_push_batches':
         calls++
@@ -502,6 +627,8 @@ test('public routes load zero dashboard assets and detail records outbound conta
   await offline(page)
   await page.route(`${backend.origin}/**`, route => {
     switch (new URL(route.request().url()).pathname.split('/').pop()) {
+      case 'user': return route.fulfill({ json: user })
+      case 'is_dev_user': return route.fulfill({ json: false })
       case 'discover': return route.fulfill({ json: emptyDiscovery })
       case 'listing_detail': return route.fulfill({ json: listing })
       default: return route.fulfill({ json: [] })
@@ -520,6 +647,7 @@ test('public routes load zero dashboard assets and detail records outbound conta
     p_path: `/listing/${listing.id}`,
   })
   await expect(await popup).toHaveURL(listing.source_url!)
+  await signIn(page)
   await page.goto('/analytics')
   await expect(page.getByRole('heading', { name: 'Dev access required' })).toBeVisible()
   expect(assets).toEqual([])
@@ -533,7 +661,7 @@ test('a signed-in non-dev cannot open Analytics or request the snapshot', async 
     switch (new URL(route.request().url()).pathname.split('/').pop()) {
       case 'user': return route.fulfill({ json: user })
       case 'is_dev_user': case 'curation_role': return route.fulfill({ json: false })
-      case 'dev_analytics': case 'dev_recent_push_batches': case 'dev_recent_ingest_runs': calls++; return route.fulfill({ json: snapshot })
+      case 'dev_pipeline_health': case 'dev_analytics': case 'dev_recent_push_batches': case 'dev_recent_ingest_runs': calls++; return route.fulfill({ json: snapshot })
       default: return route.fulfill({ json: [] })
     }
   })

@@ -828,6 +828,74 @@ describe('chrome push', () => {
     ])
   })
 
+  it('backfills R2 photos and returns a cursor that preserves timestamp precision', async () => {
+    const seenAt = '2026-12-28T12:00:00.123456+00:00'
+    const previousId = '00000000-0000-4000-8000-000000000002'
+    const { providerFetch } = setup()
+    const backendFetch = vi.fn<typeof fetch>(async (input, init) => {
+      const url = new URL(String(input))
+      if (url.hostname.endsWith('.r2.cloudflarestorage.com')) {
+        expect(init?.method).toBe('PUT')
+        return new Response(null, { status: 200 })
+      }
+      const args = JSON.parse(String(init?.body))
+      if (url.pathname.endsWith('/ingest_chrome_photo_backfill_candidates')) {
+        expect(args).toEqual({ p_limit: 1, p_after: seenAt, p_after_listing_id: previousId })
+        return Response.json([{ listing_id: listingId, platform: 'facebook', photos: [photoUrl, secondRoomUrl], seen_at: seenAt }])
+      }
+      expect(url.pathname).toMatch(/\/attach_ingested_photo$/)
+      expect(args).toMatchObject({ p_listing: listingId, p_source_origin: 'facebook' })
+      expect(args.p_thumbnail_key).toMatch(/^r2\//)
+      expect(args.p_detail_key).toBe(args.p_thumbnail_key)
+      return Response.json({ attached: true })
+    })
+    const handler = createChromePushHandler({
+      url: 'https://backend.example', serviceKey: 'service', phonePepper: '', openAIKey: 'key',
+      invocationSecret: secret, backendFetch, providerFetch,
+      r2: { accountId: 'test', bucket: 'photos', accessKeyId: 'id', secretAccessKey: 'secret' },
+    })
+    const request = (key: string) => new Request('https://edge.example', {
+      method: 'POST', headers: { 'x-ingest-secret': key },
+      body: JSON.stringify({ action: 'backfill_chrome_photos', limit: 1, after_seen_at: seenAt, after_listing_id: previousId }),
+    })
+    expect((await handler(request('bad-secret'))).status).toBe(401)
+    expect(backendFetch).not.toHaveBeenCalled()
+
+    const response = await handler(request(secret))
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      scanned: 1, listings_enriched: 1, photos_attached: 2, failed_or_expired: 0,
+      next_after_seen_at: seenAt, next_after_listing_id: listingId, done: false,
+    })
+    const attachments = backendFetch.mock.calls.filter(([url]) => String(url).endsWith('/attach_ingested_photo'))
+    expect(attachments.map(([, init]) => JSON.parse(String(init?.body)))).toMatchObject([
+      { p_source_image_url: secondRoomUrl, p_quality_score: 5, p_position: 0 },
+      { p_source_image_url: photoUrl, p_quality_score: 4, p_position: 1 },
+    ])
+  })
+
+  it('counts listings whose photos expired and completes a short backfill page', async () => {
+    const { providerFetch } = setup()
+    const backendFetch = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json([{
+      listing_id: listingId, platform: 'facebook', photos: ['https://scontent.fbcdn.net/expired.jpg'],
+      seen_at: '2026-12-28T12:00:00Z',
+    }]))
+    const handler = createChromePushHandler({
+      url: 'https://backend.example', serviceKey: 'service', phonePepper: '', openAIKey: 'key',
+      invocationSecret: secret, backendFetch, providerFetch,
+    })
+    const response = await handler(new Request('https://edge.example', {
+      method: 'POST', headers: { 'x-ingest-secret': secret }, body: JSON.stringify({ action: 'backfill_chrome_photos' }),
+    }))
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      scanned: 1, listings_enriched: 0, photos_attached: 0, failed_or_expired: 1,
+      next_after_seen_at: null, next_after_listing_id: null, done: true,
+    })
+    expect(backendFetch).toHaveBeenCalledOnce()
+  })
+
   it('downloads, moderates, scores and attaches a passing signed Facebook photo', async () => {
     const { post, drain, backendFetch, providerFetch } = setup()
     const missing = 'https://scontent.fbcdn.net/missing.jpg'

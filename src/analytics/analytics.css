@@ -53,6 +53,34 @@
   border-radius: 50%;
   background: currentColor;
 }
+.analytics-health { display: grid; gap: 8px; margin-bottom: 16px; }
+.analytics-health h2 {
+  margin: 0;
+  font-family: House, Inter, "Segoe UI", sans-serif;
+  font-size: 1.15rem;
+  font-weight: 650;
+}
+.analytics-health-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  gap: 8px;
+}
+.analytics-health-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 10px 12px;
+  border: 1px solid #e0c496;
+  border-radius: 10px;
+  background: #fbf4e6;
+  color: var(--ink);
+  font-size: .8rem;
+}
+.analytics-health-card[data-critical="true"] { background: #fdf1ed; border-color: #e5b6a9; }
+.analytics-health-card h3 { margin: 0; font-size: .86rem; color: #764600; }
+.analytics-health-card[data-critical="true"] h3 { color: #8f2f20; }
+.analytics-health-card p, .analytics-health-card ul { margin: 4px 0 0; }
+.analytics-health-card ul { padding-inline-start: 1.15em; }
+.analytics-health-card li + li { margin-top: 3px; }
 .analytics-filters {
   position: sticky;
   z-index: 5;
@@ -255,6 +283,7 @@ button.analytics-city-card:focus-visible { outline: 2px solid #245747; outline-o
 .analytics-push-table :is(th, td):nth-child(2), .analytics-push-table :is(th, td):last-child { text-align: left; }
 .analytics-push-table td, .analytics-push-table tbody th { padding-block: 10px; }
 .analytics-push-table small { display: block; color: var(--analytics-muted); font-size: .71rem; margin-top: 3px; }
+.analytics-push-table .analytics-photo-attached[data-warning="true"] { color: #8f2f20; font-weight: 700; }
 .analytics-push-source { display: flex; align-items: center; font-weight: 650; }
 .analytics-push-table .analytics-push-chip {
   max-width: 190px;

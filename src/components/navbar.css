@@ -21,13 +21,12 @@
   --o1-sienna: #995116;
   --o1-forest: #1b6b4a;
   --o1-ease: cubic-bezier(0.2, 0.75, 0.2, 1);
-  --o1-h: 64px;
+  --o1-h: 74px;
   position: relative;
   font-family: 'House', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   color: var(--o1-ink);
 }
 
-.ghj-nav-root[data-nav-surface='hero'] { --o1-h: 74px; }
 .ghj-nav-root[data-nav-surface='hero'][data-tone='ivory'] { --o1-h: 62px; }
 
 .ghj-nav-root .o1-spacer { height: 74px; }
@@ -854,7 +853,6 @@
 
 @media (max-width: 768px) {
   .ghj-nav-root,
-  .ghj-nav-root[data-nav-surface='hero'],
   .ghj-nav-root[data-nav-surface='hero'][data-tone='ivory'] { --o1-h: 60px; }
   .ghj-nav-root .o1-spacer { height: 60px; }
   .ghj-nav-root .o1-inner { gap: 12px; }

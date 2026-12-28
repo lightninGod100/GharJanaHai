@@ -2,6 +2,7 @@ import { lazy, Suspense, useLayoutEffect, useRef } from 'react'
 import { usePageView } from './analytics/track'
 import { Route, Routes, useLocation, useNavigationType, type Location } from 'react-router-dom'
 import { ErrorBoundary } from './components/ErrorBoundary'
+import { ErrorState } from './components/ui/ErrorState'
 import { useAuth } from './auth/session'
 import { useDevStatus } from './auth/useIsDev'
 import { ExploreRouteSkeleton, LoadingStatus, RouteSkeleton } from './components/Skeleton'
@@ -9,7 +10,8 @@ import { Navbar } from './components/Navbar'
 import { DisclaimerModal } from './components/DisclaimerModal'
 import { SiteFooter } from './components/SiteFooter'
 import { Home } from './home/Home'
-import type { Intent } from './auth/intent'
+import { protectedIntent, type Intent } from './auth/intent'
+import { useSignIn } from './auth/useSignIn'
 import { loadExplore } from './discover/loadExplore'
 
 const Discovery = lazy(loadExplore)
@@ -42,11 +44,27 @@ export default function App() {
 }
 
 function AnalyticsAccess() {
-  const { ready } = useAuth()
-  const { isDev, checking } = useDevStatus()
+  const { ready, user } = useAuth()
+  const { isDev, checking, error, retrying, refetch } = useDevStatus()
+  const { pathname, search, hash } = useLocation()
+  const signIn = useSignIn()
   if (!ready || checking) return <><Navbar surface="app" /><LoadingStatus>Checking analytics access…</LoadingStatus><main className="route-loading" aria-busy="true" /></>
-  if (isDev) return <AnalyticsDashboard />
-  return <><Navbar surface="app" /><main className="route-loading"><h1>Dev access required</h1></main></>
+  if (isDev && !error) return <AnalyticsDashboard />
+  return <div className="gjh-err gjh-err-screen">
+    <Navbar surface="app" />
+    <main className="gjh-err-rail">
+      {!user ? <ErrorState size="page" kind="access" illustration="key" title={<>Sign in to open <em>analytics</em>.</>}
+        description="Use your account to access analytics."
+        primary={{ label: 'Sign in', onClick: () => signIn(protectedIntent(pathname + search + hash)) }}
+        secondary={{ label: 'Explore homes', to: '/explore' }} />
+        : error ? <ErrorState size="page" kind="load" title={<>Couldn't <em>verify access</em></>}
+          description="Try again to check your access." onRetry={() => void refetch()} retrying={retrying}
+          secondary={{ label: 'Back to Explore', to: '/explore' }} />
+        : <ErrorState size="page" kind="access" title={<><em>Dev access</em> required</>}
+          description="This page is restricted to developer accounts."
+          primary={{ label: 'Back to Explore', to: '/explore' }} secondary={{ label: 'Go home', to: '/' }} />}
+    </main>
+  </div>
 }
 
 function AppRoutes() {

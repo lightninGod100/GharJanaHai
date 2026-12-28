@@ -95,10 +95,12 @@ export async function selectIngestedPhotos(urls: readonly string[], options: {
   signal: AbortSignal
   onRejected?: (status: 'flagged_nsfw' | 'rejected_quality', url: string) => void
   onError?: () => void
+  onScoringFallback?: () => void
 }) {
   const hashes = new Set<string>()
   const rooms: PhotoCandidate[] = []
   const properties: PhotoCandidate[] = []
+  const fallback: PhotoCandidate[] = []
   for (const url of urls.slice(0, listingPhotoCandidateLimit)) {
     if (options.signal.aborted) break
     try {
@@ -113,7 +115,14 @@ export async function selectIngestedPhotos(urls: readonly string[], options: {
         options.onRejected?.('flagged_nsfw', url)
         continue
       }
-      const score = await scoreRoomPhoto(photo.bytes, photo.mime, options.openAIKey, options.fetcher)
+      let score: Awaited<ReturnType<typeof scoreRoomPhoto>>
+      try {
+        score = await scoreRoomPhoto(photo.bytes, photo.mime, options.openAIKey, options.fetcher)
+      } catch {
+        fallback.push({ url, photo: { ...photo, hash }, score: 3 })
+        options.onScoringFallback?.()
+        continue
+      }
       const kind = classifyListingPhoto(score)
       const candidate = { url, photo: { ...photo, hash }, score: score.quality_score }
       if (kind === 'room') {
@@ -130,7 +139,7 @@ export async function selectIngestedPhotos(urls: readonly string[], options: {
     }
   }
   const highestFirst = (left: PhotoCandidate, right: PhotoCandidate) => right.score - left.score
-  return [...rooms.sort(highestFirst), ...properties.sort(highestFirst)].slice(0, galleryLimit)
+  return [...rooms.sort(highestFirst), ...properties.sort(highestFirst), ...fallback].slice(0, galleryLimit)
 }
 
 export function createIngestedPhotoStorage(

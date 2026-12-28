@@ -2,6 +2,7 @@ import { formatBhk, formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ErrorBoundary } from '../components/ErrorBoundary'
+import { ErrorState } from '../components/ui/ErrorState'
 import { formatMoney, platforms } from '../discover/catalog'
 import { claimShare, curationKey, decideShare, getCurationDetail, listingAction, type QueueItem } from './data'
 import { categoryLabel, flagLabel, httpsUrl, postedLabel, rentLabel } from './presentation'
@@ -190,7 +191,8 @@ function ReviewContents({ owner, item, close, busy, setBusy, locked }: Omit<Prop
         <h3>Raw source text</h3>
         {sourceLabel && <p className="curation-muted">{sourceLabel}</p>}
         {detail.isPending ? <p role="status">Loading source text…</p> : detail.isError
-          ? <p role="alert">Could not load source text. <button className="hunt-secondary" onClick={() => void detail.refetch()}>Try again</button></p>
+          ? <ErrorState size="inline" kind="load" title="Could not load source text."
+            onRetry={() => void detail.refetch()} retryLabel="Try again" retrying={detail.isFetching} />
           : detail.data?.raw_text ? <pre className="curation-raw" tabIndex={0}>{detail.data.raw_text}</pre>
             : <p className="curation-muted">Raw source text unavailable.</p>}
         {item.duplicates.length > 0 && <>
@@ -203,7 +205,7 @@ function ReviewContents({ owner, item, close, busy, setBusy, locked }: Omit<Prop
       </section>
     </div>
     <footer className="curation-dialog-footer">
-      {error && <p role="alert">{error}</p>}
+      {error && <ErrorState size="inline" kind="inline" title={error} />}
       {busy && <p role="status">Saving review…</p>}
       {canTriage && <div className="hunt-actions">
         {item.state === 'pending' && <button className="hunt-primary" type="button" disabled={busy || !!confirm}

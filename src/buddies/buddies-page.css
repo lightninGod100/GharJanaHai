@@ -214,6 +214,7 @@
   color: var(--buddies-muted);
 }
 .buddies-page .buddies-empty h2 { font-size: 22px; color: var(--buddies-ink); }
+.buddies-page .buddies-feedback { grid-column: 1 / -1; }
 
 @media (min-width: 600px) {
   .buddies-page .buddies-results { grid-template-columns: repeat(2, minmax(0, 1fr)); }

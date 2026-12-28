@@ -7,6 +7,7 @@ const sessionKey = `sb-${backend.hostname.split('.')[0]}-auth-token`
 const id = '01000000-0000-4000-8000-000000000001'
 const user = { id, role: 'authenticated', email: 'rail-test@example.invalid' }
 const navbar = '.ghj-nav-root .o1-inner'
+const brand = '.ghj-nav-root .o1-brand'
 const listing: Detail = {
   id, kind: 'vacancy', title: 'Rail test listing', category: 'room', locality: 'Baner',
   point: [73.8, 18.53], precision: 'approx_area', rent_inr: null, rent_basis: null, charges: [],
@@ -49,15 +50,23 @@ async function readRail(page: Page, selector: string) {
   const rail = page.locator(selector)
   await expect(rail).toBeVisible()
   return rail.evaluate(element => {
-    const { left, right, width } = element.getBoundingClientRect()
+    const { left, right, width, top, bottom, height } = element.getBoundingClientRect()
     const { paddingLeft, paddingRight } = getComputedStyle(element)
-    return { left, right, width, paddingLeft, paddingRight }
+    return { left, right, width, top, bottom, height, paddingLeft, paddingRight }
   })
 }
 
 function expectEdges(actual: { left: number; right: number }, expected: { left: number; right: number }) {
   expect(Math.abs(actual.left - expected.left), 'left edge').toBeLessThanOrEqual(1)
   expect(Math.abs(actual.right - expected.right), 'right edge').toBeLessThanOrEqual(1)
+}
+
+type VerticalBounds = Pick<Awaited<ReturnType<typeof readRail>>, 'top' | 'bottom' | 'height'>
+
+function expectVerticalBounds(actual: VerticalBounds, expected: VerticalBounds, element: string) {
+  for (const edge of ['top', 'bottom', 'height'] as const) {
+    expect(Math.abs(actual[edge] - expected[edge]), `${element} ${edge}`).toBeLessThanOrEqual(1)
+  }
 }
 
 async function expectNoOverflow(page: Page) {
@@ -68,6 +77,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   test.describe(`rail at ${viewport.width} × ${viewport.height}`, () => {
     test.use({ viewport })
 
+    const navHeight = viewport.width <= 768 ? 60 : 74
     const errors = new WeakMap<Page, string[]>()
 
     test.beforeEach(async ({ page }) => {
@@ -120,7 +130,10 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       test(path, async ({ page }) => {
         await page.goto('/')
         const baseline = await readRail(page, '.hero.wrap')
-        expectEdges(await readRail(page, navbar), baseline)
+        const homeNav = await readRail(page, navbar)
+        const homeBrand = await readRail(page, brand)
+        expectEdges(homeNav, baseline)
+        expectVerticalBounds(homeNav, { top: 0, bottom: navHeight, height: navHeight }, 'Homepage navbar')
 
         if (privateRoutes.some(([privatePath]) => privatePath === path)) {
           const exp = Math.floor(Date.now() / 1000) + 3600
@@ -136,6 +149,8 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         if (path !== '/') await page.goto(path)
         const content = await readRail(page, selector)
         const nav = await readRail(page, navbar)
+        expectVerticalBounds(nav, homeNav, 'navbar')
+        expectVerticalBounds(await readRail(page, brand), homeBrand, 'brand')
         expectEdges(nav, baseline)
         expectEdges(content, nav)
         expect([content.paddingLeft, content.paddingRight]).toEqual(['0px', '0px'])
@@ -156,11 +171,25 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     test('/explore keeps its wider rail', async ({ page }) => {
       await page.goto('/')
       const baseline = await readRail(page, '.hero.wrap')
+      const homeNav = await readRail(page, navbar)
+      const homeBrand = await readRail(page, brand)
       await page.goto('/explore')
       const explore = await readRail(page, `.explore-page ${navbar}`)
+      expectVerticalBounds(explore, homeNav, 'Explore navbar')
+      expectVerticalBounds(await readRail(page, `.explore-page ${brand}`), homeBrand, 'Explore brand')
       expect(explore.width).toBeCloseTo(Math.min(1544, viewport.width - 56), 0)
       if (viewport.width === 1440) expect(explore.width).toBeGreaterThan(baseline.width)
       await expectNoOverflow(page)
+    })
+
+    test('static crash brand bar aligns with the Homepage', async ({ page }) => {
+      await page.goto('/')
+      const homeNav = await readRail(page, navbar)
+      const homeBrand = await readRail(page, brand)
+      await page.route('**/src/pages/Faq.tsx*', route => route.abort())
+      await page.goto('/faq')
+      expectVerticalBounds(await readRail(page, '.gjh-err-brand-bar'), homeNav, 'crash bar')
+      expectVerticalBounds(await readRail(page, '.gjh-err-brand'), homeBrand, 'crash brand')
     })
 
     test('route loading skeleton', async ({ page }) => {
@@ -173,7 +202,9 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       try {
         await page.goto('/faq', { waitUntil: 'commit' })
         const content = await readRail(page, '.skel-route-content')
-        expectEdges(content, await readRail(page, navbar))
+        const nav = await readRail(page, navbar)
+        expectEdges(content, nav)
+        expectVerticalBounds(nav, { top: 0, bottom: navHeight, height: navHeight }, 'skeleton navbar')
         expect([content.paddingLeft, content.paddingRight]).toEqual(['0px', '0px'])
         await expectNoOverflow(page)
       } finally {

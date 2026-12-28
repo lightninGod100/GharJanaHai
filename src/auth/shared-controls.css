@@ -59,6 +59,7 @@
 .hunt-private { background: #e7efe6; color: var(--brand); padding: .22rem .6rem; border-radius: 100px; }
 .hunt-map { height: 19rem; position: relative; border: 1px solid var(--line); border-radius: .6rem; overflow: hidden; margin-bottom: .7rem; background: #e4e9df; }
 .hunt-map > .hunt-map-canvas { position: absolute; inset: 0; }
+.hunt-map-error { position: absolute; inset: 0; display: grid; place-items: center; padding: 12px; background: var(--paper, #fff); }
 .hunt-map[aria-label="Pin placement map"] .maplibregl-canvas { cursor: crosshair; }
 .hunt-map-message { position: relative; background: var(--paper); padding: .6rem; margin: .6rem; width: fit-content; pointer-events: none; }
 @media (max-width: 42rem) {

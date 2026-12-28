@@ -4,12 +4,13 @@ import { useQuery } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/session'
 import { ErrorBoundary } from '../components/ErrorBoundary'
+import { ErrorState } from '../components/ui/ErrorState'
 import { Navbar } from '../components/Navbar'
 import { cityConfigs, findCity } from '../cities'
 import { supabase } from '../supabase'
 import { ComboBarLineChart, HorizontalStackedBars, MultiLineChart, seriesColor, StackedBarChart } from './charts'
 import { bucketDays, captureSource, dailyMetric, snapshotMetric, captureTime, count, filterRows, groupRows, inBuckets, inventoryTrendPoints, labelFor, nextRefresh, pct, percent, ranges,
-  pollDuration, relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, totalPollCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type PollActivity, type PollCounts, type PollRun, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
+  pollDuration, relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, totalPollCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type PipelineHealth, type PollActivity, type PollCounts, type PollRun, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
 import { Card } from './Card'
 import { ChannelRoi, ChannelRoiSkeleton } from './ChannelRoi'
 import './analytics.css'
@@ -274,6 +275,61 @@ function Engagement({ rows, totals, buckets, sessions, archived, archivedAll }: 
   </details>
 }
 
+function PipelineHealthAlerts({ userId }: { userId: string | undefined }) {
+  const query = useQuery({
+    queryKey: ['dev-pipeline-health', userId],
+    queryFn: async ({ signal }) => {
+      const { data, error } = await supabase!.rpc('dev_pipeline_health').abortSignal(signal)
+      if (error) throw error
+      return data as PipelineHealth
+    },
+    enabled: !!userId && !!supabase,
+    staleTime: 30_000,
+    refetchInterval: 30_000,
+    retry: false,
+  })
+
+  const photos = query.data?.photo_health_24h
+  const incoming = photos?.published_with_incoming_photos ?? 0
+  const attached = photos?.published_with_attached_photos ?? 0
+  const photoAlert = incoming >= 3 && percent(attached, incoming) < 25
+  const paused = query.data?.paused_sources ?? []
+  const failures = query.data?.extraction_failures_24h
+  const failureAlert = failures && (
+    failures.extraction_unusable >= 5 || failures.openai_retry_failed >= 3 || failures.total_failed >= 10
+  )
+  const hasAlerts = photoAlert || paused.length > 0 || failureAlert
+
+  if (!hasAlerts && !query.isError) return null
+
+  return <section className="analytics-health" aria-labelledby="analytics-health-heading">
+    <h2 id="analytics-health-heading">Pipeline Health Alerts</h2>
+    {query.isError && <ErrorState size="inline" kind="load"
+      title={query.data ? 'Could not refresh pipeline health.' : 'Could not load pipeline health.'}
+      description={query.data ? 'Showing the last update.' : undefined}
+      onRetry={() => void query.refetch()} retrying={query.isFetching} />}
+    {hasAlerts && <div className="analytics-health-grid">
+      {photoAlert && <article className="analytics-health-card" data-critical={attached === 0}>
+        <h3>{attached === 0 ? 'Photo attachment outage' : 'Low photo attachment rate'}</h3>
+        <p>{count(attached)} of {count(incoming)} published listings with incoming photos had photos attached in the last 24h.</p>
+      </article>}
+      {paused.length > 0 && <article className="analytics-health-card">
+        <h3>Paused automated sources</h3>
+        <ul>{paused.map(source => <li key={source.kind + ':' + source.handle}>
+          <strong>{source.label || source.handle}</strong>
+          {source.label && source.label !== source.handle && <> ({source.handle})</>}
+          {' — '}{source.paused_reason}
+        </li>)}</ul>
+      </article>}
+      {failureAlert && <article className="analytics-health-card">
+        <h3>Extraction failure spike</h3>
+        <p>Last 24h {'·'} {count(failures.total_failed)} total failed, {count(failures.extraction_unusable)} unusable extractions,
+          {' '}{count(failures.openai_retry_failed)} OpenAI retries failed.</p>
+      </article>}
+    </div>}
+  </section>
+}
+
 function useCaptureActivity(userId: string | undefined) {
   return useQuery({
     queryKey: ['dev-push-batches', userId],
@@ -309,13 +365,18 @@ type ActivityQueries = {
   pollQuery: ReturnType<typeof useAutomatedPolls>
 }
 
-function CaptureCells({ row }: { row: CaptureCounts }) {
+function CaptureCells({ row, photosAttached }: { row: CaptureCounts; photosAttached?: number }) {
+  const missingAttachments = row.published > 0 && row.with_photos > 0 && photosAttached === 0
   return <>
     <td><strong>{count(row.received)}</strong>
       <small>{count(row.enqueued)} new · {count(row.duplicates)} dupes · {count(row.rejected)} rejected</small>
     </td>
     <td>{count(row.with_links)} ({pct(row.with_links, row.received)})</td>
-    <td>{count(row.with_photos)}</td>
+    <td>
+      <span title="Captures with incoming photos">{count(row.with_photos)}{typeof photosAttached === 'number' && ' captured'}</span>
+      {typeof photosAttached === 'number' && <small className="analytics-photo-attached"
+        data-warning={missingAttachments} title="Photos attached to published listings">{count(photosAttached)} attached</small>}
+    </td>
     <td><span className="analytics-push-status" data-draining={row.pending > 0}>
       {row.pending > 0 ? `Draining (${count(row.pending)} left)` : 'Done'}
     </span></td>
@@ -351,7 +412,7 @@ function CaptureTable({ data, source, now }: { data: CaptureActivity; source: st
             style={{ backgroundColor: seriesColor(platform) }} />{sourceLabel}</span>
             <small className="analytics-push-chip">{[batch.source_handle, batch.sort].filter(Boolean).join(' · ')}</small>
           </td>
-          <CaptureCells row={batch} />
+          <CaptureCells row={batch} photosAttached={batch.photos_attached} />
         </tr>
       })}</tbody>
       <tfoot><tr><th scope="row">Total</th><td>{count(batches.length)} pushes</td>
@@ -442,9 +503,9 @@ function RecentActivity({ captureQuery, pollQuery, tab, setTab, source = '' }: A
     </div>
   }>
     {manualRefreshing && <div className="analytics-push-progress" role="status" aria-label={`Refreshing ${activityName}`} />}
-    {query.isError && <p className="analytics-push-error" role="alert">
-      {query.data ? `Could not refresh ${activityName}. Showing the last update.` : `Could not load ${activityName}.`}
-    </p>}
+    {query.isError && <ErrorState size="inline" kind="load"
+      title={query.data ? `Could not refresh ${activityName}.` : `Could not load ${activityName}.`}
+      description={query.data ? 'Showing the last update.' : undefined} />}
     {tab === 'capture' && captureQuery.data && <CaptureTable data={captureQuery.data} source={source} now={now} />}
     {tab === 'polls' && pollQuery.data && <PollTable data={pollQuery.data} source={source} now={now} />}
   </Card>
@@ -513,10 +574,6 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
   }
 
   return <>
-    <header className="analytics-heading">
-      <div><p className="analytics-eyebrow">Dev · Analytics</p><h1>Analytics</h1></div>
-      <Freshness timestamp={snapshot.generated_at} />
-    </header>
     <div className="analytics-filters" aria-label="Analytics filters">
       <Toggle choices={ranges.map(key => ({ key, label: key === 'all' ? 'All' : key }))} selected={range}
         onChange={value => change('range', value)} label="Date range" />
@@ -635,14 +692,18 @@ export default function Dashboard() {
   return <div className="analytics-page">
     <Navbar surface="app" />
     <main className="analytics-rail">
-      {query.isError && <div className="analytics-card" role="alert" style={{ marginBottom: 16 }}>
-        {query.data ? 'Could not refresh the analytics snapshot — showing cached data.' : 'Could not load the analytics snapshot.'}{' '}
-        <button type="button" className="analytics-button" onClick={() => { void query.refetch() }}>Try again</button>
+      {query.isError && <div style={{ marginBottom: 16 }}>
+        <ErrorState size={query.data ? 'inline' : 'panel'} kind="load"
+          title={query.data ? 'Could not refresh the analytics snapshot.' : 'Could not load the analytics snapshot.'}
+          description={query.data ? 'Showing cached data.' : undefined}
+          onRetry={() => void query.refetch()} retryLabel="Try again" retrying={query.isFetching} />
       </div>}
-      {query.data ? <DashboardContent snapshot={query.data} captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} /> :
-        <div className="analytics-heading">
-          <div><p className="analytics-eyebrow">Dev · Analytics</p><h1>Analytics</h1></div>
-        </div>}
+      <header className="analytics-heading">
+        <div><p className="analytics-eyebrow">Dev · Analytics</p><h1>Analytics</h1></div>
+        {query.data && <Freshness timestamp={query.data.generated_at} />}
+      </header>
+      <PipelineHealthAlerts userId={user?.id} />
+      {query.data && <DashboardContent snapshot={query.data} captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} />}
       {query.isSuccess && !query.data && <p className="analytics-note">The first hourly snapshot is pending.</p>}
       {query.isPending ? <DashboardSkeleton activity={activity} /> : !query.data && activity}
       {!query.data && !query.isPending && <ChannelRoi

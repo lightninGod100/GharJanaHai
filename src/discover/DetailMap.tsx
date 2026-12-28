@@ -1,3 +1,4 @@
+import { ErrorState } from '../components/ui/ErrorState'
 import { cityAtPoint } from '../cities'
 import { useEffect, useRef, useState } from 'react'
 import { Map, Marker, LngLatBounds, NavigationControl, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl'
@@ -11,6 +12,7 @@ export default function DetailMap({listing,hub}:{listing:Detail;hub?:Hub}){
   const slot=useRef<HTMLDivElement>(null)
   const [map,setMap]=useState<Map|null>(null)
   const [failed,setFailed]=useState(false)
+  const [generation, setGeneration] = useState(0)
   const approx=listing.precision==='approx_area'
   useEffect(()=>{
     let instance:Map
@@ -41,7 +43,7 @@ export default function DetailMap({listing,hub}:{listing:Detail;hub?:Hub}){
     const observer=new ResizeObserver(()=>instance.resize())
     observer.observe(slot.current!)
     return ()=>{clearTimeout(timer);observer.disconnect();instance.remove()}
-  },[listing,approx])
+  },[listing,approx,generation])
   useEffect(()=>{
     if(!map)return
     const hubAbove=!hub || hub.point[1]>=listing.point[1]
@@ -81,5 +83,10 @@ export default function DetailMap({listing,hub}:{listing:Detail;hub?:Hub}){
   return <div className="mapbox"><div ref={slot} className="mapslot" aria-label={'Map of '+listing.locality}/>
     <div className="maplegend"><span><i className={approx?'lg-area':'lg-pin'}/>{approx?'~600 m approximate area':listing.kind==='place'?'Directory location':'Exact society pin'}</span>
     {hub&&<span><i className="lg-teth"/>Commute tether to {hub.name}</span>}</div>
-    {failed&&<div className="mapfall on"><b>Map unavailable</b>{listing.locality}, {cityAtPoint(listing.point).name} · {listing.point.slice().reverse().join(', ')}</div>}</div>
+    {failed && <div className="mapfall">
+      <ErrorState size="panel" kind="load" icon="map" title="The map is unavailable."
+        description="Try loading the map again."
+        note={`${approx ? 'Approximate coordinates' : 'Coordinates'} · ${listing.locality}, ${cityAtPoint(listing.point).name} · ${listing.point.slice().reverse().join(', ')}`}
+        retryLabel="Retry map" onRetry={() => { setFailed(false); setGeneration(value => value + 1) }} />
+    </div>}</div>
 }

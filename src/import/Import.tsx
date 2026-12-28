@@ -1,4 +1,5 @@
 import { ErrorBoundary } from '../components/ErrorBoundary'
+import { ErrorState } from '../components/ui/ErrorState'
 import { lazyMap } from '../components/lazyMap'
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
@@ -74,10 +75,14 @@ export function ImportPage({owner,curation=false}:{owner:string;curation?:boolea
   })
   if (!id) return <div className="import-desk"><Editor key="new" owner={owner} curation={curation}/></div>
   if (valid && loaded.isPending) return <p role="status">Loading import…</p>
-  if (!loaded.data) return <section className="hunt-panel"><h1>Private import unavailable</h1>
-    <Link to={curation?'/curator':'/hunt'}>{curation?'Back to curation':'Back to My Hunt'}</Link></section>
+  const back = curation ? { label: 'Back to curation', to: '/curator' } : { label: 'Back to My Hunt', to: '/hunt' }
+  if (loaded.isError && !loaded.data) return <ErrorState size="page" kind="load" title="Couldn’t load this import"
+    onRetry={() => void loaded.refetch()} retrying={loaded.isFetching} secondary={back} />
+  if (!loaded.data) return <ErrorState size="page" kind="missing" title="Private import unavailable" primary={back} />
   const draft=loaded.data
   return <div className="import-desk">
+    {loaded.isError && <ErrorState size="inline" kind="load" title="Could not refresh this import."
+      description="Showing the last loaded draft." onRetry={() => void loaded.refetch()} retrying={loaded.isFetching} />}
     <Editor key={`${id}:${draft.status}:${draft.revision ?? 0}`} owner={owner} draft={draft} curation={curation}/>
     {curation && <div className="intake-preview"><IntakePreview owner={owner} draft={draft} key={`${id}:${draft.status}:${draft.revision}`}/></div>}
   </div>
@@ -302,7 +307,7 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
   const tabs: [InputKind,string][]=[['paste','Paste text'],['screenshot','Screenshot'],['board','To-Let photo']]
   const extracting=activeMode==='ai' && (working || action.isPending)
   const feedback=extracting ? 'Extracting listing details with AI…' : working ? 'Updating private draft…' :
-    extractError ? '' : failure || notice || persistedNotice || routeNotice
+    extractError || failure ? '' : notice || persistedNotice || routeNotice
   const sourceDisabled=working || preparing || !editable
 
   function selectSource(value:InputKind) {
@@ -616,18 +621,18 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
                 </div>
                 <p className="n2-extract-caption">Reading your listing and extracting rent, deposit &amp; details…</p>
               </>}
-              {extractError && !extracting && <p className="n2-extract-error" role="alert">
-                {extractError} Edit your source, click Try again with AI, or continue manually below.
-              </p>}
+              {extractError && !extracting && <ErrorState size="inline" kind="inline" title={extractError}
+                description="Edit your source, click Try again with AI, or continue manually below." />}
             </div>
           </div>
         )}
       </section>
 
+      {failure && failure !== extractError && !working && <ErrorState size="inline" kind="inline" title={failure} />}
       {feedback && (
         <div
-          className={`n2-banner ${!working && (failure || statusMessage(draft?.status)) ? 'is-warn' : 'is-ok'}`}
-          role={failure ? 'alert' : 'status'}
+          className={`n2-banner ${!working && statusMessage(draft?.status) ? 'is-warn' : 'is-ok'}`}
+          role="status"
         >
           {feedback}
         </div>

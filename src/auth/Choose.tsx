@@ -1,3 +1,4 @@
+import { ErrorState } from '../components/ui/ErrorState'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Navbar } from '../components/Navbar'
 import { Link, Navigate, useNavigate } from 'react-router-dom'
@@ -14,9 +15,9 @@ function AuthReturn({ pending }: { pending?: Intent | null }) {
   return <Navigate to={intentPath(intent)} replace />
 }
 
-function AuthCard({ children }: { children: ReactNode }) {
+function AuthCard({ children, errorPage = false }: { children: ReactNode; errorPage?: boolean }) {
   return (
-    <div className="auth-page-root">
+    <div className={errorPage ? 'auth-page-root auth-error' : 'auth-page-root'}>
       <Navbar surface="app" />
       <main className="stage">
         <section className="card" aria-live="polite">{children}</section>
@@ -106,8 +107,9 @@ export function Choose({ hasBackground, intent }: { hasBackground: boolean; inte
           Your private hunt data stays private.
         </p>
 
-        {!supabase && <p role="alert">Sign-in is unavailable. You can still browse Pune listings.</p>}
-        {error && <p role="alert">{error}</p>}
+        {!supabase && <ErrorState size="inline" kind="inline" title="Sign-in is unavailable."
+          description="You can still browse Pune listings." />}
+        {error && <ErrorState size="inline" kind="inline" title={error} />}
         <p className="signin-terms">
           By continuing, you agree to GharJanaHai’s{' '}
           <Link to="/terms" target="_blank" rel="noopener">Terms &amp; Conditions</Link>{' '}
@@ -122,17 +124,12 @@ export function AuthCallback() {
   const { user, ready } = useAuth()
   if (ready && user) return <AuthReturn />
 
-  return (
-    <AuthCard>
-      {!ready ? <h1 role="status">Finishing sign-in…</h1> : (
-        <>
-          <h1>Sign-in didn’t complete</h1>
-          <div className="done-acts">
-            <Link className="btn dark" to="/choose" replace>Try signing in again</Link>
-            <Link className="btn line" to="/" onClick={clearIntent}>Back to listings</Link>
-          </div>
-        </>
-      )}
-    </AuthCard>
-  )
+  if (!ready) return <AuthCard><h1 role="status">Finishing sign-in…</h1></AuthCard>
+
+  return <AuthCard errorPage>
+    <ErrorState size="page" kind="access" illustration="key" announce title={<>Sign-in <em>didn’t complete</em></>}
+      description="We couldn’t finish signing you in. Start sign-in again to continue."
+      primary={{ label: 'Try signing in again', to: '/choose', replace: true }}
+      secondary={{ label: 'Back to listings', to: '/', onClick: clearIntent }} />
+  </AuthCard>
 }

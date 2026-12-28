@@ -1,3 +1,4 @@
+import { ErrorState } from '../components/ui/ErrorState'
 import { Link } from 'react-router-dom'
 import { useSignIn } from '../auth/useSignIn'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
@@ -67,7 +68,10 @@ export function Buddies({query, onConnect}: {query: ReturnType<typeof useBuddies
       <Repeat n={4}><BuddyProfileCardSkeleton /></Repeat>
     </div> : <div className="buddy-stack" id="buddiesGrid">
       {visible.map(buddy => <BuddyProfileCard key={buddy.id} buddy={buddy} onConnect={onConnect} />)}
-      {!buddies.length && <p>{query.isError ? 'Search buddies could not be loaded.' : 'No active searches.'}</p>}
+      {!buddies.length && (query.isError
+        ? <ErrorState size="panel" kind="load" title="Search buddies could not be loaded."
+          onRetry={() => void query.refetch()} retrying={query.isFetching} />
+        : <p>No active searches.</p>)}
     </div>}
     <div className="fm-footline">
       <Link className="fm-see-all" to="/buddies">Show more →</Link>

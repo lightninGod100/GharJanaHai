@@ -1,4 +1,5 @@
 import { Bone, LoadingStatus, Repeat } from '../components/Skeleton'
+import { ErrorState } from '../components/ui/ErrorState'
 import { useId, useState } from 'react'
 import { useAuth } from '../auth/session'
 import { Card } from './Card'
@@ -94,19 +95,21 @@ function ChannelRoiResults({ excludeDuplicates, ...scope }: ChannelRoiScope & { 
   const query = useChannelRoi(user?.id, supported)
   const [{ key, ascending }, setSort] = useState<{ key: ChannelRoiSort; ascending: boolean }>({ key: 'roi', ascending: false })
   if (!supported) return <p className="analytics-note">Channel ROI is unavailable for this source.</p>
-  if (query.isError) return <p className="analytics-note" role="alert">Could not load Channel ROI.{' '}
-    <button type="button" className="analytics-button" onClick={() => { void query.refetch() }}>Try again</button>
-  </p>
+  const failure = query.isError && <ErrorState size="inline" kind="load"
+    title={query.data ? 'Could not refresh Channel ROI.' : 'Could not load Channel ROI.'}
+    description={query.data ? 'Showing the last update.' : undefined}
+    onRetry={() => void query.refetch()} retryLabel="Try again" retrying={query.isFetching} />
   if (query.isPending) return <>
     <LoadingStatus>Loading Channel ROI…</LoadingStatus>
     <div aria-busy="true"><ChannelRoiSkeleton /></div>
   </>
-  if (!query.data.generated_at) return <p className="analytics-note">The first Channel ROI snapshot is pending.</p>
+  if (!query.data) return failure
+  if (!query.data.generated_at) return <>{failure}<p className="analytics-note">The first Channel ROI snapshot is pending.</p></>
 
   const { rows, totals } = channelRoi(query.data, scope)
-  if (!rows.length) return <p className="analytics-note">No captures in this date range and filter selection.</p>
+  if (!rows.length) return <>{failure}<p className="analytics-note">No captures in this date range and filter selection.</p></>
   const scanned = channelScanned(totals, excludeDuplicates)
-  return <div className="analytics-table-scroll channel-roi-scroll">
+  return <>{failure}<div className="analytics-table-scroll channel-roi-scroll">
     <table aria-label="Channel ROI">
       <thead><tr>{columns.map((column, index) => <th scope="col" key={column.key}
         className={index >= 4 ? 'channel-roi-desktop' : undefined}
@@ -129,7 +132,7 @@ function ChannelRoiResults({ excludeDuplicates, ...scope }: ChannelRoiScope & { 
         <td className="channel-roi-desktop">{captureDate(totals.last_captured_at)}</td>
       </tr></tfoot>
     </table>
-  </div>
+  </div></>
 }
 
 export function ChannelRoi(scope: ChannelRoiScope) {

@@ -6,20 +6,8 @@ import { BrowserRouter } from 'react-router-dom'
 import App from './App'
 import { AuthProvider } from './auth/session'
 import { OfficeProvider } from './commute/Office'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import './auth/shared-controls.css'
-
-const preloadReloadKey = 'gharjanahai:preload-reloaded'
-window.addEventListener('vite:preloadError', event => {
-  try {
-    if (sessionStorage.getItem(preloadReloadKey)) return
-    sessionStorage.setItem(preloadReloadKey, '1')
-  } catch {
-    // Let the error reach the route boundary when the reload guard is unavailable.
-    return
-  }
-  event.preventDefault()
-  window.location.reload()
-})
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -33,12 +21,17 @@ if (!root) {
   throw new Error('Application root is missing.')
 }
 
-createRoot(root).render(
+createRoot(root, {
+  // ErrorBoundary reports caught errors without logging exception details.
+  onCaughtError() {},
+}).render(
   <StrictMode>
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <AuthProvider><OfficeProvider><App /></OfficeProvider></AuthProvider>
-      </BrowserRouter>
-    </QueryClientProvider>
+    <ErrorBoundary variant="page">
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <AuthProvider><OfficeProvider><App /></OfficeProvider></AuthProvider>
+        </BrowserRouter>
+      </QueryClientProvider>
+    </ErrorBoundary>
   </StrictMode>,
 )

@@ -1,6 +1,7 @@
 import { resolveCity, type CityConfig } from '../cities'
 import { formatListingTitle } from '../listingLayout'
 import { ErrorBoundary } from '../components/ErrorBoundary'
+import { ErrorState } from '../components/ui/ErrorState'
 import { SiteFooter } from '../components/SiteFooter'
 import { lazyMap } from '../components/lazyMap'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -241,11 +242,12 @@ function CityDiscovery({city}: {city:CityConfig}) {
   const searching = !matching.length && !result.isFetchNextPageError &&
     (result.isFetchingNextPage || (needsAll && pageCount < 6 && !!result.hasNextPage))
   const loadingListings = result.isPending || searching
+  const initialFailed = result.isError && !firstPage
   const totalCount=totalVacancies+totalPlaces
   const mobileOverlay=mobile&&mapVisible&&!reviewing
   return <><div inert={!!open} className={'explore-page'+(mobileOverlay?' mmap':'')+(!mapVisible||reviewing?' nomap':'')}>
     {mapExpanded&&<div className="map-pop-scrim" aria-hidden="true" onClick={()=>setMapExpanded(false)}/>}
-    <ExploreControls inert={mapExpanded} {...{city,categories,locations,locationSelectionLimit,filters,params,update,clear,hubs,office,mobile}} count={totalCount} onHub={setHub} onClearLocation={clearLocation} onPlace={()=>{showMap();setPlacing(true)}}>
+    <ExploreControls inert={mapExpanded} {...{city,categories,locations,locationSelectionLimit,filters,params,update,clear,hubs,office,mobile}} count={firstPage ? totalCount : undefined} onHub={setHub} onClearLocation={clearLocation} onPlace={()=>{showMap();setPlacing(true)}}>
       {isDev&&<div className="dev-rail"><div className="dev-toolbar" role="group" aria-label="Dev filters">
         <span className="dev-badge">DEV</span>
         <button type="button" className="dev-button" aria-pressed={reviewing} disabled={reviewBusy} onClick={()=>{
@@ -273,7 +275,10 @@ function CityDiscovery({city}: {city:CityConfig}) {
       <ErrorBoundary variant="inline" message="Map couldn't load right now."><DiscoveryMap {...{city}} cards={pins} hubs={hubs} office={point} officeName={office}
         selected={active??undefined} hover={hover??cardHover} placing={placing} onHover={setHover} onSelect={setSelected}
         onHub={setHub} onPlace={place} onArea={setArea} resetKey={resetKey} focusKey={focusKey}/></ErrorBoundary>
-      {pinQuery.isError&&<div className="map-status" role="alert">Pins could not load. <button type="button" onClick={()=>void pinQuery.refetch()}>Try again</button></div>}
+      {pinQuery.isError && <div className="map-pin-error">
+        <ErrorState size="inline" kind="load" icon="map" title="Pins could not load."
+          onRetry={() => void pinQuery.refetch()} retrying={pinQuery.isFetching} />
+      </div>}
       {mapExpanded?<button type="button" className="map-ico-btn map-close-btn" aria-label="Close fullscreen map" onClick={()=>setMapExpanded(false)}>&#215;
         <span className="map-tip" aria-hidden="true">Close fullscreen map</span>
       </button>:mobile&&<button type="button" className="ctl map-mobile-hide" onClick={hideMap}>
@@ -285,8 +290,10 @@ function CityDiscovery({city}: {city:CityConfig}) {
         <div className="mini"><div className="mph"/><div className="mb">
           <button className="x" aria-label="Close preview" onClick={()=>setSelected(null)}>&#215;</button>
           <strong className="mt">{formatListingTitle(active.title)}</strong>
-          <span role="status">{pinDetail.isError?'Could not load preview.':pinDetail.isPending?'Loading preview…':'Listing unavailable.'}</span>
-          {pinDetail.isError&&<button className="act" onClick={()=>void pinDetail.refetch()}>Try again</button>}
+          {pinDetail.isError ? <ErrorState size="inline" kind="load" title="Could not load preview."
+            onRetry={() => void pinDetail.refetch()} retrying={pinDetail.isFetching} />
+            : pinDetail.isPending ? <span role="status">Loading preview…</span>
+            : <ErrorState size="inline" kind="missing" title="Listing unavailable." />}
         </div></div>}
       <div className="map-actions">
         <button type="button" className={'map-ico-btn'+(placing?' armed':'')} aria-label="Drop office pin" aria-pressed={placing} onClick={drop}>
@@ -305,9 +312,9 @@ function CityDiscovery({city}: {city:CityConfig}) {
         </button>
       </div>
     </aside>}<section className="feed" id="feed" aria-label="Listings" inert={mapExpanded||mobileOverlay}>
-      <div className="rbar"><div><p className="eyebrow">{city.name} · all-in cost ledger</p><h1>{result.isPending?'Homes in '+city.name:totalCount+' homes in '+city.name}</h1>
-      <p className="sum">{loadingListings ? <span className="skel-wave" aria-hidden="true"><Bone w="164px" /></span> :
-        <><b>{totalVacancies}</b> vacancies · <b>{totalPlaces}</b> directory PGs</>}</p></div>
+      <div className="rbar"><div><p className="eyebrow">{city.name} · all-in cost ledger</p><h1>{!firstPage?'Homes in '+city.name:totalCount+' homes in '+city.name}</h1>
+      {!initialFailed && <p className="sum">{loadingListings ? <span className="skel-wave" aria-hidden="true"><Bone w="164px" /></span> :
+        <><b>{totalVacancies}</b> vacancies · <b>{totalPlaces}</b> directory PGs</>}</p>}</div>
       <div className="rbar-ctl"><label className="sort">Sort<select aria-label="Sort listings" value={activeSort} onChange={e=>{setSort(e.target.value as ExploreSort);setLimit(24)}}>
         <option value="recommended">Recommended</option>
         <option value="fresh">Freshest first</option>
@@ -326,12 +333,16 @@ function CityDiscovery({city}: {city:CityConfig}) {
           onHover={setCardHover} onMap={()=>{showMap();setSelected(c);setFocusKey(n=>n+1)}} office={office} commute={commute[catalogKey(c)]}/>)}</div>
         {loadingListings && <div className="list"><Repeat n={8}><ExploreCardSkeleton office={office} /></Repeat></div>}
       </div>
-      {result.isError?<div role="alert">Listings could not load. <button className="btn line" onClick={()=>void(result.isFetchNextPageError?next():result.refetch())}>Try again</button></div>:
-        !loadingListings&&!matching.length&&!result.isFetching&&<div className="empty"><h3>No matching homes</h3><button className="btn line" onClick={clear}>Clear filters</button></div>}
+      {initialFailed ? <ErrorState size="panel" kind="load" title="Listings couldn’t load."
+        description="Your filters are still selected. Try again to load matching listings."
+        onRetry={() => void result.refetch()} retrying={result.isFetching} />
+        : !loadingListings && !matching.length && !result.isFetching && !result.isFetchNextPageError &&
+          <div className="empty"><h3>No matching homes</h3><button className="btn line" onClick={clear}>Clear filters</button></div>}
       {hasMore&&<div ref={loadMoreRef} className="load-more" aria-live="polite">
         {result.isFetchingNextPage&&!loadingListings&&<p role="status">Loading more listings…</p>}
-        {result.isFetchNextPageError&&<button className="btn line" onClick={()=>void next()}>Try loading more</button>}
       </div>}
+      {result.isFetchNextPageError && <ErrorState size="inline" kind="load" title="More listings couldn’t load."
+        retryLabel="Try loading more" onRetry={() => void next({ cancelRefetch: false })} />}
       {office&&<p className="fine">Commute baselines powered by <a href="https://www.geoapify.com/">Geoapify</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p>}
     </section></main>}
     {!reviewing && result.isSuccess && !hasMore &&
