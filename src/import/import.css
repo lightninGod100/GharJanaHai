@@ -4,7 +4,7 @@
   background-color: #ffffff;
   color: #1b1814;
   font-family: 'House', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  padding: 24px 24px 56px;
+  padding-block: 24px 56px;
   box-sizing: border-box;
 }
 
@@ -14,9 +14,9 @@
   box-sizing: border-box;
 }
 
-.import-desk .n2-shell {
-  max-width: 1200px;
-  margin: 0 auto;
+.import-desk :is(.n2-shell, .intake-preview) {
+  width: var(--home-rail-width);
+  margin-inline: auto;
 }
 
 /* Header */
@@ -1364,7 +1364,7 @@
 
 @media (max-width: 640px) {
   .import-desk {
-    padding: 16px 14px 56px;
+    padding-top: 16px;
   }
 
   .import-desk .n2-canvas {
@@ -1398,8 +1398,7 @@
 }
 
 .import-desk .intake-preview {
-  max-width: 1200px;
-  margin: 24px auto 0;
+  margin-top: 24px;
   padding: clamp(14px, 2vw, 26px);
   background: var(--paper);
   border: 1px solid var(--line);

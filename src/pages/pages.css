@@ -20,7 +20,7 @@
     --ed-sienna: #995116;
     --ed-green: #1b6b4a;
     --ed-block-padding: clamp(40px, 7vw, 96px);
-    width: min(1160px, calc(100% - 64px));
+    width: var(--home-rail-width);
     margin-inline: auto;
     padding-block: var(--ed-block-padding);
     color: var(--ed-ink);
@@ -359,7 +359,6 @@
   .ed-page-lost .ed-page-actions { justify-content: center; margin-top: 1.4rem; }
 
   @media (max-width: 768px) {
-    .ed-page-frame { width: calc(100% - 40px); }
     .ed-page-faq, .ed-page-support, .ed-page-waitlist { grid-template-columns: minmax(0, 1fr); }
     .ed-page-faq-intro { position: static; }
     .ed-page-waitlist > .ed-page-paper { order: -1; }

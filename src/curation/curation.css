@@ -12,6 +12,8 @@
   margin-inline: auto;
   min-width: 0;
 }
+.hunt-page-root .curation-shell { max-width: none; }
+
 .curation-header, .curation-dialog-header, .curation-tabs, .curation-chips {
   display: flex;
   align-items: center;

@@ -51,7 +51,9 @@ svg{flex:none}
 .mob-menu a:hover,.mob-menu button:hover{background:var(--linen)}
 
 /* ---------- Main container ---------- */
-.wrap{max-width:1160px;margin:0 auto;padding:28px 28px 80px}
+:scope > .wrap,
+:scope > main:not(.wrap) > :is(.hunt-panel, p[role='status']){width:var(--home-rail-width);margin-inline:auto}
+:scope > .wrap{padding-block:28px 80px}
 .page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:18px;flex-wrap:wrap;margin-bottom:18px}
 .eyebrow{display:flex;align-items:center;gap:9px;margin:0 0 6px;font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--sienna)}
 .eyebrow::before{content:'';width:18px;height:1.5px;background:var(--sienna)}
@@ -233,7 +235,7 @@ h1{margin:0;font-size:32px;line-height:1.08;letter-spacing:-.04em}
   .nav,.sign-btn{display:none}
   .hunt-pill{margin-left:auto;height:34px;padding:0 5px 0 11px;font-size:13px}
   .menu-btn{display:grid}
-  .wrap{padding:18px 16px 64px}
+  :scope > .wrap{padding-block:18px 64px}
   h1{font-size:26px}
   .lead{grid-template-columns:minmax(0,1fr)}
   .thumb{min-height:0;aspect-ratio:16/9}

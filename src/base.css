@@ -38,6 +38,8 @@ button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible
 }
 
 .route-loading {
+  width: var(--home-rail-width);
+  margin-inline: auto;
   display: grid;
   min-height: 100svh;
   place-items: center;

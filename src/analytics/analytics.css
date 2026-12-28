@@ -5,9 +5,9 @@
   min-height: 100vh;
 }
 .analytics-rail {
-  width: min(1240px, calc(100% - 48px));
-  margin: 0 auto;
-  padding: clamp(28px, 5vw, 64px) 0 64px;
+  width: var(--home-rail-width);
+  margin-inline: auto;
+  padding-block: clamp(28px, 5vw, 64px) 64px;
   font-variant-numeric: tabular-nums;
 }
 .analytics-heading, .analytics-card-head, .analytics-filters, .analytics-archive {
@@ -322,12 +322,10 @@ button.analytics-city-card:focus-visible { outline: 2px solid #245747; outline-o
 .analytics-archive h3 { margin: 0 0 2px; font-size: 1rem; }
 
 @media (max-width: 1020px) {
-  .analytics-rail { width: calc(100% - 40px); }
   .analytics-kpis, .analytics-city-listings { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 
 @media (max-width: 720px) {
-  .analytics-page .ghj-nav-root .o1-inner, .analytics-rail { width: calc(100% - 32px); }
   .analytics-heading { flex-direction: column; align-items: flex-start; gap: 12px; }
   .analytics-filters { position: static; gap: 8px; }
   .analytics-filters > .analytics-toggle { width: 100%; }

@@ -14,8 +14,8 @@
 .post-room-desk .c2-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 .post-room-desk .c2-wrap {
-  width: min(92%, 1180px);
-  margin: 0 auto;
+  width: var(--home-rail-width);
+  margin-inline: auto;
   padding-top: 34px;
 }
 
@@ -344,7 +344,7 @@
 }
 
 @media (max-width: 680px) {
-  .post-room-desk .c2-wrap { width: calc(100% - 32px); padding-top: 22px; }
+  .post-room-desk .c2-wrap { padding-top: 22px; }
   .post-room-desk .c2-ch-body { padding-left: 4px; }
   .post-room-desk .c2-fields { grid-template-columns: 1fr; }
   .post-room-desk .c2-af-pill { margin-left: 0; }

@@ -4,11 +4,11 @@
   --accent: #995116;
   background: #ffffff;
   color: #1b1814;
-  padding: clamp(28px, 4vw, 58px) clamp(16px, 4vw, 52px) 100px;
+  padding-block: clamp(28px, 4vw, 58px) 100px;
   font: 400 15px/1.5 'House', system-ui, -apple-system, sans-serif;
 }
 .account-page *, .account-page *::before, .account-page *::after { box-sizing: border-box; }
-.account-page .astra-workspace { max-width: 1120px; margin: 0 auto; }
+.account-page .astra-workspace { width: var(--home-rail-width); margin-inline: auto; }
 .account-page :is(h1, h2, h3, p) { margin: 0; color: inherit; }
 .account-page h1, .account-page h2 { font-family: 'House', system-ui, -apple-system, sans-serif; font-weight: 500; line-height: 1.12; letter-spacing: -.035em; }
 .account-page h1 { font-size: clamp(38px, 5vw, 60px); margin-bottom: clamp(24px, 3vw, 38px); }

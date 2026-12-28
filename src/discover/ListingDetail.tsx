@@ -257,9 +257,11 @@ export function ListingDetail({kind,modalId,initialCard,onClose,returnFocus}:{ki
     document.addEventListener('keydown',key)
     return ()=>{document.removeEventListener('keydown',key);prior?.focus({preventScroll:true})}
   },[modalId,returnFocus])
+  const unavailable = <><p role="status">{detail.isError?'Couldn’t load this listing.':'Listing isn’t available'}</p>
+    {detail.isError && <button onClick={()=>void detail.refetch()}>Try again</button>}
+    {onClose ? <button onClick={onClose}>Close property details</button> : <Link to="/explore">Back to Explore</Link>}</>
   return <div className={modalId?'detail-modal-root':'detail-page-root'}>{onClose&&<div id="scrim" onClick={onClose}/>}
     <div ref={shell} id="shell" tabIndex={-1} role={modalId?'dialog':undefined} aria-modal={modalId?true:undefined} aria-label={detail.data?.title??'Property details'}>
-    {detail.data?<DetailBody key={detail.data.kind+":"+detail.data.id} l={detail.data} confirmed={!detail.isPlaceholderData} photo={photos.data?.[detail.data.id]} close={onClose}/>:valid && detail.isPending ? <DetailPending close={onClose} /> : <div className="wrap"><p role="status">
-    {detail.isError?'Couldn’t load this listing.':'Listing isn’t available'}</p>
-    {detail.isError&&<button onClick={()=>void detail.refetch()}>Try again</button>}{onClose?<button onClick={onClose}>Close property details</button>:<Link to="/explore">Back to Explore</Link>}</div>}</div></div>
+    {detail.data?<DetailBody key={detail.data.kind+":"+detail.data.id} l={detail.data} confirmed={!detail.isPlaceholderData} photo={photos.data?.[detail.data.id]} close={onClose}/>:valid && detail.isPending ? <DetailPending close={onClose} /> : onClose ? <div className="wrap">{unavailable}</div> :
+      <><Navbar surface="app" /><main className="fp">{unavailable}</main></>}</div></div>
 }
