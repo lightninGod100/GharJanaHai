@@ -137,14 +137,28 @@ for (const width of [1440, 390]) {
         response.request().postDataJSON().p_query.filters.source_type === filter)
       await page.goto('/explore?source_type=' + filter)
       const result = await response
-      expect(result.ok()).toBe(true)
+      expect(result.ok(), `${filter} catalog returned HTTP ${result.status()}`).toBe(true)
       const { cards } = await result.json() as CatalogPage
-      const sample = cards.find(card => card.source_url && hosts.test(new URL(card.source_url).hostname))
-      expect(sample).toBeDefined()
-      expect(sample?.platform).toBeUndefined()
-      const tags = page.locator('#card-' + sample!.id + ' .specs')
-      await expect(tags.getByText(label, { exact: true })).toBeVisible()
-      expect(await tags.locator('.spec').count()).toBeLessThanOrEqual(3)
+      const sample = cards.find(card => card.kind === 'vacancy' && card.source_url && hosts.test(new URL(card.source_url).hostname))
+      if (!sample) throw new Error(`Expected a ${filter} listing in the public catalog`)
+      expect(sample.platform).toBeUndefined()
+      const tags = page.locator('#card-' + sample.id + ' .specs')
+      const pills = tags.locator('.spec')
+      if (filter === 'social') {
+        const higherPriorityCount = [sample.bhk != null, sample.is_broker, sample.pg_sharing, sample.furnishing,
+          sample.gender, sample.attached_washroom, sample.available_on].filter(Boolean).length
+        await expect(pills).toHaveCount(Math.min(3, higherPriorityCount + 1))
+        const sourcePill = tags.getByText(label, { exact: true })
+        if (higherPriorityCount < 3) {
+          await expect(pills.last()).toHaveText(label)
+          await expect(sourcePill).toBeVisible()
+        } else {
+          await expect(sourcePill).toHaveCount(0)
+        }
+      } else {
+        await expect(tags.getByText(label, { exact: true })).toBeVisible()
+        expect(await pills.count()).toBeLessThanOrEqual(3)
+      }
       expect(await tags.evaluate(element => getComputedStyle(element).flexWrap)).toBe('nowrap')
     }
   })

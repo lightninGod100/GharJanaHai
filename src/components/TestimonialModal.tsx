@@ -31,21 +31,21 @@ const cityChoices = [cities.pune, cities.bengaluru, cities.hyderabad, cities.mum
 const nameLimit = 80
 const commentLimit = 500
 const length = (value: string) => Array.from(value).length
-const emptyDraft = { name: '', city: '', comment: '', rating: null as typeof ratingValues[number] | null }
+type Rating = typeof ratingValues[number]
+const emptyDraft = { name: '', city: '', comment: '', rating: 0 as Rating | 0 }
 const ratingError = 'Select a rating from 1 to 5 stars.'
+const SUBMIT_TIMEOUT_MS = 4000
 
 function TestimonialModal({ ref }: { ref: Ref<{ open: OpenTestimonial }> }) {
   const { user } = useAuth()
   const dialog = useRef<HTMLDialogElement>(null)
   const returnFocus = useRef<HTMLElement | null>(null)
   const backdropPress = useRef(false)
-  const submitting = useRef(false)
-  const done = useRef<HTMLButtonElement>(null)
+  const activeAttempt = useRef<{ timer: number } | null>(null)
   const [draft, setDraft] = useState(emptyDraft)
-  const [hoveredRating, setHoveredRating] = useState<typeof draft.rating>(null)
+  const [hoveredRating, setHoveredRating] = useState<Rating | null>(null)
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
-  const [success, setSuccess] = useState(false)
 
   useImperativeHandle(ref, () => ({
     open(target) {
@@ -56,21 +56,23 @@ function TestimonialModal({ ref }: { ref: Ref<{ open: OpenTestimonial }> }) {
         ...previous, name: Array.from(name).slice(0, nameLimit).join(''),
       })
       setError('')
-      setSuccess(false)
       dialog.current.showModal()
     },
   }), [user])
 
-  useLayoutEffect(() => {
-    if (success) done.current?.focus()
-  }, [success])
+  const clearAttempt = useCallback(() => {
+    window.clearTimeout(activeAttempt.current?.timer)
+    activeAttempt.current = null
+  }, [])
+  useLayoutEffect(() => clearAttempt, [clearAttempt])
 
   function close() {
+    clearAttempt()
+    setPending(false)
     dialog.current?.close()
     returnFocus.current?.focus()
     returnFocus.current = null
     setHoveredRating(null)
-    setSuccess(false)
   }
 
   function edit(field: 'name' | 'city' | 'comment', value: string, limit?: number) {
@@ -81,7 +83,7 @@ function TestimonialModal({ ref }: { ref: Ref<{ open: OpenTestimonial }> }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (submitting.current) return
+    if (activeAttempt.current) return
 
     const name = draft.name.trim()
     const comment = draft.comment.trim()
@@ -90,7 +92,7 @@ function TestimonialModal({ ref }: { ref: Ref<{ open: OpenTestimonial }> }) {
       return
     }
     const { rating } = draft
-    if (rating === null || !ratingValues.includes(rating)) {
+    if (rating === 0) {
       setError(ratingError)
       return
     }
@@ -103,20 +105,28 @@ function TestimonialModal({ ref }: { ref: Ref<{ open: OpenTestimonial }> }) {
       return
     }
 
-    submitting.current = true
+    const timer = window.setTimeout(() => {
+      clearAttempt()
+      setPending(false)
+      setError('Please try again.')
+    }, SUBMIT_TIMEOUT_MS)
+    const attempt = { timer }
+    activeAttempt.current = attempt
     setPending(true)
     setHoveredRating(null)
     setError('')
     try {
       await submitTestimonial(name, draft.city, comment, rating)
-      setDraft(emptyDraft)
-      if (dialog.current?.open) setSuccess(true)
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : 'Could not send your testimonial. Try again.')
-    } finally {
-      submitting.current = false
+      if (activeAttempt.current !== attempt) return
+      clearAttempt()
       setPending(false)
+      setError(cause instanceof Error ? cause.message : 'Could not send your testimonial. Try again.')
+      return
     }
+    if (activeAttempt.current !== attempt) return
+    setDraft(emptyDraft)
+    close()
   }
 
   return <dialog ref={dialog} className="testimonial-dialog" aria-labelledby="testimonial-dialog-title"
@@ -129,12 +139,7 @@ function TestimonialModal({ ref }: { ref: Ref<{ open: OpenTestimonial }> }) {
     <div className="testimonial-dialog-content">
       <h2 id="testimonial-dialog-title">User testimonial</h2>
       <button type="button" className="testimonial-dialog-close" aria-label="Close testimonial" onClick={close}>×</button>
-      {success ? <>
-        <p className="testimonial-dialog-success" role="status">Thank you for sharing your experience with GharJanaHai. We appreciate hearing how your house hunt went.</p>
-        <div className="testimonial-dialog-actions">
-          <button ref={done} type="button" className="testimonial-dialog-primary" onClick={close}>Done</button>
-        </div>
-      </> : <form noValidate onSubmit={submit} aria-busy={pending || undefined}>
+      <form noValidate onSubmit={submit} aria-busy={pending || undefined}>
         <label>Name<input name="name" autoComplete="name" autoFocus required minLength={2}
           value={draft.name} disabled={pending} onChange={event => edit('name', event.target.value, nameLimit)} /></label>
         <label>City<select name="city" value={draft.city} disabled={pending} onChange={event => edit('city', event.target.value)}>
@@ -154,25 +159,25 @@ function TestimonialModal({ ref }: { ref: Ref<{ open: OpenTestimonial }> }) {
                 setDraft(previous => ({ ...previous, rating: value }))
                 setError('')
               }}>
-              <RatingStar filled={value <= (hoveredRating ?? draft.rating ?? 0)} />
+              <RatingStar filled={value <= (hoveredRating ?? draft.rating)} />
             </button>)}
           </div>
         </div>
         <div className="testimonial-dialog-comment">
           <label htmlFor="testimonial-comment">Comments</label>
           <textarea id="testimonial-comment" name="comment" required minLength={15}
-            aria-describedby="testimonial-comment-count" rows={5} value={draft.comment} disabled={pending}
+            aria-describedby="testimonial-comment-count" rows={4} value={draft.comment} disabled={pending}
             onChange={event => edit('comment', event.target.value, commentLimit)} />
           <span className="testimonial-dialog-count" id="testimonial-comment-count">{length(draft.comment)} / {commentLimit}</span>
         </div>
         {error && <ErrorState size="inline" kind="inline" title={error} />}
         <div className="testimonial-dialog-actions">
           <button type="button" onClick={close}>Cancel</button>
-          <button className="testimonial-dialog-primary" type="submit" disabled={pending}>
-            {pending ? 'Sending…' : 'Submit testimonial'}
+          <button className="testimonial-dialog-primary" type="submit" disabled={pending} aria-busy={pending || undefined}>
+            {pending ? <><span className="testimonial-dialog-spinner" aria-hidden="true" />Submitting…</> : 'Submit testimonial'}
           </button>
         </div>
-      </form>}
+      </form>
     </div>
   </dialog>
 }

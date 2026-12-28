@@ -1,7 +1,7 @@
 .testimonial-dialog {
   box-sizing: border-box;
   width: calc(100% - 2rem);
-  max-width: 28.8rem;
+  max-width: 24.5rem;
   max-height: calc(100dvh - 2rem);
   padding: 0;
   border: 1px solid #e8dfd1;
@@ -19,12 +19,12 @@
 
 html:has(.testimonial-dialog[open]) { overflow: hidden; }
 
-.testimonial-dialog-content { position: relative; padding: clamp(1.05rem, 3.6vw, 1.575rem); }
-.testimonial-dialog h2 { margin: 0 2.5rem 1.15rem 0; font-size: clamp(1.55rem, 4vw, 2rem); line-height: 1.15; }
+.testimonial-dialog-content { position: relative; padding: clamp(.9rem, 3vw, 1.35rem); }
+.testimonial-dialog h2 { margin: 0 2.1rem .95rem 0; font-size: clamp(1.3rem, 3.4vw, 1.7rem); line-height: 1.15; }
 .testimonial-dialog form, .testimonial-dialog label, .testimonial-dialog-comment,
-.testimonial-dialog-rating { display: grid; gap: .35rem; }
-.testimonial-dialog form { gap: .9rem; }
-.testimonial-dialog label, .testimonial-dialog-rating > span { font-size: .9rem; font-weight: 650; }
+.testimonial-dialog-rating { display: grid; gap: .28rem; }
+.testimonial-dialog form { gap: .75rem; }
+.testimonial-dialog label, .testimonial-dialog-rating > span { font-size: .82rem; font-weight: 650; }
 
 .testimonial-dialog :is(input, select, textarea, button) {
   box-sizing: border-box;
@@ -38,12 +38,12 @@ html:has(.testimonial-dialog[open]) { overflow: hidden; }
 
 .testimonial-dialog :is(input, select, textarea) {
   width: 100%;
-  padding: .6rem .7rem;
+  padding: .5rem .6rem;
   border-color: #000000;
-  font-size: 1rem;
+  font-size: .92rem;
   font-weight: 400;
 }
-.testimonial-dialog textarea { resize: vertical; min-height: 6rem; padding-bottom: 1.8rem; }
+.testimonial-dialog textarea { resize: vertical; min-height: 4.8rem; padding-bottom: 1.55rem; }
 .testimonial-dialog-comment { position: relative; }
 .testimonial-dialog-count {
   position: absolute;
@@ -57,33 +57,50 @@ html:has(.testimonial-dialog[open]) { overflow: hidden; }
   pointer-events: none;
 }
 
-.testimonial-dialog button { padding: .55rem .85rem; font-weight: 650; cursor: pointer; }
+.testimonial-dialog button { padding: .46rem .75rem; font-size: .9rem; font-weight: 650; cursor: pointer; }
 .testimonial-dialog button:disabled { opacity: .65; cursor: wait; }
-.testimonial-dialog-stars { display: flex; gap: .25rem; width: fit-content; }
+.testimonial-dialog-stars { display: flex; gap: .21rem; width: fit-content; }
 .testimonial-dialog-stars button {
   display: grid;
   place-items: center;
-  width: 2.5rem;
-  height: 2.5rem;
+  width: 2.1rem;
+  height: 2.1rem;
   padding: 0;
   border: 1px solid #000000;
-  font-size: 1.35rem;
+  font-size: 1.15rem;
 }
 .testimonial-dialog :focus-visible { outline: 2px solid #9a501b; outline-offset: 2px; }
 .testimonial-dialog :is(input, select, textarea):focus-visible { outline-color: #000000; }
 .testimonial-dialog .testimonial-dialog-close {
   position: absolute;
-  inset: .85rem .85rem auto auto;
-  width: 2.5rem;
-  height: 2.5rem;
+  inset: .7rem .7rem auto auto;
+  width: 2.1rem;
+  height: 2.1rem;
   padding: 0;
   border: 0;
   background: transparent;
-  font-size: 1.55rem;
+  font-size: 1.32rem;
   line-height: 1;
 }
 .testimonial-dialog-close:hover { color: #995116; }
 .testimonial-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
-.testimonial-dialog .testimonial-dialog-primary { border-color: #6f3818; background: #6f3818; color: #fff; }
+.testimonial-dialog .testimonial-dialog-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  border-color: #6f3818;
+  background: #6f3818;
+  color: #fff;
+}
 .testimonial-dialog-primary:hover:not(:disabled) { background: #55290e; }
-.testimonial-dialog-success { margin: 0 0 1.25rem; }
+.testimonial-dialog-spinner {
+  box-sizing: border-box;
+  width: .9em;
+  height: .9em;
+  border: 2px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: testimonial-dialog-spin .7s linear infinite;
+}
+@keyframes testimonial-dialog-spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .testimonial-dialog-spinner { animation: none; } }

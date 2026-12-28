@@ -9,9 +9,8 @@ Build with Codex.
 ## What renters can do
 
 - **Explore six cities.** Browse source-linked rentals in Pune, Bengaluru,
-  Hyderabad, Mumbai, Chennai, and Delhi NCR. The last three are wired end to
-  end in this checkout and need the public enablement migration and frontend
-  rollout. Home displays live availability from the backend.
+  Hyderabad, Mumbai, Chennai, and Delhi NCR. All six cities are live in
+  production, and Home shows current listing counts.
 - **Compare complete costs.** Separate rent, maintenance, deposit, setup
   fees, and brokerage. Strict filters require confirmed details, such as an
   attached washroom. Approximate pins and unconfirmed PG availability are
@@ -23,6 +22,10 @@ Build with Codex.
 - **Organize a search in any city.** My Hunt privately tracks saved homes,
   visits, and costs. Paste a post or upload a screenshot for AI extraction
   with `gpt-4.1-mini`, then review the draft before saving.
+- **Find house-hunting buddies.** Browse six-city Buddies posts, filter by
+  location and budget, and connect with people looking for a place to share.
+- **Share feedback.** Submit a testimonial with a 1–5 star rating. Approved
+  testimonials appear on the homepage.
 
 ## How listings get there
 
@@ -35,7 +38,9 @@ Build with Codex.
   when configured. Position zero provides the cover.
 - The **Curation City filter** scopes review, incomplete intake, and reports.
   **Channel ROI analytics** tracks scanned, published, and wasted items by
-  city and source channel.
+  city and source channel. Pipeline Health Alerts on `/analytics` show
+  timestamped issues for operators. A shared `<ErrorState>` component gives
+  users consistent feedback and recovery actions when a page or section fails.
 
 ## Stack and access
 
@@ -65,6 +70,6 @@ write fixtures to hosted Dev.
 
 ## Submission evidence
 
-[CODEX-EVIDENCE.md](CODEX-EVIDENCE.md) records Codex contributions, observed
-verification, and rollout status. See [requirements](requirement.md) and the
-[implementation spec](implementation-spec.md) for scope and contracts.
+The [Codex Evidence Pack](CODEX-EVIDENCE.md) records lifecycle coverage,
+engineering milestones, verification, and all 154 Codex sessions. See
+[requirements](requirement.md) and the [implementation spec](implementation-spec.md) for scope and contracts.

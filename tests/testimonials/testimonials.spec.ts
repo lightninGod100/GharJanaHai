@@ -5,6 +5,7 @@ import { auth, devRef, devURL, rpc } from '../import/fixtures'
 import { query } from '../waitlist/fixtures'
 
 const homepageRpc = '**/rest/v1/rpc/homepage_testimonials'
+const submitRpc = '**/rest/v1/rpc/submit_testimonial'
 const openFromFooter = (page: Page) => page.getByRole('navigation', { name: 'Explore', exact: true })
   .getByRole('button', { name: 'User testimonial' })
 const modal = (page: Page) => page.getByRole('dialog', { name: 'User testimonial' })
@@ -97,20 +98,70 @@ test('footer opens a blurred dialog, preserves its draft until navigation, and s
     await submit.click()
     await expect(modal(page).getByRole('alert')).toContainText('Select a rating from 1 to 5 stars.')
     await star(page, 5).click()
-    const response = page.waitForResponse('**/rest/v1/rpc/submit_testimonial')
+    const response = page.waitForResponse(submitRpc)
     await submit.click()
     const submitted = await response
     expect(submitted.request().postDataJSON()).toEqual({ p_name: name, p_city: 'Pune', p_comment: comment, p_rating: 5 })
     expect(submitted.ok(), `Submit testimonial returned HTTP ${submitted.status()}`).toBe(true)
     expect(query<{ rating: number }>(`select rating from private.testimonials where author_name = '${name}'`))
       .toEqual([{ rating: 5 }])
-    await expect(modal(page).getByRole('status')).toContainText('Thank you')
-    await modal(page).getByRole('button', { name: 'Done' }).click()
+    await expect(modal(page)).toBeHidden()
     await openFromFooter(page).click()
+    await expect(modal(page).getByLabel('Name')).toHaveValue('')
+    await expect(modal(page).getByLabel('City')).toHaveValue('')
     await expect(modal(page).getByLabel('Comments')).toHaveValue('')
     await expect(rating(page).locator('[aria-pressed="true"]')).toHaveCount(0)
   } finally {
     query(`delete from private.testimonials where author_name = '${name}'`)
+  }
+})
+
+test('shows a loader and preserves the draft after a four-second submit timeout', async ({ page }) => {
+  const name = 'Testimonial timeout'
+  const comment = 'The move-in cost breakdown helped me plan my budget.'
+  let releaseResponse!: () => void
+  const delayedResponse = new Promise<void>(resolve => { releaseResponse = resolve })
+  await page.route(submitRpc, async route => {
+    await delayedResponse
+    await route.fulfill({ json: null })
+  })
+
+  await page.clock.install()
+  await page.goto('/faq')
+  await openFromFooter(page).click()
+  const dialog = modal(page)
+  await dialog.getByLabel('Name').fill(name)
+  await dialog.getByLabel('City').selectOption('Pune')
+  await star(page, 4).click()
+  await dialog.getByLabel('Comments').fill(comment)
+  await page.clock.pauseAt(new Date(await page.evaluate(() => Date.now()) + 1000))
+
+  try {
+    const request = page.waitForRequest(submitRpc)
+    const submit = dialog.getByRole('button', { name: 'Submit testimonial' })
+    await submit.press('Enter')
+    await request
+
+    const busy = dialog.getByRole('button', { name: 'Submitting…' })
+    await expect(busy).toBeDisabled()
+    await expect(busy).toHaveAttribute('aria-busy', 'true')
+    await expect(busy.locator('.testimonial-dialog-spinner')).toBeVisible()
+    await page.clock.runFor(3999)
+    await expect(busy).toBeDisabled()
+    await page.clock.runFor(1)
+    await expect(dialog.getByRole('alert')).toHaveText('Please try again.')
+    await expect(submit).toBeEnabled()
+
+    const response = page.waitForResponse(submitRpc)
+    releaseResponse()
+    await (await response).finished()
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByLabel('Name')).toHaveValue(name)
+    await expect(dialog.getByLabel('City')).toHaveValue('Pune')
+    await expect(dialog.getByLabel('Comments')).toHaveValue(comment)
+    await expect(star(page, 4)).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    releaseResponse()
   }
 })
 

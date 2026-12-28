@@ -7,6 +7,7 @@
 - Team workflow: **The orchestrator NEVER writes or edits application, extension, SQL, or test code directly.** Delegate code implementation to Codex (`gpt-6.2-sol`) and testing/audit/verification (and test authoring where requested) to Claude Opus 5.6 Medium; the orchestrator only coordinates, reviews diffs, applies approved BE migrations/deploys, and verifies live.
 - **Codex Evidence Pack compliance (`CODEX-EVIDENCE.md`):** This project is submitted to GeeksforGeeks × OpenAI Build with Codex. Never violate submission integrity—every code milestone must be implemented/verified through the delegated workflow, never fabricate or overstate Codex-authored entries, and update `CODEX-EVIDENCE.md` concisely at meaningful milestones with verified facts only (no secrets or personal emails).
 - **FE local-first deploy rule:** Keep frontend changes as local commits until verified by the user on `http://localhost:5173` and explicitly approved for `git push` / Cloudflare Pages deploy. Backend migrations and Edge Functions may be deployed when approved.
+- Before committing and deploying to production, refresh `CODEX-EVIDENCE.md` with the changes being shipped and updated Codex session telemetry.
 
 ## Test-first rules
 

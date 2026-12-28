@@ -1,5 +1,5 @@
 import { Bone } from '../components/Skeleton'
-import { formatListingTitle } from '../listingLayout'
+import { formatBhk, formatListingTitle } from '../listingLayout'
 import type { MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { calculateCosts } from '../domain/costs'
@@ -72,15 +72,17 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
   const magicBricks = isMagicBricksDetailUrl(sourceUrl)
   const date = magicBricks ? card.posted_at ?? card.last_confirmed_at : card.last_confirmed_at ?? card.bumped_at ?? card.posted_at
   const tags: Array<{ label: string; className: string }> = [
+    ...(card.bhk != null ? [{ label: formatBhk(card.bhk), className: 'spec' }] : []),
     ...(isDev && (card.is_demo || card.is_test) ? [{ label: 'Test', className: 'spec dev-platform' }] : []),
-    ...(sourceGroup ? [{ label: sourceGroup, className: 'spec dev-platform' }] : []),
-    ...(card.is_broker ? [{ label: 'Brokerage applicable', className: 'spec warn' }] : []),
+    ...(sourceGroup && sourceGroup !== 'Social media' ? [{ label: sourceGroup, className: 'spec dev-platform' }] : []),
+    ...(card.is_broker ? [{ label: 'Brokerage', className: 'spec warn' }] : []),
     ...(card.pg_sharing ? [{ label: card.pg_sharing + ' sharing', className: 'spec' }] : []),
     ...(card.furnishing ? [{ label: card.furnishing.replace('_', ' '), className: 'spec' }] : []),
     ...(card.gender ? [{ label: { male: 'Men', female: 'Women', any: 'Everyone' }[card.gender], className: 'spec' }] : []),
     ...(card.attached_washroom ? [{ label: 'Attached bath', className: 'spec' }] : []),
     ...(card.available_on ? [{ label: 'From ' + formatCatalogDate(card.available_on), className: 'spec' }] : []),
     ...(card.kind === 'place' ? [{ label: 'Unverified', className: 'spec' }] : []),
+    ...(sourceGroup === 'Social media' ? [{ label: sourceGroup, className: 'spec dev-platform' }] : []),
   ].slice(0, 3)
   return <article id={'card-'+card.id} className={['card',card.kind==='place'?'dir':'',selected?'sel':'',hovered?'hl':''].join(' ')}
     onMouseEnter={() => onHover(card.id)} onMouseLeave={() => onHover(null)} onClick={e => {

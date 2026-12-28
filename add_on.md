@@ -86,3 +86,14 @@ Deferred while other work proceeds. The 50 focused MagicBricks ingest tests and 
 - Rank listings per city using `listing_view`, saves, and `contact_click` over a rolling window. Weight the score by listing freshness, photo availability, and preference for direct or no-brokerage listings.
 - Reuse the existing Homepage listing card and rail components to avoid duplicating card markup.
 - Hide the rail for cities with too little engagement data and let the rest of the page display as usual.
+
+---
+
+## 7. WhatsApp as a Source for Listings
+
+**Goal:** Add WhatsApp as a listing source across supported cities through public or community flatmate and rental groups, forwarded messages, or a WhatsApp-to-GharJanaHai submission flow.
+
+### Notes
+- Reuse the existing ingestion, locality matching, cost extraction, deduplication, and photo moderation/R2 pipeline.
+- Respect WhatsApp's platform rules and keep private chats out of automated scraping. Consider curated community group capture via Chrome Capture on WhatsApp Web or opt-in intake via forwarding or a bot, with clear source attribution and contact privacy controls.
+- Track WhatsApp separately in Channel ROI on `/analytics` and in the Platform filters on `/curator`.
