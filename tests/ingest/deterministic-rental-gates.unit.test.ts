@@ -31,7 +31,8 @@ describe('deterministic rental gates', () => {
     },
   )
 
-  test.each(['Furniture for Sale', 'Mattress for sale ₹12,000', 'Fridge and washing machine for sale', 'Bed, wardrobe and dressing table for sale'])(
+  test.each(['Furniture for Sale', 'Mattress for sale ₹12,000', 'Fridge and washing machine for sale',
+    'Bed, wardrobe and dressing table for sale', 'Bed and mattress available for resale'])(
     'allows incidental %s alongside a confirmed rental offer', (clause) => {
       const rental = 'Private room available in Indiranagar. Monthly rent: ₹15,000.'
       expect(saleEvidence(rental + ' ' + clause)).toBe(false)
@@ -51,8 +52,47 @@ describe('deterministic rental gates', () => {
     'Private room available. Parking ₹1,500/month. Furniture for sale.',
     'Private room available. Furniture rent: ₹15,000. Mattress for sale.',
     'Private room available. Monthly rent: ₹15,000. Flat, wardrobe and dressing table for sale.',
+    'Flat for sale',
+    'Villa for sale',
+    'Plots for sale',
+    'Resale 2BHK',
+    'House for sale',
+    'Open plots in Hyderabad',
+    'New Residential Plots Site Available. Gated society.',
+    'Urgent sale1BHK Flat available. Current rent: ₹15,000.',
+    'Flat for sale with bed',
+    'Flat available. Rent: ₹15,000. 2 BHK resale. Furniture for sale.',
+    'Resale deal: spacious 2 BHK available. Current rent: ₹15,000. Buy | Sell | Rent | Resale',
+    'Flat for rent or sale. Rent: ₹15,000. Furniture for sale.',
+    'Flat for rent / sale. Rent: ₹15,000.',
+    'Private room available. Rent: ₹15,000. Flat and a queen bed for sale.',
+    'Private room available. Rent: ₹15,000. Selling our 2 BHK flat and bed.',
+    'Private room available. Rent: ₹15,000. Bed for sale, and a furnished villa.',
+    'Private room available. Rent: ₹15,000. Open plots available.',
+    'Private room available. Rent: ₹15,000. New launch project with plots.',
+    'Office for rent with a furnished staff room. Rent: ₹15,000. Furniture for sale.',
   ])('retains sale evidence in %s', (text) => {
     expect(saleEvidence(text)).toBe(true)
+    expect(isRentalRelevant(text)).toBe(false)
+  })
+
+  test.each([
+    '3 BHK FLAT AVAILABLE FOR RENT / LEASE – OFFICE PURPOSES',
+    '3 BHK flat for rent for office use',
+    '3 BHK flat available for commercial purpose',
+  ])('rejects a commercial-use offer in %s', (text) => {
+    expect(isRentalRelevant(text + '\nMonthly rent: ₹70,000')).toBe(false)
+    expect(isCommercialPortalListing(text, 'https://example.com/listing')).toBe(true)
+  })
+
+  test('keeps residential rentals near open plots or an office', () => {
+    expect(isRentalRelevant('Flat for rent near open plots and an office. Rent: ₹15,000.')).toBe(true)
+  })
+
+  test('keeps furniture resale incidental when the next room starts on the same line', () => {
+    const text = 'Two rooms available in a 3 BHK. Room 1 Rent: ₹15,000. Bed and mattress available for resale Room 2 Rent: ₹14,000.'
+    expect(saleEvidence(text)).toBe(false)
+    expect(sourceRentEvidence(text).ambiguous).toBe(true)
   })
 
   test.each([
@@ -66,6 +106,12 @@ describe('deterministic rental gates', () => {
 
 describe('expense-aware rent evidence', () => {
   test.each([
+    ['Rent : 15833.33 only including maintenance', 15833],
+    ['Rent: ₹15,833.67/month', 15834],
+    ['2BHK flat available No brokerage Rent is 22k', 22000],
+    ['Zero brokerage Rent 25k', 25000],
+    ['Rent: ₹23,250 Setup Cost – Room (Bed + Mattress): ₹22,411 Setup Cost – Shared (Kitchen Utensils, Mixer/Grinder Share): ₹4,500', 23250],
+    ['Maid - for utensils and cleaning - comes daily, once - 1300 rs pm Water purifier - 216.33 rs pm Rent: Rs 17334 + maintenance Brand new Queen Size Bed and Sleepy Cat 8inch mattress (hardly used) available for 18k', 17334],
     ['Rent is 18382 INR plus 2333 INR maintenance', 18382],
     ['Rent is ₹18,000 plus 2500 Rs. maintenance', 18000],
     ['Rent is ₹18,000 plus 2500 Rs maintenance', 18000],
@@ -93,6 +139,8 @@ describe('expense-aware rent evidence', () => {
   })
 
   test.each([
+    'Rent: ₹18k Maid - for utensils and cleaning - comes daily - Rent: ₹22k',
+    'Rent: ₹18k. Second flat with bed available for 22k',
     'Rent: ₹18k or ₹22k',
     'Rent: ₹18k–22k',
     'Single room: ₹18k, double room: ₹22k',
@@ -101,6 +149,10 @@ describe('expense-aware rent evidence', () => {
     'Rent: ₹18k, ₹22k brokerage applicable',
   ])('preserves ambiguity for %s', (text) => {
     expect(sourceRentEvidence(text, 18000)).toEqual({ amount: null, ambiguous: true })
+  })
+
+  test('still excludes a positive brokerage charge quoted as rent', () => {
+    expect(sourceRentEvidence('Brokerage rent is 22k')).toEqual({ amount: null, ambiguous: false })
   })
 
   test('requires rent or currency evidence for standalone lc shorthand', () => {

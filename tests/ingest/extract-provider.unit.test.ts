@@ -54,6 +54,13 @@ it('accepts fenced JSON with a configured base URL and model', async () => {
 
 const privateMarker = '9876543210 https://private.example/listing'
 
+it('trims and truncates a long title without discarding the extraction', async () => {
+  const title = 'Room for rent. '.repeat(20)
+  const providerFetch = vi.fn<typeof fetch>(async () => completion(JSON.stringify({ ...extraction, title: '  ' + title })))
+  await expect(extractProvider({ ...config, openCodeKey: 'opencode', providerFetch }, source))
+    .resolves.toMatchObject({ state: 'completed', result: { ...reviewed, title: title.slice(0, 180) } })
+})
+
 it.each([
   ['json_parse', '{"title":"' + privateMarker + '"', 'stop', 'stop'],
   ['missing_key:post_intent', JSON.stringify({ ...extraction, post_intent: undefined }), 'stop', 'stop'],
@@ -62,6 +69,7 @@ it.each([
     ...extraction, household: { ...extraction.household, furnishing: 'fully_furnished' },
   }), 'stop', 'stop'],
   ['invalid_field:phone', JSON.stringify({ ...extraction, phone: 9876543210 }), 'stop', 'stop'],
+  ['invalid_field:title', JSON.stringify({ ...extraction, title: 9876543210 }), 'stop', 'stop'],
   ['empty_content', null, 'stop', 'stop'],
   ['finish_reason', JSON.stringify(extraction), 'length', 'length'],
   ['finish_reason', null, privateMarker, 'unknown'],

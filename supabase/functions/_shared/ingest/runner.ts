@@ -499,6 +499,7 @@ export function createIngestProcessor(config: IngestConfig) {
       if (output.state === 'unusable') {
         const diagnostic = output.diagnostic
         let retryAttempted = false
+        let retryDiagnostic: object | undefined
         if (diagnostic.provider === 'opencode' && config.openAIKey && textHash &&
           !llmPauseSignal?.aborted && !budgetSignal?.aborted && !openAIRetryHistory.has(textHash)) {
           // Claim the normalized-text hash before awaiting the budget RPC, so concurrent captures share the limit.
@@ -513,6 +514,11 @@ export function createIngestProcessor(config: IngestConfig) {
               const retry = await extractProvider({ ...providerConfig, openCodeKey: undefined }, rawText)
               if ('usage' in retry) tokens += extractionTokens(retry.usage)
               if (retry.state === 'completed') output = retry
+              else if (retry.state === 'unusable') retryDiagnostic = retry.diagnostic
+              else if (retry.state === 'ambiguous') {
+                retryDiagnostic = { reason: 'transport_error', transport: retry.transport,
+                  ...(retry.status !== undefined && { status: retry.status }) }
+              } else retryDiagnostic = { reason: 'http_error', status: retry.status }
             }
           } finally {
             if (!retryAttempted) openAIRetryHistory.delete(textHash)
@@ -523,6 +529,7 @@ export function createIngestProcessor(config: IngestConfig) {
           extraction_diagnostic: diagnostic,
           openai_retry_attempted: retryAttempted,
           ...(retryAttempted && { openai_retry_succeeded: output.state === 'completed' }),
+          ...(retryDiagnostic && { openai_retry_diagnostic: retryDiagnostic }),
         }
         console.warn('Ingest extraction unusable', usage)
       } else usage = { total_tokens: tokens }

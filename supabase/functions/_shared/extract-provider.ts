@@ -179,7 +179,9 @@ function review(raw: unknown) {
     enumIssue(raw.category, ['room','pg','flat'], 'category') ??
     enumIssue(raw.rent_basis, bases, 'rent_basis')
   if (issue) return issue
-  for (const key of ['title','city','locality','society','phone']) {
+  if (raw.title!==null && typeof raw.title!=='string') return 'invalid_field:title'
+  const title = typeof raw.title==='string' ? raw.title.trim().slice(0,180) : null
+  for (const key of ['city','locality','society','phone']) {
     const value = raw[key]
     if (value!==null && (typeof value!=='string' || value.length>180)) return `invalid_field:${key}`
   }
@@ -223,7 +225,7 @@ function review(raw: unknown) {
     charge_evidence.push({charge_index:index,excerpt:item.excerpt.slice(0,280)})
     if (charge_evidence.length===32) break
   }
-  return {...raw,charges,supporting_snippets:boundedSnippets(raw.supporting_snippets),uncertainty,charge_evidence}
+  return {...raw,title,charges,supporting_snippets:boundedSnippets(raw.supporting_snippets),uncertainty,charge_evidence}
 }
 
 function b64(bytes:Uint8Array) {

@@ -200,10 +200,13 @@ describe('chrome push', () => {
   })
 
   it.each([
-    ['unconfigured', false, undefined],
-    ['malformed', true, () => Response.json({ status: 'completed', output: [] })],
-    ['HTTP failure', true, () => new Response(null, { status: 503 })],
-  ] as const)('persists the primary diagnostic when OpenAI is %s', async (label, withOpenAI, extractionResponse) => {
+    ['unconfigured', false, undefined, undefined],
+    ['malformed', true, () => Response.json({ status: 'completed', output: [], private: 'private source' }),
+      { reason: 'empty_content', provider: 'openai', model: 'gpt-6-luna', finish_reason: 'completed' }],
+    ['HTTP failure', true, () => new Response('private source', { status: 503 }), { reason: 'http_error', status: 503 }],
+    ['transport failure', true, () => { throw new DOMException('private source', 'TimeoutError') },
+      { reason: 'transport_error', transport: 'TimeoutError' }],
+  ] as const)('persists extraction diagnostics when OpenAI is %s', async (label, withOpenAI, extractionResponse, retryDiagnostic) => {
     const { post, drain, backendFetch, providerFetch } = setup({ malformedPrimary: true, withOpenAI, extractionResponse })
     await post([{ ...facebookOffer, text: `${facebookOffer.text} Fixture ${label}`, postedAt: now() }])
     expect(await (await drain()).json()).toMatchObject({ errors: 1, deferred: 0 })
@@ -211,7 +214,8 @@ describe('chrome push', () => {
     const item = JSON.parse(String(save?.[1]?.body)).p_item
     expect(item).toMatchObject({ stage: 'failed', flags: ['extraction_unusable'] })
     expect(item.usage).toEqual({ total_tokens: 40, extraction_diagnostic: primaryDiagnostic,
-      openai_retry_attempted: withOpenAI, ...(withOpenAI && { openai_retry_succeeded: false }),
+      openai_retry_attempted: withOpenAI,
+      ...(retryDiagnostic && { openai_retry_succeeded: false, openai_retry_diagnostic: retryDiagnostic }),
     })
     expect(providerFetch).toHaveBeenCalledTimes(withOpenAI ? 2 : 1)
   })
