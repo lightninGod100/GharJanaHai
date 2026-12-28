@@ -10,7 +10,7 @@ import { cityConfigs, findCity } from '../cities'
 import { supabase } from '../supabase'
 import { ComboBarLineChart, HorizontalStackedBars, MultiLineChart, seriesColor, StackedBarChart } from './charts'
 import { bucketDays, captureSource, dailyMetric, snapshotMetric, captureTime, count, filterRows, groupRows, inBuckets, inventoryTrendPoints, labelFor, nextRefresh, pct, percent, ranges,
-  pollDuration, relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, totalPollCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type PipelineHealth, type PollActivity, type PollCounts, type PollRun, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
+  pipelineAlerts, pollDuration, relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, totalPollCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type PipelineHealth, type PollActivity, type PollCounts, type PollRun, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
 import { Card } from './Card'
 import { ChannelRoi, ChannelRoiSkeleton } from './ChannelRoi'
 import './analytics.css'
@@ -276,6 +276,7 @@ function Engagement({ rows, totals, buckets, sessions, archived, archivedAll }: 
 }
 
 function PipelineHealthAlerts({ userId }: { userId: string | undefined }) {
+  const now = useClock()
   const query = useQuery({
     queryKey: ['dev-pipeline-health', userId],
     queryFn: async ({ signal }) => {
@@ -289,18 +290,8 @@ function PipelineHealthAlerts({ userId }: { userId: string | undefined }) {
     retry: false,
   })
 
-  const photos = query.data?.photo_health_24h
-  const incoming = photos?.published_with_incoming_photos ?? 0
-  const attached = photos?.published_with_attached_photos ?? 0
-  const photoAlert = incoming >= 3 && percent(attached, incoming) < 25
-  const paused = query.data?.paused_sources ?? []
-  const failures = query.data?.extraction_failures_24h
-  const failureAlert = failures && (
-    failures.extraction_unusable >= 5 || failures.openai_retry_failed >= 3 || failures.total_failed >= 10
-  )
-  const hasAlerts = photoAlert || paused.length > 0 || failureAlert
-
-  if (!hasAlerts && !query.isError) return null
+  const alerts = pipelineAlerts(query.data)
+  if (alerts.length === 0 && !query.isError) return null
 
   return <section className="analytics-health" aria-labelledby="analytics-health-heading">
     <h2 id="analytics-health-heading">Pipeline Health Alerts</h2>
@@ -308,25 +299,15 @@ function PipelineHealthAlerts({ userId }: { userId: string | undefined }) {
       title={query.data ? 'Could not refresh pipeline health.' : 'Could not load pipeline health.'}
       description={query.data ? 'Showing the last update.' : undefined}
       onRetry={() => void query.refetch()} retrying={query.isFetching} />}
-    {hasAlerts && <div className="analytics-health-grid">
-      {photoAlert && <article className="analytics-health-card" data-critical={attached === 0}>
-        <h3>{attached === 0 ? 'Photo attachment outage' : 'Low photo attachment rate'}</h3>
-        <p>{count(attached)} of {count(incoming)} published listings with incoming photos had photos attached in the last 24h.</p>
-      </article>}
-      {paused.length > 0 && <article className="analytics-health-card">
-        <h3>Paused automated sources</h3>
-        <ul>{paused.map(source => <li key={source.kind + ':' + source.handle}>
-          <strong>{source.label || source.handle}</strong>
-          {source.label && source.label !== source.handle && <> ({source.handle})</>}
-          {' — '}{source.paused_reason}
-        </li>)}</ul>
-      </article>}
-      {failureAlert && <article className="analytics-health-card">
-        <h3>Extraction failure spike</h3>
-        <p>Last 24h {'·'} {count(failures.total_failed)} total failed, {count(failures.extraction_unusable)} unusable extractions,
-          {' '}{count(failures.openai_retry_failed)} OpenAI retries failed.</p>
-      </article>}
-    </div>}
+    {alerts.length > 0 && <ul className="analytics-health-list" role="list">
+      {alerts.map(alert => <li key={alert.id} className="analytics-health-row">
+        <span>{alert.timestamp ? <time dateTime={alert.timestamp} title={captureTime(alert.timestamp)}>
+          {relativeCaptureTime(alert.timestamp, now)}
+        </time> : '—'}</span>
+        <span className="analytics-health-dot" role="img" aria-label={alert.severity} data-critical={alert.severity === 'Critical'} />
+        <span className="analytics-health-message"><strong>{alert.title}</strong>{' — '}{alert.detail}</span>
+      </li>)}
+    </ul>}
   </section>
 }
 

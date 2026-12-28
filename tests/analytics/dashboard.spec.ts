@@ -24,8 +24,8 @@ async function offline(page: Page) {
   await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
 }
 
-async function signIn(page: Page) {
-  const exp = Math.floor(Date.now() / 1000) + 3600
+async function signIn(page: Page, now = Date.now()) {
+  const exp = Math.floor(now / 1000) + 3600
   const claims = Buffer.from(JSON.stringify({ sub: user.id, exp })).toString('base64url')
   await page.addInitScript(({ sessionKey, session }) => {
     localStorage.setItem(sessionKey, JSON.stringify(session))
@@ -100,9 +100,10 @@ const pushes = {
 const healthyPipeline = {
   photo_health_24h: {
     published_with_incoming_photos: 8, published_with_attached_photos: 8, listings_missing_photos: 0,
+    latest_missing_at: null,
   },
   paused_sources: [],
-  extraction_failures_24h: { total_failed: 0, extraction_unusable: 0, openai_retry_failed: 0 },
+  extraction_failures_24h: { total_failed: 0, extraction_unusable: 0, openai_retry_failed: 0, latest_failed_at: null },
 }
 
 const polls = {
@@ -480,10 +481,12 @@ test('hides healthy pipeline alerts and shows attachment counts on capture pushe
   await expect(table.getByRole('row', { name: /legacy_batch/ }).getByText(/attached/)).toHaveCount(0)
 })
 
-test('shows pipeline outages, paused sources and extraction failures on mobile', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 })
+test('lists each pipeline alert newest-first with timestamps on desktop and mobile', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const now = new Date('2026-12-29T08:10:00Z')
+  await page.clock.setFixedTime(now)
   await offline(page)
-  await signIn(page)
+  await signIn(page, now.getTime())
   await page.route(backend.origin + '/**', route => {
     switch (new URL(route.request().url()).pathname.split('/').pop()) {
       case 'user': return route.fulfill({ json: user })
@@ -492,14 +495,17 @@ test('shows pipeline outages, paused sources and extraction failures on mobile',
       case 'dev_pipeline_health': return route.fulfill({ json: {
         photo_health_24h: {
           published_with_incoming_photos: 8, published_with_attached_photos: 0, listings_missing_photos: 8,
+          latest_missing_at: '2026-12-29T08:03:00Z',
         },
         paused_sources: [
-          { handle: 'HousingBangalore_bengaluru', kind: 'telegram', label: 'Housing Bangalore',
-            paused_reason: 'Five consecutive run failures', consecutive_failures: 5 },
-          { handle: 'magicbricks_mumbai', kind: 'portal', label: null,
-            paused_reason: 'Portal returned HTTP 403', consecutive_failures: 1 },
+          { handle: 'HousingBangalore_bengaluru', kind: 'tg_channel', label: 'Housing Bangalore (Telegram)',
+            paused_reason: 'Five consecutive run failures', consecutive_failures: 5, last_run_at: '2026-12-29T13:36:00+05:30' },
+          { handle: 'magicbricks_mumbai', kind: 'portal_search', label: null,
+            paused_reason: 'Portal returned HTTP 403', consecutive_failures: 1, last_run_at: null },
         ],
-        extraction_failures_24h: { total_failed: 10, extraction_unusable: 5, openai_retry_failed: 3 },
+        extraction_failures_24h: {
+          total_failed: 10, extraction_unusable: 5, openai_retry_failed: 3, latest_failed_at: '2026-12-29T08:08:00Z',
+        },
       } })
       default: return route.fulfill({ json: [] })
     }
@@ -507,17 +513,33 @@ test('shows pipeline outages, paused sources and extraction failures on mobile',
 
   await page.goto('/analytics')
   const strip = page.getByRole('region', { name: 'Pipeline Health Alerts' })
-  await expect(strip.getByRole('heading', { name: 'Photo attachment outage' })).toBeVisible()
-  await expect(strip).toContainText('0 of 8 published listings with incoming photos had photos attached in the last 24h')
-  await expect(strip.getByRole('heading', { name: 'Paused automated sources' })).toBeVisible()
-  await expect(strip).toContainText('HousingBangalore_bengaluru')
-  await expect(strip).toContainText('Five consecutive run failures')
-  await expect(strip).toContainText('magicbricks_mumbai')
-  await expect(strip).toContainText('Portal returned HTTP 403')
-  await expect(strip.getByRole('heading', { name: 'Extraction failure spike' })).toBeVisible()
-  await expect(strip).toContainText('10 total failed')
-  await expect(strip).toContainText('5 unusable extractions')
-  await expect(strip).toContainText('3 OpenAI retries failed')
+  const list = strip.getByRole('list')
+  await expect(list).toHaveCount(1)
+  await expect(strip.getByRole('article')).toHaveCount(0)
+  const rows = list.getByRole('listitem')
+  await expect(rows).toHaveCount(4)
+  await expect(rows.nth(0)).toContainText('Extraction failure spike — Last 24h · 10 total failed, 5 unusable extractions, 3 OpenAI retries failed.')
+  await expect(rows.nth(1)).toContainText('Housing Bangalore (Telegram) (HousingBangalore_bengaluru) — Five consecutive run failures')
+  await expect(rows.nth(2)).toContainText('Photo attachment outage — 0 of 8 published listings with incoming photos had photos attached in the last 24h.')
+  await expect(rows.nth(3)).toContainText('magicbricks_mumbai — Portal returned HTTP 403')
+  await expect(rows.nth(2).getByRole('img', { name: 'Critical' })).toHaveCount(1)
+  await expect(list.getByRole('img', { name: 'Warning' })).toHaveCount(3)
+
+  const dates = [
+    ['2026-12-29T08:08:00Z', '2m ago', '13:38:00 IST'],
+    ['2026-12-29T13:36:00+05:30', '4m ago', '13:36:00 IST'],
+    ['2026-12-29T08:03:00Z', '7m ago', '13:33:00 IST'],
+  ] as const
+  for (const [index, [timestamp, relativeTime, ist]] of dates.entries()) {
+    const time = rows.nth(index).locator('time')
+    await expect(time).toHaveAttribute('datetime', timestamp)
+    await expect(time).toHaveText(relativeTime)
+    await expect(time).toHaveAttribute('title', `29 Dec 2026, ${ist}`)
+  }
+  await expect(rows.nth(3).getByText('—', { exact: true })).toBeVisible()
+  await expect(rows.nth(3).locator('time')).toHaveCount(0)
+
+  await page.setViewportSize({ width: 390, height: 844 })
   expect(await strip.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
   await expect(page.getByText('Live Listings', { exact: true })).toBeVisible()
 })
@@ -549,8 +571,9 @@ test('retries pipeline health independently and reports a low attach rate', asyn
   await expect(strip.getByRole('alert')).toContainText('Could not load pipeline health.')
   await expect(page.getByText('Live Listings', { exact: true })).toBeVisible()
   await strip.getByRole('button', { name: 'Retry', exact: true }).click()
-  await expect(strip.getByRole('heading', { name: 'Low photo attachment rate' })).toBeVisible()
-  await expect(strip).toContainText('1 of 8 published listings')
+  const row = strip.getByRole('listitem')
+  await expect(row).toContainText('Low photo attachment rate — 1 of 8 published listings')
+  await expect(row.getByText('—', { exact: true })).toBeVisible()
   await expect(strip.getByRole('alert')).toHaveCount(0)
   expect(healthCalls).toBe(2)
   expect(dashboardCalls).toBe(1)

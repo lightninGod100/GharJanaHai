@@ -1,5 +1,6 @@
 import { Link, useLocation } from 'react-router-dom'
 import { ProtectedLink } from '../auth/ProtectedLink'
+import { useTestimonialModal } from './TestimonialModal'
 import './SiteFooter.css'
 
 type FooterMode = 'none' | 'slim' | 'full'
@@ -58,6 +59,7 @@ type SiteFooterProps = {
 
 export function SiteFooter({ mode: forcedMode, onBackToTop, pagePath, theme = 'dark', showBanner = true }: SiteFooterProps = {}) {
   const { pathname } = useLocation()
+  const openTestimonial = useTestimonialModal()
   const mode = forcedMode ?? getFooterMode(pagePath ?? pathname)
   if (mode === 'none') return null
 
@@ -86,6 +88,7 @@ export function SiteFooter({ mode: forcedMode, onBackToTop, pagePath, theme = 'd
               <Link to="/#popular-cities">Popular cities</Link>
               <Link to="/#flatmates">Find a flatmate</Link>
               <Link to="/#buddies">House-hunt together</Link>
+              <button type="button" aria-haspopup="dialog" onClick={() => openTestimonial()}>User testimonial</button>
             </div>
             <div className="ed-foot-col" role="navigation" aria-label="Tools">
               <h3>Tools</h3>
@@ -162,6 +165,7 @@ export function SiteFooter({ mode: forcedMode, onBackToTop, pagePath, theme = 'd
             <Link to="/#popular-cities">Popular cities</Link>
             <Link to="/#flatmates">Find a flatmate</Link>
             <Link to="/#buddies">House-hunt together</Link>
+            <button type="button" aria-haspopup="dialog" onClick={() => openTestimonial()}>User testimonial</button>
           </nav>
           <nav className="ghj-foot-col" aria-label="Tools">
             <h3>Tools</h3>

@@ -60,6 +60,7 @@ export type PipelineHealth = {
     published_with_incoming_photos: number
     published_with_attached_photos: number
     listings_missing_photos: number
+    latest_missing_at?: string | null
   }
   paused_sources: Array<{
     handle: string
@@ -67,12 +68,68 @@ export type PipelineHealth = {
     label: string | null
     paused_reason: string
     consecutive_failures: number
+    last_run_at?: string | null
   }>
   extraction_failures_24h: {
     total_failed: number
     extraction_unusable: number
     openai_retry_failed: number
+    latest_failed_at?: string | null
   }
+}
+
+type PipelineAlert = {
+  id: string
+  timestamp: string | null
+  severity: 'Critical' | 'Warning'
+  title: string
+  detail: string
+}
+
+export function pipelineAlerts(health: PipelineHealth | undefined) {
+  const alerts: PipelineAlert[] = (health?.paused_sources ?? []).map(source => {
+    const name = source.label || source.handle
+    const handle = name === source.handle ? '' : ` (${source.handle})`
+    return {
+      id: `${source.kind}:${source.handle}`,
+      timestamp: source.last_run_at ?? null,
+      severity: 'Warning',
+      title: `${name}${handle}`,
+      detail: source.paused_reason,
+    }
+  })
+
+  const photos = health?.photo_health_24h
+  if (photos) {
+    const { published_with_incoming_photos: incoming, published_with_attached_photos: attached } = photos
+    if (incoming >= 3 && percent(attached, incoming) < 25) {
+      alerts.push({
+        id: 'photo-attachment',
+        timestamp: photos.latest_missing_at ?? null,
+        severity: attached === 0 ? 'Critical' : 'Warning',
+        title: attached === 0 ? 'Photo attachment outage' : 'Low photo attachment rate',
+        detail: `${count(attached)} of ${count(incoming)} published listings with incoming photos had photos attached in the last 24h.`,
+      })
+    }
+  }
+
+  const failures = health?.extraction_failures_24h
+  if (failures && (failures.extraction_unusable >= 5 || failures.openai_retry_failed >= 3 || failures.total_failed >= 10)) {
+    alerts.push({
+      id: 'extraction-failure',
+      timestamp: failures.latest_failed_at ?? null,
+      severity: 'Warning',
+      title: 'Extraction failure spike',
+      detail: `Last 24h · ${count(failures.total_failed)} total failed, ${count(failures.extraction_unusable)} unusable extractions, ${count(failures.openai_retry_failed)} OpenAI retries failed.`,
+    })
+  }
+
+  return alerts.sort((a, b) => {
+    if (a.timestamp === b.timestamp) return 0
+    if (a.timestamp === null) return 1
+    if (b.timestamp === null) return -1
+    return Date.parse(b.timestamp) - Date.parse(a.timestamp)
+  })
 }
 
 const pollCountKeys = ['fetched_items', 'new_items', 'dup_items', 'skipped_items', 'published', 'queued', 'wasted'] as const

@@ -1,4 +1,5 @@
 import { supabase } from '../supabase'
+import type { PublicTestimonial } from '../testimonials'
 import type { CitySlug } from '../cities'
 import type { Charge,RentBasis } from '../domain/costs'
 import type { Category, Platform } from '../discover/catalog'
@@ -28,6 +29,24 @@ async function call<T>(name:string,args:Record<string,unknown>,signal?:AbortSign
     ? result.error.message : 'Could not complete this curation action.')
   return result.data as T
 }
+type TestimonialStatus = 'pending' | 'approved' | 'dismissed'
+type ModerationFields = { show_on_home: boolean; status: TestimonialStatus; reviewed_at: string | null }
+export type CuratorTestimonial = PublicTestimonial & ModerationFields & { is_signed_in: boolean }
+export type TestimonialUpdate = { p_show_on_home?: boolean; p_curator_tag?: string; p_status?: TestimonialStatus }
+
+export const curatorTestimonialsOptions = (owner: string) => ({
+  queryKey: ['hunt', owner, 'curator-testimonials'] as const,
+  queryFn: async ({ signal }: { signal: AbortSignal }) => {
+    const rows = await call<CuratorTestimonial[]>('curator_list_testimonials', {}, signal)
+    if (!Array.isArray(rows)) throw new Error('Invalid testimonials response.')
+    return rows
+  },
+  retry: false,
+})
+
+export const updateTestimonial = (id: string, changes: TestimonialUpdate) =>
+  call<PublicTestimonial & ModerationFields>('curator_update_testimonial', { p_id: id, ...changes })
+
 export const isCurator=(signal?:AbortSignal)=>call<boolean>('curation_role',{},signal)
 export type QueueStatus = 'pending' | 'needs_changes' | 'approved' | 'dismissed' | 'expired'
 export type QueueSort = 'fetched_desc' | 'fetched_asc'

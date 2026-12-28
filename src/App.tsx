@@ -9,6 +9,7 @@ import { ExploreRouteSkeleton, LoadingStatus, RouteSkeleton } from './components
 import { Navbar } from './components/Navbar'
 import { DisclaimerModal } from './components/DisclaimerModal'
 import { SiteFooter } from './components/SiteFooter'
+import { TestimonialProvider } from './components/TestimonialModal'
 import { Home } from './home/Home'
 import { protectedIntent, type Intent } from './auth/intent'
 import { useSignIn } from './auth/useSignIn'
@@ -40,7 +41,7 @@ const NotFound = lazy(() => import('./pages/NotFound').then(m => ({ default: m.N
 
 export default function App() {
   const { pathname, search } = useLocation()
-  return <ErrorBoundary variant="page" resetKey={pathname + search}><AppRoutes /></ErrorBoundary>
+  return <ErrorBoundary variant="page" resetKey={pathname + search}><TestimonialProvider><AppRoutes /></TestimonialProvider></ErrorBoundary>
 }
 
 function AnalyticsAccess() {

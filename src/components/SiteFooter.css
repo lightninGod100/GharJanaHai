@@ -118,13 +118,15 @@
   color: #995116;
 }
 
-.ghj-foot-col a {
+.ghj-foot-col a,
+.ghj-foot-col button {
   font-size: 14px;
   font-weight: 550;
   color: #1b1814;
 }
 
-.ghj-foot-col a:hover {
+.ghj-foot-col a:hover,
+.ghj-foot-col button:hover {
   color: #995116;
 }
 

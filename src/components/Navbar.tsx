@@ -11,6 +11,8 @@ import {
 import { Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../auth/session'
+import { displayName } from '../auth/displayName'
+import { useTestimonialModal } from './TestimonialModal'
 import { useIsDev } from '../auth/useIsDev'
 import { ProtectedLink } from '../auth/ProtectedLink'
 import { clearIntent, type Intent } from '../auth/intent'
@@ -318,11 +320,8 @@ export function Navbar({ surface = 'app', signInIntent }: NavbarProps) {
   const location = useLocation()
   const { pathname } = location
   const isAuthenticated = !!user
-  const metaName = typeof user?.user_metadata?.full_name === 'string' && user.user_metadata.full_name.trim()
-    ? user.user_metadata.full_name.trim()
-    : typeof user?.user_metadata?.name === 'string' && user.user_metadata.name.trim()
-      ? user.user_metadata.name.trim()
-      : ''
+  const openTestimonial = useTestimonialModal()
+  const metaName = displayName(user?.user_metadata)
   const userLabel = metaName || (user?.email ? user.email.split('@')[0] : 'Account')
   const hunt = useQuery({
     queryKey: ['hunt', user?.id, 'list'],
@@ -444,6 +443,13 @@ export function Navbar({ surface = 'app', signInIntent }: NavbarProps) {
         )}
         {helpRows(close)}
         <hr className="o1-rule" />
+        <button type="button" className="o1-row" data-nav-item="" aria-haspopup="dialog" onClick={() => {
+          close()
+          openTestimonial(mobile ? sheet.burgerRef.current : undefined)
+        }}>
+          <Icon name="support" className="o1-row-icon" />
+          <span className="o1-row-copy"><b>User testimonial</b></span>
+        </button>
         <Link to="/account" className="o1-row" data-nav-item="" aria-current={current(pathname === '/account')} onClick={close}>
           <Icon name="people" className="o1-row-icon" />
           <span className="o1-row-copy"><b>Account &amp; settings</b></span>

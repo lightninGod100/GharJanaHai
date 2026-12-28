@@ -6,9 +6,10 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link, NavLink, useSearchParams } from 'react-router-dom'
 import { cities, findCity, type CitySlug } from '../cities'
 import { platforms, type Platform } from '../discover/catalog'
-import { curationKey, getIncompleteIngest, getQueue, isCurator, reportOptions, resolveReport, type QueueCursor, type QueueItem, type QueueSort, type QueueStatus } from './data'
+import { curationKey, curatorTestimonialsOptions, getIncompleteIngest, getQueue, isCurator, reportOptions, resolveReport, type QueueCursor, type QueueItem, type QueueSort, type QueueStatus } from './data'
 import { categoryLabel, fetchedLabel, flagLabel, httpsUrl, postedLabel, rentLabel } from './presentation'
 import { ReviewDialog } from './ReviewDialog'
+import { CuratorTestimonials } from './Testimonials'
 import './curation.css'
 import { ErrorState } from '../components/ui/ErrorState'
 
@@ -37,6 +38,7 @@ const tabs = {
   expired: 'Expired',
   incomplete: 'Incomplete',
   reports: 'Reports',
+  testimonials: 'Testimonials',
 } as const
 type Tab = keyof typeof tabs
 const platformOrder: Platform[] = ['facebook', 'reddit', 'telegram', 'nobroker', 'magicbricks', 'nextflat', 'rentmeup', 'channel', 'flatmate', 'direct']
@@ -45,7 +47,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
   const [params, setParams] = useSearchParams()
   const requested = params.get('status') ?? ''
   const tab = Object.hasOwn(tabs, requested) ? requested as Tab : 'pending'
-  const mainTab = tab !== 'incomplete' && tab !== 'reports'
+  const mainTab = tab !== 'incomplete' && tab !== 'reports' && tab !== 'testimonials'
   const issueTab = mainTab || tab === 'incomplete'
   const status: QueueStatus = mainTab ? tab : 'pending'
   const q = params.get('q') ?? ''
@@ -81,13 +83,14 @@ export function CuratorQueue({ owner }: { owner: string }) {
     retry: false,
   })
   const reports = useQuery(reportOptions(owner, showTest, city, sort))
+  const testimonials = useQuery(curatorTestimonialsOptions(owner))
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = queue
   const first = queue.data?.pages[0]
   const items = queue.data?.pages.flatMap(page => page.items) ?? []
   const incompleteTotal = incomplete.data?.available_cities.reduce(
     (total, entry) => total + (!city || entry.city === city ? entry.count : 0), 0,
   )
-  const counts = { ...first?.counts, incomplete: incompleteTotal, reports: reports.data?.filtered_total }
+  const counts = { ...first?.counts, incomplete: incompleteTotal, reports: reports.data?.filtered_total, testimonials: testimonials.data?.length }
   const activeFilters = !!(selectedCity || showTest || sort === 'fetched_asc' || (issueTab && flag) || (mainTab && (search || q || selectedPlatform)))
   const availableFlags = mainTab ? first?.available_flags : incomplete.data?.available_flags
   const availablePlatforms = first?.available_platforms
@@ -141,10 +144,10 @@ export function CuratorQueue({ owner }: { owner: string }) {
       <nav className="curation-tabs" aria-label="Curation status">
         {(Object.keys(tabs) as Tab[]).map(value => <button key={value} type="button"
           aria-pressed={tab === value} onClick={() => update({ status: value })}>
-          {tabs[value]} <span>{counts[value] ?? '\u2013'}</span>
+          {tabs[value]} <span className={value === 'testimonials' ? 'curation-chip' : undefined}>{counts[value] ?? '\u2013'}</span>
         </button>)}
       </nav>
-      <div className="curation-filters">
+      {tab !== 'testimonials' && <div className="curation-filters">
         {mainTab && <>
           <label>Search<input type="search" value={search} placeholder="Title, locality or URL"
             onChange={event => setInput({ urlValue: q, value: event.target.value })}/></label>
@@ -184,7 +187,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
           }}/>Show test data</label>
         {activeFilters && <button className="hunt-secondary" type="button" onClick={clear}>Clear</button>}
         {mainTab && first && <span className="curation-count" role="status">Showing {items.length} of {first.counts.filtered_total} listings</span>}
-      </div>
+      </div>}
     </div>
     {(mainTab && queue.isPending || tab === 'incomplete' && incomplete.isPending) &&
       <LoadingStatus>Loading listings…</LoadingStatus>}
@@ -215,6 +218,7 @@ export function CuratorQueue({ owner }: { owner: string }) {
       })}
     </section>}
     {tab === 'reports' && <ListingReports owner={owner} showState includeTest={showTest} city={city} sort={sort}/>}
+    {tab === 'testimonials' && <CuratorTestimonials owner={owner} reviews={testimonials} />}
     {selection && (showTest || !selection.is_test) && <ReviewDialog key={selection.id} owner={owner}
       item={items.find(item => item.id === selection.id) ?? selection}
       close={() => setSelection(null)} fallbackFocus={fallbackFocus}/>}

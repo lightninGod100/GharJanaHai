@@ -1,7 +1,7 @@
 import { ErrorState } from '../components/ui/ErrorState'
 import { Bone, Repeat } from '../components/Skeleton'
 import { formatBhk, formatListingTitle } from '../listingLayout'
-import { useEffect, useRef, useState, type MouseEvent } from 'react'
+import { useState, type MouseEvent } from 'react'
 import { queryOptions, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ProtectedLink } from '../auth/ProtectedLink'
@@ -11,6 +11,7 @@ import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { photoURL } from '../connect/data'
 import { cities, type CityConfig } from '../cities'
 import { useFavoriteListing } from '../hunt/SaveListing'
+import { useHomeCarousel } from './useHomeCarousel'
 
 function vacancyOptions(city: CityConfig, category: 'room' | null, limit: number, enabled = true) {
   return queryOptions({ queryKey: ['home','vacancies',city.slug,category,limit,true], enabled, queryFn: async ({signal}) => {
@@ -99,25 +100,7 @@ export function Featured({city, query, onOpen}: {city: CityConfig; query: UseQue
   const suffix = city.slug === 'pune' ? '' : '-' + city.slug
   const cards = query.data ?? []
   const total = cards.length + (cards.length > 0 ? 1 : 0)
-  const track = useRef<HTMLDivElement>(null)
-  const [index,setIndex] = useState(0)
-  const [layout,setLayout] = useState({ per: 4, stride: 0 })
-  useEffect(() => {
-    const element = track.current
-    if (!element || !total) return
-    const update = () => {
-      const width = element.firstElementChild!.getBoundingClientRect().width
-      const gap = parseFloat(getComputedStyle(element).gap)
-      setLayout({ per: Math.round((element.clientWidth + gap) / (width + gap)), stride: width + gap })
-    }
-    update()
-    const observer = new ResizeObserver(update)
-    observer.observe(element)
-    return () => observer.disconnect()
-  },[total])
-  const max = Math.max(0, total - layout.per)
-  const current = Math.min(index,max)
-  const step = (dir: number) => setIndex(prev => Math.min(max, Math.max(0, Math.min(prev, max) + dir)))
+  const { track, current, max, per, step, transform } = useHomeCarousel(total)
   if (query.isPending) return <div className="carousel-wrap" aria-busy="true">
     <div className="carousel-viewport"><div className="grid track">
       <Repeat n={4}><div className="card skel-wave" aria-hidden="true">
@@ -132,9 +115,9 @@ export function Featured({city, query, onOpen}: {city: CityConfig; query: UseQue
   </div>
   return <div className="carousel-wrap" id={'carouselWrap'+suffix}>
     <button className="car-arrow car-prev" hidden={current <= 0} onClick={() => step(-1)} aria-label="Previous properties">←</button>
-    <div className="carousel-viewport" id={'carViewport'+suffix}><div className="grid track" id={'carTrack'+suffix} aria-live="polite" ref={track} style={{ transform: `translateX(-${Math.round(current * layout.stride)}px)` }}>
-      {cards.map((card,i) => <ListingCard key={card.id} card={card} onOpen={onOpen} visible={i >= current && i < current + layout.per} edge={i === current ? 'left' : i === current + layout.per - 1 ? 'right' : undefined}/>)}
-      {cards.length > 0 && <Link className="card pune-more" to={'/explore?city='+city.slug} inert={cards.length >= current + layout.per}>
+    <div className="carousel-viewport" id={'carViewport'+suffix}><div className="grid track" id={'carTrack'+suffix} aria-live="polite" ref={track} style={{ transform }}>
+      {cards.map((card,i) => <ListingCard key={card.id} card={card} onOpen={onOpen} visible={i >= current && i < current + per} edge={i === current ? 'left' : i === current + per - 1 ? 'right' : undefined}/>)}
+      {cards.length > 0 && <Link className="card pune-more" to={'/explore?city='+city.slug} inert={cards.length >= current + per}>
         <h3>{city.slug === 'pune' ? 'See all Pune homes' : 'View all in ' + city.name}</h3>
         <span>Explore {city.name} &rarr;</span>
       </Link>}
@@ -152,7 +135,7 @@ export function Flatmates({query}: {query: ReturnType<typeof useFlatmates>}) {
   const filtered = (value: string) => rooms.filter(card => value === 'All' || card.gender === value.toLowerCase())
   const seeAllTo = '/explore?city=pune&category=room' + (gender === 'All' ? '' : '&gender=' + gender.toLowerCase())
   return <section className="lower-band" id="flatmates" aria-labelledby="fmHeading">
-    <div className="inside split-layout"><div className="editor-rail">
+    <div className="inside split-layout section-divider"><div className="editor-rail">
       <p className="eyeline">Occupied flats · Pune</p><h2 className="section-title" id="fmHeading">Find a flatmate</h2>
       <p className="lead-copy">Looking for a room? Move in with people who already call the flat home.</p>
       <div className="fm-pills" role="group" aria-label="Room preference" id="fmPills">

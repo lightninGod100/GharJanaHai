@@ -76,5 +76,13 @@ Deferred while other work proceeds. The 50 focused MagicBricks ingest tests and 
    - Send only shortlisted candidate pairs (two concise extracted summaries + raw snippets) to a fast, cheap model (`gpt-4o-mini` / `gemini-flash`) returning `{ verdict: "duplicate" | "different" | "unsure", confidence, reason }`.
    - Flag high-confidence matches as **Possible duplicate** in `/curator` (or auto-merge once calibrated), while ignoring low-confidence coincidences like two unrelated ₹15k rooms in Wakad.
 
+---
 
+## 6. Hot Properties per City Section
 
+**Goal:** Showcase the homes drawing the most renter interest in the selected city (e.g., on the Homepage or at the top of `/explore`) using recent views, saves, contact clicks, and listing freshness.
+
+### Notes
+- Rank listings per city using `listing_view`, saves, and `contact_click` over a rolling window. Weight the score by listing freshness, photo availability, and preference for direct or no-brokerage listings.
+- Reuse the existing Homepage listing card and rail components to avoid duplicating card markup.
+- Hide the rail for cities with too little engagement data and let the rest of the page display as usual.

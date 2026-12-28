@@ -219,12 +219,13 @@ header nav .mobile-only{display:none}
 @media(max-width:960px){.search{grid-template-columns:repeat(2,minmax(0,1fr)) auto;row-gap:10px}.search label:nth-of-type(2){border:0}.search label:nth-of-type(3){grid-column:1}.search .primary{grid-column:3;grid-row:1/3}}
 @media(max-width:660px){.search{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px 0;padding:10px;border-radius:14px}.search label{padding:3px 9px;font-size:11px}.search label:nth-of-type(even){border-right:0}.search select,.search input{font-size:13px}.search .primary{grid-column:1/-1;grid-row:auto;min-height:42px;width:100%}}
 /* Shared featured carousel with top-anchored previews */
-.carousel-wrap{position:relative}
-.carousel-viewport{overflow-x:clip;overflow-y:visible;padding:72px 16px 72px;margin:-72px -16px -72px}
-.featured-homes .grid.track{display:flex;gap:20px;align-items:stretch}
-.featured-homes .grid.track[id]{transition:transform .52s cubic-bezier(.22,1,.36,1);will-change:transform}
+.carousel-wrap{position:relative;--carousel-gap:20px;--carousel-card-width:calc((100% - 3 * var(--carousel-gap))/4)}
+.carousel-viewport{overflow-x:clip;overflow-y:visible;padding:72px 16px 72px;margin:-72px -16px -72px;scrollbar-width:none}
+.carousel-viewport::-webkit-scrollbar{display:none}
+.carousel-wrap .track{display:flex;gap:var(--carousel-gap);align-items:stretch}
+.carousel-wrap .track[id]{transition:transform .52s cubic-bezier(.22,1,.36,1);will-change:transform}
 .featured-homes .grid.track .empty{flex:0 0 100%;width:100%}
-.featured-homes .card{flex:0 0 calc((100% - 60px)/4);width:calc((100% - 60px)/4);display:block;position:relative;border:0;background:transparent;border-radius:16px}
+.featured-homes .card{flex:0 0 var(--carousel-card-width);width:var(--carousel-card-width);display:block;position:relative;border:0;background:transparent;border-radius:16px}
 .featured-homes .card.pune-more{
   display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
   align-self:flex-start;aspect-ratio:1/0.96;border-radius:15px;padding:24px;border:1px solid #e6e1d6;text-align:center;
@@ -286,9 +287,9 @@ header nav .mobile-only{display:none}
 .featured-homes .card .hp-cta:hover{opacity:.78}
 .featured-homes .card .hp-cta::after{content:'';position:absolute;inset:0}
 @media(hover:hover) and (min-width:761px){.featured-homes .card:hover,.featured-homes .card:focus-within{z-index:35}.featured-homes .card:hover .hover-pop,.featured-homes .card:focus-within .hover-pop{opacity:1;visibility:visible;pointer-events:auto;transform:translateX(-50%) scale(1)}.featured-homes .card[data-edge='left']:hover .hover-pop,.featured-homes .card[data-edge='left']:focus-within .hover-pop,.featured-homes .card[data-edge='right']:hover .hover-pop,.featured-homes .card[data-edge='right']:focus-within .hover-pop{transform:translateX(0) scale(1)}}
-@media(max-width:1080px){.featured-homes .card{flex:0 0 calc((100% - 18px)/2);width:calc((100% - 18px)/2)}.featured-homes .grid.track{gap:18px}.car-prev{left:-12px}.car-next{right:-12px}}
+@media(max-width:1080px){.carousel-wrap{--carousel-gap:18px;--carousel-card-width:calc((100% - var(--carousel-gap))/2)}.car-prev{left:-12px}.car-next{right:-12px}}
 @media(max-width:760px),(hover:none){.carousel-viewport{padding:8px 0 12px;margin:0}.featured-homes .card .mob-toggle{display:inline-flex}.featured-homes .card .hover-pop{position:static;width:100%;margin-top:10px;opacity:1;visibility:visible;pointer-events:auto;transform:none!important;box-shadow:0 8px 24px rgba(15,18,24,.1);display:none}.featured-homes .card.expanded .hover-pop{display:block}.featured-homes .card .hp-media{display:none}.car-arrow{top:50%;width:38px;height:38px}.car-prev{left:6px}.car-next{right:6px}}
-@media(max-width:580px){.featured-homes .card{flex:0 0 100%;width:100%}.featured-homes .grid.track{gap:14px}}
+@media(max-width:580px){.carousel-wrap{--carousel-gap:14px;--carousel-card-width:100%}}
 /* AI Import section (ported from 02-airbnb-warm-discovery, zero-shift flip stage) */
 #import.ai-section{display:block;padding:0 0 28px;background:transparent;border-radius:0}
 .ai-card{background:white;border:1px solid #e6e1d6;border-radius:24px;display:grid;grid-template-columns:1fr 1fr;gap:48px;padding:48px;align-items:center;box-shadow:0 4px 20px rgba(20,18,16,.04)}
@@ -479,8 +480,9 @@ header nav .mobile-only{display:none}
 /* Split editorial */
 #flatmates.lower-band{padding:0;background:#ffffff}
 #buddies.lower-band{scroll-margin-top:62px;padding:0;background:#ffffff;border-block:1px solid #dfd5c3}
-#flatmates .split-layout,#buddies .split-layout{display:grid;grid-template-columns:minmax(0,35fr) minmax(0,65fr);border-top:1px solid #a99c85;padding:clamp(42px,5vw,74px) 0;align-items:start}
-#buddies .split-layout{grid-template-columns:minmax(0,58.5fr) minmax(0,41.5fr);column-gap:clamp(28px,4vw,56px);border-top:0}
+.section-divider{border-top:1px solid #a99c85}
+#flatmates .split-layout,#buddies .split-layout{display:grid;grid-template-columns:minmax(0,35fr) minmax(0,65fr);padding:clamp(42px,5vw,74px) 0;align-items:start}
+#buddies .split-layout{grid-template-columns:minmax(0,58.5fr) minmax(0,41.5fr);column-gap:clamp(28px,4vw,56px)}
 #buddies .buddies-right{grid-column:1;grid-row:1}
 #buddies .editor-rail{grid-column:2;grid-row:1;justify-self:center;padding:0 0 0 12%}
 .lower-band .editor-rail{position:sticky;top:30px;padding-right:clamp(28px,5vw,80px)}

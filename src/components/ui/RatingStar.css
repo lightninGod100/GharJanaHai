@@ -1,0 +1,8 @@
+.rating-star {
+  display: block;
+  width: 1em;
+  height: 1em;
+  color: #d6d0c6;
+}
+
+.rating-star[data-filled="true"] { color: #d97706; }

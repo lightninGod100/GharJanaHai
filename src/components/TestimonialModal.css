@@ -1,0 +1,89 @@
+.testimonial-dialog {
+  box-sizing: border-box;
+  width: calc(100% - 2rem);
+  max-width: 28.8rem;
+  max-height: calc(100dvh - 2rem);
+  padding: 0;
+  border: 1px solid #e8dfd1;
+  border-radius: 1rem;
+  background: #ffffff;
+  color: #211d17;
+  box-shadow: 0 18px 60px rgb(26 18 10 / .25);
+  font: 1rem/1.45 House, Arial, sans-serif;
+}
+
+.testimonial-dialog::backdrop {
+  background: rgb(28 23 18 / .48);
+  backdrop-filter: blur(6px);
+}
+
+html:has(.testimonial-dialog[open]) { overflow: hidden; }
+
+.testimonial-dialog-content { position: relative; padding: clamp(1.05rem, 3.6vw, 1.575rem); }
+.testimonial-dialog h2 { margin: 0 2.5rem 1.15rem 0; font-size: clamp(1.55rem, 4vw, 2rem); line-height: 1.15; }
+.testimonial-dialog form, .testimonial-dialog label, .testimonial-dialog-comment,
+.testimonial-dialog-rating { display: grid; gap: .35rem; }
+.testimonial-dialog form { gap: .9rem; }
+.testimonial-dialog label, .testimonial-dialog-rating > span { font-size: .9rem; font-weight: 650; }
+
+.testimonial-dialog :is(input, select, textarea, button) {
+  box-sizing: border-box;
+  min-width: 0;
+  border: 1px solid #cec3b3;
+  border-radius: .5rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+
+.testimonial-dialog :is(input, select, textarea) {
+  width: 100%;
+  padding: .6rem .7rem;
+  border-color: #000000;
+  font-size: 1rem;
+  font-weight: 400;
+}
+.testimonial-dialog textarea { resize: vertical; min-height: 6rem; padding-bottom: 1.8rem; }
+.testimonial-dialog-comment { position: relative; }
+.testimonial-dialog-count {
+  position: absolute;
+  inset: auto 1rem .35rem auto;
+  font-weight: 400;
+  padding-inline: .2rem;
+  color: #625a4f;
+  background: #fff;
+  font-size: .8rem;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.testimonial-dialog button { padding: .55rem .85rem; font-weight: 650; cursor: pointer; }
+.testimonial-dialog button:disabled { opacity: .65; cursor: wait; }
+.testimonial-dialog-stars { display: flex; gap: .25rem; width: fit-content; }
+.testimonial-dialog-stars button {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 1px solid #000000;
+  font-size: 1.35rem;
+}
+.testimonial-dialog :focus-visible { outline: 2px solid #9a501b; outline-offset: 2px; }
+.testimonial-dialog :is(input, select, textarea):focus-visible { outline-color: #000000; }
+.testimonial-dialog .testimonial-dialog-close {
+  position: absolute;
+  inset: .85rem .85rem auto auto;
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 1.55rem;
+  line-height: 1;
+}
+.testimonial-dialog-close:hover { color: #995116; }
+.testimonial-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
+.testimonial-dialog .testimonial-dialog-primary { border-color: #6f3818; background: #6f3818; color: #fff; }
+.testimonial-dialog-primary:hover:not(:disabled) { background: #55290e; }
+.testimonial-dialog-success { margin: 0 0 1.25rem; }

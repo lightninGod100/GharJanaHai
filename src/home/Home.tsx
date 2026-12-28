@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
 import { LoadingStatus } from '../components/Skeleton'
 import { Navbar } from '../components/Navbar'
 import { SiteFooter } from '../components/SiteFooter'
+import { Testimonials } from './Testimonials'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useQueries, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { citySummaryOptions, type Card } from '../discover/catalog'
@@ -210,6 +211,7 @@ export function Home() {
     </div>
   </div>
 </section>
+<Testimonials />
 <section className="ed-band ed-espresso ed-host" id="host-broker" aria-label="List a room or connect with brokers">
   <div className="wrap">
     <div className="ed-host-grid">
