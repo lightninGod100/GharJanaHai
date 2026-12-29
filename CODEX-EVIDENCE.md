@@ -23,25 +23,25 @@ The production app's anonymous `city_summary` RPC returned public enablement and
 
 ## Verified Codex telemetry summary
 
-The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 20:05 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
+The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 20:20 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
 
 | Measure | Recorded total |
 | --- | --- |
-| Codex sessions | 182 |
-| Active Codex execution time | 24.16 hours (1,449.6 minutes) |
-| Turns | 279 |
-| Assistant responses | 865 |
-| Total tokens | 633,783,444 |
-| Input tokens | 631,249,422 |
-| Cached input tokens | 614,987,658 (97.4% input cache hit) |
-| Output tokens | 2,534,022 |
-| Reasoning output tokens | 467,322 |
+| Codex sessions | 184 |
+| Active Codex execution time | 24.23 hours (1,453.85 minutes) |
+| Turns | 281 |
+| Assistant responses | 870 |
+| Total tokens | 634,862,675 |
+| Input tokens | 632,321,177 |
+| Cached input tokens | 615,995,904 (97.4% input cache hit) |
+| Output tokens | 2,541,498 |
+| Reasoning output tokens | 467,769 |
 
 ### Models and reasoning effort breakdown
 
 | Model and effort | Sessions |
 | --- | ---: |
-| `gpt-6.2-sol (medium)` | 159 |
+| `gpt-6.2-sol (medium)` | 161 |
 | `gpt-6.2-sol (low)` | 11 |
 | `gpt-6.3-astra (medium)` | 10 |
 | `gpt-6.2-astra (medium)` | 1 |
@@ -51,8 +51,8 @@ The figures come from the pre-extracted Codex session telemetry. The first and l
 
 | Recorded tool | Calls | Role in the workflow |
 | --- | ---: | --- |
-| `exec` | 5,372 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
-| `wait` | 1,157 | Collected results from longer-running commands. |
+| `exec` | 5,395 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
+| `wait` | 1,160 | Collected results from longer-running commands. |
 | `wait_agent` | 103 | Waited for delegated implementation, design, or review results. |
 | `send_message` | 74 | Shared evidence and findings between delegated sessions. |
 | `followup_task` | 11 | Requested targeted revisions and verification. |
@@ -99,7 +99,7 @@ Zero indicates a date with no sessions in this telemetry export. The engineering
 | 2026-12-26 | 36 |
 | 2026-12-27 | 15 |
 | 2026-12-28 | 19 |
-| 2026-12-29 | 36 |
+| 2026-12-29 | 38 |
 
 ## Eight-stage lifecycle coverage
 
@@ -120,6 +120,7 @@ The Dec 26–29 entries reference Git commits or recorded local verification. Ea
 
 ### 2026-12-29 · Progressive map pins, My Hunt, testimonials, and timestamped alerts
 
+- Polished the Explore Cities dropdown. Reduced its desktop width from 330 px to 240 px, tightened mobile spacing, and made the panel solid white. Verified at 1440 px and 390 px. [ExploreControls.tsx](src/discover/ExploreControls.tsx) and [explore.css](src/discover/explore.css)
 - Fixed Postgres `57014` statement timeouts in `homepage_listings` for Pune’s 3,279 published listings. Migrations `20261229080000`–`20261229100000` introduced a three-tier indexed query that fills up to `LIMIT 12` from featured, photo-first, then non-photo listings. Live checks returned HTTP 200 in all six cities and confirmed dev-featured Pune homes appeared first. [Indexed query](supabase/migrations/20261229100000_homepage_listings_indexed_short_circuit.sql)
 - Audited Nearby Essentials in production with Astra 6.3 Medium. The `listing_commute_all_hubs` RPC returned HTTP 200 in all six cities. Coverage reached 97.7%–100% in Bengaluru, Hyderabad, Mumbai, Chennai, and Delhi NCR. Pune’s partial import was the sole data gap, with 166 POIs and 39.3% coverage.
 - Changed the outer canvases for `:root`, `/listing/:id`, `/place/:id`, `/waitlist`, and `/auth/callback` from ivory to solid `#ffffff`. All subcomponent styles were preserved. [Base styles](src/base.css) · [Detail styles](src/discover/detail.css) · [Page styles](src/pages/pages.css) · [Auth styles](src/auth/choose.css)
@@ -762,7 +763,7 @@ Verification performed: Codex checked all 27 approved requirement IDs against bo
 
 ## Complete chronological Codex session ledger
 
-All 182 sessions appear in start-time order (IST). Active time is shown as minutes and seconds. Tool counts are per session. Task text uses sanitized telemetry excerpts or verified task descriptions. An ellipsis indicates a truncated source excerpt, and rows marked **Task omitted by source truncation** contain only a generic instruction fragment.
+All 184 sessions appear in start-time order (IST). Active time is shown as minutes and seconds. Tool counts are per session. Task text uses sanitized telemetry excerpts or verified task descriptions. An ellipsis indicates a truncated source excerpt, and rows marked **Task omitted by source truncation** contain only a generic instruction fragment.
 
 | # | Start (IST) | Active | Model & Effort | Turns / Msgs | Tokens (Total / Out / Reason) | Tools | Task Summary |
 | ---: | --- | ---: | --- | ---: | ---: | --- | --- |
@@ -948,3 +949,5 @@ All 182 sessions appear in start-time order (IST). Active time is shown as minut
 | 180 | 2026-12-29 19:24 | 1:53 | `gpt-6.2-sol (medium)` | 1 / 3 | 361,283 / 2,902 / 355 | `exec` ×10 | Task omitted by source truncation |
 | 181 | 2026-12-29 19:53 | 6:01 | `gpt-6.2-sol (medium)` | 1 / 4 | 2,131,289 / 12,117 / 1,621 | `exec` ×26, `wait` ×7 | Task omitted by source truncation |
 | 182 | 2026-12-29 20:05 | 5:45 | `gpt-6.2-sol (medium)` | 1 / 4 | 2,962,258 / 7,307 / 1,050 | `exec` ×35, `wait` ×20 | Task omitted by source truncation |
+| 183 | 2026-12-29 20:15 | 1:44 | `gpt-6.2-sol (medium)` | 1 / 2 | 337,276 / 4,112 / 131 | `exec` ×9 | Task omitted by source truncation |
+| 184 | 2026-12-29 20:20 | 2:29 | `gpt-6.2-sol (medium)` | 1 / 3 | 741,955 / 3,364 / 316 | `exec` ×14, `wait` ×3 | Task omitted by source truncation |

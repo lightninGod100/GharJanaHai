@@ -89,6 +89,7 @@ svg{flex:none}
 
 /* ---------- Popovers ---------- */
 .pop{position:fixed;z-index:90;background:var(--paper);border:1px solid var(--line);border-radius:18px;box-shadow:var(--shadow);padding:16px;width:330px;max-width:calc(100vw - 24px)}
+.city-pop{width:240px;background:#ffffff}
 .pop[hidden]{display:none}
 .pop h4{margin:0 0 4px;font-size:15px}
 .pop .hint{margin:0 0 12px;color:var(--muted);font-size:12.5px;line-height:1.45}
@@ -121,7 +122,7 @@ svg{flex:none}
 .location-label{max-width:min(240px,60vw);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pin-row{display:flex;width:100%;align-items:center;gap:9px;padding:11px 12px;margin-top:4px;border-radius:12px;border:1px dashed var(--sienna);color:var(--sienna);font-weight:700;font-size:14px}
 .pin-row:hover{background:#fbf1e6}
-.city-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 4px;border-bottom:1px solid var(--line);font-size:14.5px}
+.city-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 4px;border-bottom:1px solid var(--line);font-size:14.5px;white-space:nowrap}
 .city-row:last-of-type{border-bottom:0}
 .city-row b{font-weight:650}
 .city-row .soon{font-size:12px;color:var(--muted)}
@@ -447,6 +448,7 @@ svg{flex:none}
   .tray{padding:0 6px 0 13px;font-size:13px;gap:8px}
   .tray .tlabel{display:none}
   .pop{left:0!important;right:0;top:auto!important;bottom:0;width:100%;max-width:none;border-radius:22px 22px 0 0;padding:20px 18px 26px;max-height:80vh;overflow-y:auto}
+  .city-pop > :is(h4,.city-row){max-width:206px;margin-inline:auto}
   .location-pop{max-height:80dvh}
   .pop-scrim.show{display:block}
   .menu-pop{width:100%}

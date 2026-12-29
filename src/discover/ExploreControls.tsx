@@ -218,7 +218,7 @@ export function ExploreControls({city:activeCity,categories,locations,locationSe
       <div className="fgroup"><h3>House rules & comforts</h3>{Object.entries(toggles).map(([k,t])=><label className="tgl" key={k}>{t}<input type="checkbox" checked={params.get(k)==='true'} onChange={e=>update({[k]:e.target.checked?'true':null})}/><span className="track"/></label>)}</div>
       <div className="honest"><Icon name="info"/>Strict filters only show listings with confirmed details.</div></div>
       <div className="dr-foot"><button className="btn text" onClick={()=>{clear();setMin('');setMax('');setError('')}}>Clear all</button><span className="grow"/><button className="btn dark" onClick={close}>{count === undefined ? 'Show homes' : `Show ${count} homes`}</button></div></div></>:
-      pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} inert={inert} className={'pop'+(pop==='office'?' location-pop':'')} role="dialog"
+      pop&&<><div className="pop-scrim show" onClick={close}/><div ref={panel} inert={inert} className={'pop'+(pop==='office'?' location-pop':pop==='city'?' city-pop':'')} role="dialog"
       aria-label={pop==='office'?'Location':pop} style={pop==='office'?{...pos,'--location-top':pos.top+'px'} as CSSProperties:pos}>
       {pop==='city'&&<><h4>Cities</h4>{cities.data?.map(c=><Link key={c.slug} className="city-row"
         to={c.public_enabled?'/explore?city='+(findCity(c.slug)?.slug ?? c.slug):'/#popular-cities'}
