@@ -22,6 +22,7 @@ export type IngestConfig = ExtractionSettings & {
   serviceKey: string
   invocationSecret: string
   phonePepper: string
+  r2PublicUrl?: string
   geoapifyKey?: string
   redditClientId?: string
   redditClientSecret?: string
@@ -1011,7 +1012,7 @@ export function createIngestPollHandler(config: IngestConfig) {
       }
     }
     if (body.action === 'scan_live_listings') {
-      try { return reply(await runLiveListingChecks(rpc, config.url, config.openAIKey ?? '', providerFetch), 200) }
+      try { return reply(await runLiveListingChecks(rpc, config.url, config.openAIKey ?? '', providerFetch, config.r2PublicUrl), 200) }
       catch { return reply({ error: 'Live listing scan could not start' }, 503) }
     }
     if (body.action === 'recheck_pending_ingest') {

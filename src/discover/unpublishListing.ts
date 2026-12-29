@@ -11,6 +11,7 @@ export async function unpublishListing(id: string, reportId?: string) {
 }
 
 export async function refreshUnpublishedListings(cache: QueryClient, ids: ReadonlySet<string>) {
+  void cache.invalidateQueries({ predicate: query => query.queryKey[0] === 'hunt' && query.queryKey[2] === 'owned-listings' })
   const detailKeys = [...ids].map(id => ['public-listing', 'vacancy', id])
   await Promise.all([
     cache.cancelQueries({ queryKey: ['explore'] }),

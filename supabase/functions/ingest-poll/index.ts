@@ -33,6 +33,7 @@ Deno.serve(createIngestPollHandler({
   url: (Deno.env.get('SUPABASE_URL') ?? '').replace(/\/$/, ''),
   serviceKey: Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '',
   invocationSecret: Deno.env.get('INGEST_POLL_SECRET') ?? '',
+  r2PublicUrl: Deno.env.get('R2_PUBLIC_URL'),
   phonePepper: Deno.env.get('INGEST_PHONE_PEPPER') ?? '',
   rentMeUpArchive,
   ...readExtractionSettings(name => Deno.env.get(name)),

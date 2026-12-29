@@ -2,7 +2,8 @@ import { LoadingStatus } from '../components/Skeleton'
 import { PendingRows } from '../curation/PendingRows'
 import { formatListingTitle } from '../listingLayout'
 import { useEffect, useRef, useState, type RefObject } from 'react'
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { reviewKey, type useListingReviews, type Review, type UserReport } from './useListingReviews'
+import { useQueryClient } from '@tanstack/react-query'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { resolveReport, type ListingReport } from '../curation/data'
 import { flagLabel, httpsUrl } from '../curation/presentation'
@@ -54,11 +55,6 @@ function sourcePlatform(source: string | null): Platform | undefined {
   }
 }
 
-type Review = {
-  listing_id: string; revision: string; title: string; reason: string
-  source_url: string | null; final_url: string | null; checked_at: string; is_test: boolean
-}
-type UserReport = ListingReport & { created_at: string; listing_available: boolean; is_test: boolean }
 type Tab = 'automated' | 'submitted'
 type Filters = { search: string; platform: string; issue: string }
 type Entry = {
@@ -84,7 +80,7 @@ const tabs: { id: Tab; label: string }[] = [
   { id: 'automated', label: 'Automated flags' },
   { id: 'submitted', label: 'User reports' },
 ]
-const reviewKey = ['dev-listing-reviews']
+
 const bulkActions = {
   keep: { label: 'Keep', progress: 'Keeping', result: 'kept', item: 'listing' },
   dismiss: { label: 'Dismiss', progress: 'Dismissing', result: 'dismissed', item: 'report' },
@@ -129,27 +125,6 @@ function reportEntry(report: UserReport): Entry {
     searchText: [report.title, report.reason, report.kind, label].join(' ').toLowerCase(),
     action: { reportId: report.id, kind: report.kind },
   }
-}
-
-export function useListingReviews(devUserId: string | undefined, showTest = false) {
-  return useQuery({
-    enabled: !!devUserId && !!supabase,
-    queryKey: [...reviewKey, devUserId, showTest],
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-    refetchInterval: 30_000,
-    retry: false,
-    queryFn: async ({ signal }) => {
-      const [automated, submitted] = await Promise.all([
-        supabase!.rpc('dev_listing_review_queue', { p_include_test: showTest }).abortSignal(signal),
-        supabase!.rpc('dev_listing_report_queue', { p_include_test: showTest }).abortSignal(signal),
-      ])
-      if (automated.error || submitted.error || !Array.isArray(automated.data) || !Array.isArray(submitted.data)) {
-        throw new Error('Could not load listing reviews')
-      }
-      return { automated: automated.data as Review[], submitted: submitted.data as UserReport[] }
-    },
-  })
 }
 
 function PlatformBadge({ platform }: { platform?: Platform }) {

@@ -1,3 +1,4 @@
+import { publicRead } from '../publicRpc'
 import { queryOptions } from '@tanstack/react-query'
 import type { Charge, RentBasis } from '../domain/costs'
 import { supabase } from '../supabase'
@@ -168,6 +169,10 @@ export function isCharge(value: unknown): value is Charge {
 
 async function request(name: 'discover' | 'listing_detail' | 'city_summary' | 'homepage_listings', payload: object, signal?: AbortSignal): Promise<unknown> {
   if (!supabase) throw new Error('Set the hosted Supabase URL and publishable key to load the catalog.')
+  if (name === 'city_summary') {
+    const cached = await publicRead(name, {}, signal)
+    if (cached !== undefined) return cached
+  }
   const query = supabase.rpc(name, payload)
   const { data, error } = await (signal ? query.abortSignal(signal) : query)
   if (error) throw new Error('The catalog could not be loaded. Try again.')
@@ -175,9 +180,27 @@ async function request(name: 'discover' | 'listing_detail' | 'city_summary' | 'h
 }
 
 export async function fetchHomepageListings(city: string, extent: Extent, limit: number, signal: AbortSignal): Promise<Card[]> {
-  const response = await request('homepage_listings', { p_city: city, p_extent: extent, p_limit: limit }, signal)
+  const response = await publicRead('homepage_listings', {p_city: city, p_limit: String(limit)}, signal) ??
+    await request('homepage_listings', { p_city: city, p_extent: extent, p_limit: limit }, signal)
   if (!Array.isArray(response) || !response.every(isCard)) throw new Error('Unexpected homepage listings response.')
   return response
+}
+
+export async function fetchFlatmates(limit: number, signal: AbortSignal): Promise<Card[]> {
+  if (!supabase) throw new Error('Catalog unavailable.')
+  if (import.meta.env.DEV && import.meta.env.VITE_HOMEPAGE_CATEGORY_RPC !== 'true') {
+    // Before the category migration reaches this environment, read at most one page.
+    const page = await fetchCatalog(PUNE_EXTENT, 'room', {}, null, signal, {include_pins: false, page_size: 24})
+    return page.cards.filter(c => c.kind === 'vacancy' && !c.is_demo && c.rent_inr !== null &&
+      (c.contact_kind !== 'source_url' || !!c.source_url) && !/nobroker\.in|magicbricks\.com/i.test(c.source_url ?? '')).slice(0, limit)
+  }
+  const args = {p_city: 'pune', p_limit: limit, p_category: 'room'}
+  const cached = await publicRead('homepage_listings', {...args, p_limit: String(limit)}, signal)
+  const {data, error} = cached === undefined
+    ? await supabase.rpc('homepage_listings', args).abortSignal(signal)
+    : {data: cached, error: null}
+  if (error || !Array.isArray(data) || !data.every(isCard)) throw new Error('Unexpected room listings response.')
+  return data
 }
 
 export async function fetchCatalog(
@@ -228,7 +251,7 @@ export async function fetchDetail(ref: CatalogRef, signal: AbortSignal): Promise
 export const listingDetailOptions = (kind: Kind, id: string | undefined) => queryOptions({
   queryKey: ['public-listing', kind, id],
   queryFn: ({ signal }) => fetchDetail({ kind, id: id! }, signal),
-  staleTime: 60_000,
+  staleTime: 0,
   retry: false,
 })
 

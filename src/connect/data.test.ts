@@ -11,7 +11,7 @@ afterEach(() => vi.unstubAllEnvs())
 
 it('resolves an R2 photo using the default public bucket', () => {
   vi.stubEnv('VITE_R2_PUBLIC_URL', '')
-  expect(photoURL('r2/listing/uuid/hash.jpg')).toBe('https://pub-996ff7810abf4a57a6893e89ca856681.r2.dev/listing/uuid/hash.jpg')
+  expect(photoURL('r2/listing/uuid/hash.jpg')).toBe('https://photos.gharjanahai.com/listing/uuid/hash.jpg')
 })
 
 it('uses the configured R2 origin while preserving legacy Supabase URLs', () => {

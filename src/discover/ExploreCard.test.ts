@@ -1,4 +1,5 @@
 import { createElement } from 'react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { expect, test, vi } from 'vitest'
@@ -20,10 +21,12 @@ const listing: Card = {
 
 function renderTags(overrides: Partial<Card>, isDev = false) {
   const noop = () => {}
-  const markup = renderToStaticMarkup(createElement(MemoryRouter, null, createElement(ExploreCard, {
+  const card = createElement(ExploreCard, {
     card: { ...listing, ...overrides }, isDev, selected: false, hovered: false, office: '',
     onOpen: noop, onPrefetch: noop, onHover: noop, onMap: noop,
-  })))
+  })
+  const markup = renderToStaticMarkup(createElement(QueryClientProvider, {client: new QueryClient()},
+    createElement(MemoryRouter, null, card)))
   return Array.from(markup.matchAll(/<span class="(spec(?: [^"]+)?)">([^<]+)<\/span>/g),
     ([, className, label]) => ({ label, className }))
 }

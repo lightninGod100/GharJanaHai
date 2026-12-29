@@ -238,7 +238,7 @@ export async function recheckPendingIngest(
   return { ...counts, next_after: done ? null : cursor, done }
 }
 
-export async function runLiveListingChecks(rpc: Rpc, backend: string, key: string, fetcher: typeof fetch) {
+export async function runLiveListingChecks(rpc: Rpc, backend: string, key: string, fetcher: typeof fetch, r2PublicUrl?: string) {
   const rows = await rpc('claim_live_listing_checks', { p_limit: 12 })
   if (!Array.isArray(rows) || !rows.every(isRecord)) throw new Error('Invalid daily scan batch')
   const summary = { checked: 0, flagged: 0, retry: 0, errors: 0 }
@@ -270,7 +270,7 @@ export async function runLiveListingChecks(rpc: Rpc, backend: string, key: strin
         if (reason === 'nsfw_candidate') break
         if (typeof photo !== 'string' || !/^[a-z0-9_-]+\/[a-z0-9_./-]+\.(?:webp|jpg|jpeg|png)$/i.test(photo) || photo.includes('..')) continue
         try {
-          const photoUrl = r2PhotoURL(photo) ?? backend + '/storage/v1/object/public/tenant-listing-photos/' + photo
+          const photoUrl = r2PhotoURL(photo, r2PublicUrl) ?? backend + '/storage/v1/object/public/tenant-listing-photos/' + photo
           const response = await fetcher(photoUrl, {
             redirect: 'error', signal: AbortSignal.timeout(5_000),
           })

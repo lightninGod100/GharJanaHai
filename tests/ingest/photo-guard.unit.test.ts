@@ -203,7 +203,7 @@ it('moderates R2 and legacy photos during daily listing checks', async () => {
   expect(await runLiveListingChecks(rpc, storageConfig.url, 'fixture-key', fetcher))
     .toEqual({ checked: 1, flagged: 0, retry: 0, errors: 0 })
   expect(fetcher.mock.calls.map(([url]) => url)).toEqual([
-    'https://pub-996ff7810abf4a57a6893e89ca856681.r2.dev/listing/uuid/hash.jpg',
+    'https://photos.gharjanahai.com/listing/uuid/hash.jpg',
     'https://api.openai.com/v1/moderations',
     storageConfig.url + '/storage/v1/object/public/tenant-listing-photos/listing/uuid/thumb-hash.jpg',
     'https://api.openai.com/v1/moderations',

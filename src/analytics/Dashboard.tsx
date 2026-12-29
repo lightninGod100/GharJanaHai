@@ -292,7 +292,7 @@ function PipelineHealthAlerts({ userId }: { userId: string | undefined }) {
     },
     enabled: !!userId && !!supabase,
     staleTime: 30_000,
-    refetchInterval: 30_000,
+    refetchInterval: 120_000,
     retry: false,
   })
 
@@ -327,7 +327,7 @@ function useCaptureActivity(userId: string | undefined) {
     },
     enabled: !!userId && !!supabase,
     staleTime: 15_000,
-    refetchInterval: 15_000,
+    refetchInterval: 60_000,
     retry: false,
   })
 }
@@ -342,7 +342,7 @@ function useAutomatedPolls(userId: string | undefined) {
     },
     enabled: !!userId && !!supabase,
     staleTime: 30_000,
-    refetchInterval: 30_000,
+    refetchInterval: 120_000,
     retry: false,
   })
 }

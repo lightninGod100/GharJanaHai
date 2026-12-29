@@ -114,9 +114,13 @@ Zero indicates a date with no sessions in this telemetry export. The engineering
 | 7. Ship | Cloudflare Pages serves the public app, Cloudflare R2 stores ingested images in `gharjanahai-photos`, and hosted Supabase in Mumbai (`ap-south-1`) serves the six-city catalog. The submission revision contains 132 migrations and eight Edge Functions. [Live app](https://gharjanahai.pages.dev) · [Public city enablement](supabase/migrations/20261224030000_enable_mumbai_chennai_delhi_ncr_public.sql) · [Edge Functions](supabase/functions) · [R2 image handling](supabase/functions/_shared/ingested-photo.ts) |
 | 8. Automate | Scheduled polling applies a six-hour cadence to eligible portal, Telegram, and Reddit sources. `pg_cron` runs `chrome_push_drain` every minute. Daily listing scans handle expiry and photo moderation, and Pipeline Health Alerts in `/analytics` show issue timestamps. [Poll cadence](supabase/migrations/20261228030000_set_automated_ingest_cadence_6h.sql) · [Drain schedule](supabase/migrations/20261222120000_chrome_drain_speed_and_budget_pause.sql) · [Daily scan schedule](supabase/migrations/20261221010100_schedule_listing_quality.sql) · [Expiry lifecycle](supabase/migrations/20261221140000_expired_listing_lifecycle.sql) · [Alert timestamps](supabase/migrations/20261229010000_pipeline_health_alert_timestamps.sql) |
 
-## Chronological engineering and verification log (Dec 29 → Dec 7)
+## Chronological engineering and verification log (Dec 30 → Dec 7)
 
 The Dec 26–29 entries reference Git commits or recorded local verification. Earlier entries preserve the recorded test results, deployment status at the time, and related follow-ups.
+
+### 2026-12-30 | Public read performance (local only)
+
+Codex split Home, listing details, reviews and testimonials, added anonymous Pages caching and switched R2 photo URLs. The category migration applied twice on local PostgreSQL 17.5. Typecheck, build, 127 focused tests and two Playwright widths passed. Vite used one discovery page pending the hosted migration. No deployment.
 
 ### 2026-12-29 · Progressive map pins, My Hunt, testimonials, and timestamped alerts
 

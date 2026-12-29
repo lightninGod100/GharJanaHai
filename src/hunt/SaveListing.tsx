@@ -41,7 +41,7 @@ function useListingSave(source: CatalogRef, mode: 'resume' | 'save' | 'toggle') 
         if (intent?.kind === 'save' && intent.source.kind === kind && intent.source.id === id) clearIntent()
       }
       if (user) {
-        const refresh = queryClient.invalidateQueries({ queryKey: ['hunt', user.id] })
+        const refresh = queryClient.invalidateQueries({ queryKey: ['hunt', user.id, 'list'] })
         if (mode === 'toggle') return refresh
       }
     },

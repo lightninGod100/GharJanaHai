@@ -1,3 +1,4 @@
+import { publicRead } from './publicRpc'
 import { supabase } from './supabase'
 
 export const HOMEPAGE_TESTIMONIAL_LIMIT = 10
@@ -15,7 +16,9 @@ export type PublicTestimonial = {
 
 export async function getHomepageTestimonials(signal: AbortSignal): Promise<PublicTestimonial[]> {
   if (!supabase) throw new Error('Testimonials are unavailable.')
-  const { data, error } = await supabase.rpc('homepage_testimonials').abortSignal(signal)
+  const cached = await publicRead('homepage_testimonials', {}, signal)
+  const { data, error } = cached === undefined ? await supabase.rpc('homepage_testimonials').abortSignal(signal)
+    : {data: cached, error: null}
   if (error) throw error
   if (!Array.isArray(data)) throw new Error('Invalid testimonials response.')
   return data

@@ -1,6 +1,6 @@
 import { Bone } from '../components/Skeleton'
 import { formatBhk, formatListingTitle } from '../listingLayout'
-import type { MouseEvent } from 'react'
+import { memo, type MouseEvent } from 'react'
 import { Link } from 'react-router-dom'
 import { calculateCosts } from '../domain/costs'
 import { SaveListing } from '../hunt/SaveListing'
@@ -22,8 +22,8 @@ export function ledger(card: Card) {
     signingLabel: signing.complete ? 'Move-in cash' : 'Known move-in',
   }
 }
-function Visual({card, compact = false}: {card:Card; compact?: boolean}) {
-  if (card.thumbnail_key) return <img src={photoURL(card.thumbnail_key)} alt={formatListingTitle(card.title)} loading="lazy"/>
+function Visual({card, compact = false, index = 4}: {card:Card; compact?: boolean; index?: number}) {
+  if (card.thumbnail_key) return <img src={photoURL(card.thumbnail_key)} alt={formatListingTitle(card.title)} loading={index < 4 ? "eager" : "lazy"} fetchPriority={index === 0 ? "high" : "auto"}/>
   return <NoPhotoBackdrop category={card.category} size={compact ? 'compact' : 'card'} />
 }
 function Heart({card}: {card:Card}) {
@@ -64,8 +64,8 @@ export function ExploreCardSkeleton({office}: {office: string}) {
   </div>
 }
 
-export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,onOpen,onPrefetch,isDev}: {
-  onOpen:(card:Card)=>void; onPrefetch:(card:Card)=>void; card:Card; selected:boolean; hovered:boolean; onHover:(id:string|null)=>void; onMap:()=>void; office:string; commute?:Commute; isDev:boolean
+export const ExploreCard = memo(function ExploreCard({card,index,selected,hovered,onHover,onMap,office,commute,onOpen,onPrefetch,isDev}: {
+  onOpen:(card:Card)=>void; onPrefetch:(card:Card)=>void; card:Card; selected:boolean; hovered:boolean; onHover:(id:string|null)=>void; index?:number; onMap:(card:Card)=>void; office:string; commute?:Commute; isDev:boolean
 }) {
   const cost = ledger(card)
   const sourceGroup = sourceGroupLabel(card)
@@ -89,7 +89,7 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
     onMouseEnter={() => onHover(card.id)} onMouseLeave={() => onHover(null)} onClick={e => {
       if (!(e.target as Element).closest('a,button,.save-control,.card-dev-actions')) onOpen(card)
     }}>
-    <div className="ph"><Visual card={card}/><span className="cat-tag">{categories[card.category]}</span><Heart card={card}/>
+    <div className="ph"><Visual card={card} index={index}/><span className="cat-tag">{categories[card.category]}</span><Heart card={card}/>
       <span className={'prec '+(card.precision==='approx_area'?'approx':'')}><i/>{precisionLabel(card)}</span></div>
     <div className="body"><div className="meta"><span className="loc">{card.locality}</span><span className="fresh">
       {card.kind==='place'?'OpenStreetMap':date && <time dateTime={date}>{magicBricks||(!card.posted_at&&card.last_confirmed_at)?'Seen ':''}{formatCatalogDate(date)}</time>}</span></div>
@@ -107,9 +107,9 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
         <div className="acts">
         {sourceUrl&&<a className="act original-post" href={sourceUrl} title="Open original post" aria-label="Open original post"
           target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()}>&#8599;</a>}
-        <button className="act" onClick={onMap} aria-label={'Show '+formatListingTitle(card.title)+' on map'}><Icon name="pin"/>Map</button>
+        <button className="act" onClick={()=>onMap(card)} aria-label={'Show '+formatListingTitle(card.title)+' on map'}><Icon name="pin"/>Map</button>
         <Link className="act go" to={catalogPath(card)} onClick={e=>detailClick(e,card,onOpen)}
           onMouseEnter={()=>onPrefetch(card)} onFocus={()=>onPrefetch(card)}>Details →</Link></div>
       </div></div>
   </article>
-}
+})

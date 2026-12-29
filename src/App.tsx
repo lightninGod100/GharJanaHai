@@ -9,12 +9,12 @@ import { ExploreRouteSkeleton, LoadingStatus, RouteSkeleton } from './components
 import { Navbar } from './components/Navbar'
 import { DisclaimerModal } from './components/DisclaimerModal'
 import { SiteFooter } from './components/SiteFooter'
-import { TestimonialProvider } from './components/TestimonialModal'
-import { Home } from './home/Home'
+import { TestimonialProvider } from './components/TestimonialProvider'
 import { protectedIntent, type Intent } from './auth/intent'
 import { useSignIn } from './auth/useSignIn'
 import { loadExplore } from './discover/loadExplore'
 
+const Home = lazy(() => import('./home/Home').then(m => ({ default: m.Home })))
 const Discovery = lazy(loadExplore)
 const ListingDetail = lazy(() => import('./discover/ListingDetail').then(m => ({ default: m.ListingDetail })))
 const AuthCallback = lazy(() => import('./auth/Choose').then(m => ({ default: m.AuthCallback })))

@@ -49,14 +49,14 @@ export function BuddyAvatar({buddy, inferGender = true}: {buddy: Pick<BuddyCard,
   return <span className="monogram" aria-hidden="true">{buddy.display_name.split(/\s+/).slice(0,2).map(w => w[0]).join('').toUpperCase()}</span>
 }
 
-export function useBuddies(city = 'pune', mode?: SeekerMode) {
+export function useBuddies(city = 'pune', mode?: SeekerMode, enabled = true) {
   const {user,ready} = useAuth()
   return useQuery({
     queryKey: ['home', 'buddies', city, mode, user?.id ?? 'public'],
     queryFn: ({ signal }) => listSearchBuddies(city, mode, signal),
-    enabled: ready,
-    staleTime: user ? 0 : 60_000,
-    refetchOnWindowFocus: !!user,
+    enabled: ready && enabled,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
   })
 }
 

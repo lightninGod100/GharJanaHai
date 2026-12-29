@@ -37,6 +37,7 @@ const samples: Quote[] = [
 export function Testimonials() {
   const { data: realTestimonials } = useQuery({
     queryKey: homepageTestimonialsKey,
+    staleTime: 10 * 60_000,
     queryFn: ({ signal }) => getHomepageTestimonials(signal),
     retry: false,
   })

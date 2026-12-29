@@ -5,37 +5,13 @@ import { useState, type MouseEvent } from 'react'
 import { queryOptions, useQuery, type UseQueryResult } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ProtectedLink } from '../auth/ProtectedLink'
-import { categories, fetchCatalog, fetchDetail, fetchHomepageListings, formatCatalogDate, formatMoney, precisionLabel, PUNE_EXTENT, type Card } from '../discover/catalog'
+import { categories, fetchFlatmates, fetchHomepageListings, formatCatalogDate, formatMoney, precisionLabel, PUNE_EXTENT, type Card } from '../discover/catalog'
 import { DetailIcon } from '../discover/DetailIcon'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { photoURL } from '../connect/data'
 import type { CityConfig } from '../cities'
 import { useFavoriteListing } from '../hunt/SaveListing'
 import { useHomeCarousel } from './useHomeCarousel'
-
-function flatmateOptions() {
-  const limit = 12
-  return queryOptions({ queryKey: ['home','vacancies','pune','room',limit,true], queryFn: async ({signal}) => {
-    const cards: Card[] = []
-    let cursor: Awaited<ReturnType<typeof fetchCatalog>>['next_cursor'] = null
-    let pages = 0
-    do {
-      const page = await fetchCatalog(PUNE_EXTENT, 'room', {}, cursor, signal, { include_pins: false, page_size: 24 })
-      pages += 1
-      const vacancies = page.cards.filter(c => c.kind === 'vacancy' && !c.is_demo && c.rent_inr !== null)
-      // Older catalog cards expose public source URLs through listing_detail.
-      const withSources = await Promise.all(vacancies.map(async card => {
-        if (card.source_url !== undefined || card.contact_kind !== 'source_url') return card
-        const detail = await fetchDetail({kind: card.kind, id: card.id}, signal)
-        return detail ? { ...card, source_url: detail.source_url } : null
-      }))
-      cards.push(...withSources.filter((c): c is Card => c !== null && !/nobroker\.in|magicbricks\.com/i.test(c.source_url ?? '')))
-      cursor = page.next_cursor
-    } while (cursor && cards.length < limit && pages < 11)
-    cards.sort((a, b) => Number(Boolean(b.thumbnail_key)) - Number(Boolean(a.thumbnail_key)))
-    return cards.slice(0,limit)
-  } })
-}
 
 function Media({card}: {card: Card}) {
   const [failed, setFailed] = useState(false)
@@ -97,8 +73,13 @@ export function featuredOptions(city: CityConfig, enabled = true) {
   })
 }
 
-export function useFlatmates() {
-  return useQuery(flatmateOptions())
+export function useFlatmates(enabled = true) {
+  const limit = 12
+  return useQuery({
+    queryKey: ['home', 'vacancies', 'pune', 'room', limit, true],
+    queryFn: ({signal}) => fetchFlatmates(limit, signal),
+    enabled,
+  })
 }
 
 export function Featured({city, query, onOpen}: {city: CityConfig; query: UseQueryResult<Card[]>; onOpen: (card: Card, trigger: HTMLElement) => void}) {

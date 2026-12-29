@@ -1,3 +1,4 @@
+import { publicRead } from '../publicRpc'
 import { useQueries, useQuery } from '@tanstack/react-query'
 import { catalogKey, type CatalogRef } from '../discover/catalog'
 import type { CitySlug } from '../cities'
@@ -73,10 +74,12 @@ function isHub(value: unknown): value is Hub {
 
 async function request(refs: CatalogRef[], destination: Destination | { kind: 'city'; slug: CitySlug } | null, signal: AbortSignal, includePois = true): Promise<Context> {
   if (!supabase) throw new Error('Office context unavailable.')
-  const { data, error } = await supabase.rpc('commute_context', {
+  const cached = !refs.length && (!destination || destination.kind === 'city')
+    ? await publicRead('commute_context', {p_city: destination?.slug ?? 'pune'}, signal) : undefined
+  const { data, error } = cached === undefined ? await supabase.rpc('commute_context', {
     p_refs: refs.map(({ kind, id }) => ({ kind, id })), p_destination: destination,
     ...(!includePois && { p_include_pois: false }),
-  }).abortSignal(signal)
+  }).abortSignal(signal) : {data: cached, error: null}
   if (error) throw new Error('Office context unavailable.')
   if (!record(data) || !Array.isArray(data.hubs) || !data.hubs.every(isHub) ||
     !record(data.entries) || !Object.values(data.entries).every(entry => isRoute(entry) && isNearby(entry))) {
@@ -85,10 +88,10 @@ async function request(refs: CatalogRef[], destination: Destination | { kind: 'c
   return data as Context
 }
 
-export function useHubs(city: CitySlug = 'pune') {
+export function useHubs(city: CitySlug = 'pune', enabled = true) {
   return useQuery({ queryKey: ['office-hubs', city], queryFn: ({ signal }) =>
     request([], city === 'pune' ? null : { kind: 'city', slug: city }, signal),
-    staleTime: 5 * 60_000, retry: false })
+    enabled, staleTime: 30 * 60_000, retry: false })
 }
 
 export function commuteQuery(refs: CatalogRef[], destination: Destination | null, includePois = true) {
@@ -117,7 +120,7 @@ export function useCommutePages(pages: readonly { cards: CatalogRef[] }[], desti
   return useQueries({
     queries: destination ? pages.map(({ cards }) => ({
       ...commuteQuery(cards, destination, false),
-      staleTime: 30_000,
+      staleTime: 15 * 60_000,
     })) : [],
     combine: mergeCommutePages,
   })
@@ -137,7 +140,7 @@ export function useListingCommute({kind, id}: CatalogRef) {
       }
       return data as ListingContext
     },
-    staleTime: 30_000,
+    staleTime: 15 * 60_000,
     retry: false,
   })
 }

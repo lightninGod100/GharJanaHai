@@ -1,6 +1,6 @@
 import { Link, useLocation } from 'react-router-dom'
 import { ProtectedLink } from '../auth/ProtectedLink'
-import { useTestimonialModal } from './TestimonialModal'
+import { useTestimonialModal } from './TestimonialProvider'
 import './SiteFooter.css'
 
 type FooterMode = 'none' | 'slim' | 'full'

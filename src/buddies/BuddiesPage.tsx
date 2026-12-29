@@ -31,6 +31,15 @@ function Skyline() {
   </svg>
 }
 
+function useDebounced(value: string) {
+  const [settled, setSettled] = useState(value)
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), 300)
+    return () => window.clearTimeout(timer)
+  }, [value])
+  return settled
+}
+
 export default function BuddiesPage() {
   const [params, setParams] = useSearchParams()
   const latestParams = useRef(params)
@@ -41,12 +50,13 @@ export default function BuddiesPage() {
   const intent = params.get('mode')
   const mode: SeekerMode | undefined = intent === 'team_up' || intent === 'room_seeker' ? intent : undefined
   const areaInput = params.get('area') ?? ''
-  const area = areaInput.trim().toLowerCase()
+  const area = useDebounced(areaInput.trim().toLowerCase())
+  const budget = useDebounced(params.get('max_budget') ?? '')
   const genderInput = params.get('gender')
   const gender = genderInput === 'female' || genderInput === 'male' ? genderInput : ''
   const budgetInput = params.get('max_budget') ?? ''
   // Stored budgets are PostgreSQL integers. A larger ceiling matches the same rows.
-  const maxBudget = /^\d+$/.test(budgetInput) ? Math.min(Number(budgetInput), 2_147_483_647) : null
+  const maxBudget = /^\d+$/.test(budget) ? Math.min(Number(budget), 2_147_483_647) : null
   const { user, ready } = useAuth()
   const buddies = useInfiniteQuery({
     queryKey: ['home', 'buddies', 'directory', city, mode, area, gender, maxBudget, sort, user?.id ?? 'public'],
@@ -57,10 +67,10 @@ export default function BuddiesPage() {
     initialPageParam: null as BuddyPageQuery['cursor'],
     getNextPageParam: page => page.next_cursor,
     enabled: ready,
-    staleTime: user ? 0 : 60_000,
-    refetchOnWindowFocus: !!user,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
     retry: 1,
-    gcTime: 0,
+    gcTime: user ? 0 : 5 * 60_000,
   })
   const { dialog, setDialog, connect } = useBuddyDialog()
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = buddies

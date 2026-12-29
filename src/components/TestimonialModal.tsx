@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useImperativeHandle, useLayoutEffect, useRef, useState,
-  type FormEvent, type ReactNode, type Ref } from 'react'
-import { useLocation } from 'react-router-dom'
+import { useCallback, useImperativeHandle, useLayoutEffect, useRef, useState,
+  type FormEvent, type Ref } from 'react'
+import type { OpenTestimonial } from './TestimonialProvider'
 import { useAuth } from '../auth/session'
 import { displayName } from '../auth/displayName'
 import { cities } from '../cities'
@@ -8,24 +8,6 @@ import { submitTestimonial } from '../testimonials'
 import { ErrorState } from './ui/ErrorState'
 import { RatingStar, ratingValues } from './ui/RatingStar'
 import './TestimonialModal.css'
-
-type OpenTestimonial = (focusOnClose?: HTMLElement | null) => void
-const TestimonialContext = createContext<OpenTestimonial>(() => {})
-
-export function useTestimonialModal() {
-  return useContext(TestimonialContext)
-}
-
-export function TestimonialProvider({ children }: { children: ReactNode }) {
-  const { pathname, search } = useLocation()
-  const modal = useRef<{ open: OpenTestimonial }>(null)
-  const open = useCallback<OpenTestimonial>(target => modal.current?.open(target), [])
-
-  return <TestimonialContext.Provider value={open}>
-    {children}
-    <TestimonialModal key={pathname + search} ref={modal} />
-  </TestimonialContext.Provider>
-}
 
 const cityChoices = [cities.pune, cities.bengaluru, cities.hyderabad, cities.mumbai, cities.delhi_ncr, cities.chennai]
 const nameLimit = 80
@@ -36,7 +18,7 @@ const emptyDraft = { name: '', city: '', comment: '', rating: 0 as Rating | 0 }
 const ratingError = 'Select a rating from 1 to 5 stars.'
 const SUBMIT_TIMEOUT_MS = 4000
 
-function TestimonialModal({ ref }: { ref: Ref<{ open: OpenTestimonial }> }) {
+export default function TestimonialModal({ ref }: { ref: Ref<{ open: OpenTestimonial }> }) {
   const { user } = useAuth()
   const dialog = useRef<HTMLDialogElement>(null)
   const returnFocus = useRef<HTMLElement | null>(null)

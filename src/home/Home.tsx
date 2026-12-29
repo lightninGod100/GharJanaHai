@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react'
+import { lazy, Suspense, useEffect, useState, type Dispatch, type FormEvent, type SetStateAction } from 'react'
 import { LoadingStatus } from '../components/Skeleton'
 import { Navbar } from '../components/Navbar'
 import { SiteFooter } from '../components/SiteFooter'
@@ -12,6 +12,7 @@ import { Featured, Flatmates, featuredOptions, useFlatmates } from './Listings'
 import { Buddies, HomeDialog, useBuddies, useBuddyDialog, WaitlistForm } from './People'
 import { cities, cityConfigs, findCity, resolveCity, type CityConfig, type CitySlug } from '../cities'
 import { useHubs } from '../commute/data'
+import { useNearViewport } from '../components/useNearViewport'
 import './home.css'
 
 const popularCities = [
@@ -24,11 +25,17 @@ const popularCities = [
 ]
 const ListingDetail = lazy(() => import('../discover/ListingDetail').then(module => ({ default: module.ListingDetail })))
 
-function FeaturedSection({city, query, onOpen}: {city: CityConfig; query: UseQueryResult<Card[]>; onOpen: (card: Card, trigger: HTMLElement) => void}) {
+function FeaturedSection({city, query, onOpen, markNear}: {
+  markNear: Dispatch<SetStateAction<Set<CitySlug>>>
+  city: CityConfig; query: UseQueryResult<Card[]>; onOpen: (card: Card, trigger: HTMLElement) => void}) {
+  const [sentinel, near] = useNearViewport()
+  useEffect(() => {
+    if (near) markNear(previous => previous.has(city.slug) ? previous : new Set(previous).add(city.slug))
+  }, [near, city.slug, markNear])
   if (query.isSuccess && query.data.length === 0) return null
 
   const sectionId = city.slug === 'pune' ? 'explore' : 'featured-' + city.slug
-  return <section className="wrap featured-homes" id={sectionId} aria-labelledby={sectionId+'-heading'}>
+  return <section ref={sentinel} className="wrap featured-homes" id={sectionId} aria-labelledby={sectionId+'-heading'}>
     <div className="between sectionTitle"><h2 id={sectionId+'-heading'}>Featured homes in {city.name}</h2>
       <div className="broker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 2l9 4v6q-1 7-9 10-8-3-9-10V6ZM8 12l3 3 5-6"/></svg> Honest cost · Direct first</div>
     </div>
@@ -47,18 +54,23 @@ export function Home() {
   const { dialog, setDialog, connect } = useBuddyDialog(() =>
     popularCities.some(({ city }) => city.name === state?.waitlistCity) ? {kind:'city', city:state.waitlistCity} : null)
   const heroConfig = resolveCity(heroCity)
-  const hubs = useHubs(heroConfig.slug)
+  const hubs = useHubs(heroConfig.slug, nearOpen)
   const nearOptions = [...new Set([...(hubs.data?.hubs.map(hub => hub.name) ?? []), ...heroConfig.localities])]
   const matchedHubs = nearOptions.filter(h => !near.trim() || h.toLowerCase().includes(near.trim().toLowerCase()))
   const summary = useQuery(citySummaryOptions)
   const cityInfo = (slug: CitySlug) => summary.data?.find(city => findCity(city.slug)?.slug === slug)
   const isLive = (slug: CitySlug) => cityInfo(slug)?.public_enabled ?? slug === 'pune'
   const featuredCities = cityConfigs.filter(city => city.slug === 'pune' || summary.isPending || isLive(city.slug))
+  const [nearCities, markNear] = useState(() => new Set<CitySlug>())
+  const [flatmatesRef, flatmatesNear] = useNearViewport()
+  const [buddiesRef, buddiesNear] = useNearViewport()
+  const [testimonialsRef, testimonialsNear] = useNearViewport()
+  const anchor = hash === '#buddies' || hash === '#flatmates' || hash.startsWith('#featured-')
   const featured = useQueries({
-    queries: featuredCities.map(city => featuredOptions(city, city.slug === 'pune' || isLive(city.slug))),
+    queries: featuredCities.map(city => featuredOptions(city, city.slug === 'pune' || ((nearCities.has(city.slug) || anchor) && isLive(city.slug)))),
   })
-  const flatmates = useFlatmates()
-  const buddies = useBuddies()
+  const flatmates = useFlatmates(flatmatesNear || anchor)
+  const buddies = useBuddies('pune', undefined, buddiesNear || hash === '#buddies')
   const loadingAboveBuddies = summary.isPending || featured.some(query => query.isPending) || flatmates.isPending
   const waitingForAnchor = hash === '#buddies' && loadingAboveBuddies
   const cityStatus = (slug: CitySlug) => isLive(slug) ? 'Live' : summary.isPending ? 'Loading…' : 'Coming soon'
@@ -107,7 +119,7 @@ export function Home() {
   }
 
   return <><div className="home-page" inert={!!openListing}>
-{(loadingAboveBuddies || buddies.isPending) && <LoadingStatus>Loading homes and flatmate searches…</LoadingStatus>}
+{(summary.isLoading || featured.some(query => query.isLoading) || flatmates.isLoading || buddies.isLoading) && <LoadingStatus>Loading homes and flatmate searches…</LoadingStatus>}
 <div className="mast" id="top">
 <picture className="mast-picture">
   <source media="(max-width: 720px)" srcSet="/images/hero-home-mobile.webp" />
@@ -155,8 +167,10 @@ export function Home() {
   </span>
 </button>)}</div>
 </section>
-{featuredCities.map((city, index) => <FeaturedSection key={city.slug} city={city} query={featured[index]!} onOpen={openFeaturedListing}/>)}
+{featuredCities.map((city, index) => <FeaturedSection markNear={markNear} key={city.slug} city={city} query={featured[index]!} onOpen={openFeaturedListing}/>)}
+<div ref={flatmatesRef} />
 <Flatmates query={flatmates} />
+<div ref={buddiesRef} />
 <section className="lower-band buddy-card-surface" id="buddies" aria-labelledby="buddiesHeading">
     <div className="inside split-layout"><div className="editor-rail"><div>
         <p className="eyeline">People looking for flats</p>
@@ -211,7 +225,8 @@ export function Home() {
     </div>
   </div>
 </section>
-<Testimonials />
+<div ref={testimonialsRef} />
+{testimonialsNear && <Testimonials />}
 <section className="ed-band ed-espresso ed-host" id="host-broker" aria-label="List a room or connect with brokers">
   <div className="wrap">
     <div className="ed-host-grid">

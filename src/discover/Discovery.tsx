@@ -4,7 +4,7 @@ import { ErrorBoundary } from '../components/ErrorBoundary'
 import { ErrorState } from '../components/ui/ErrorState'
 import { SiteFooter } from '../components/SiteFooter'
 import { lazyMap } from '../components/lazyMap'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/session'
@@ -17,11 +17,12 @@ import { maxLocationSelections, normalizeLocation as normalize, readCategories, 
 import { Bone, LoadingStatus, Repeat } from '../components/Skeleton'
 import { ExploreCard, ExploreCardSkeleton, MiniCard } from './ExploreCard'
 import { Icon } from './ExploreIcon'
-import { ListingDetail } from './ListingDetail'
-import { ListingReviewList, useListingReviews } from './ListingReview'
+import { useListingReviews } from './useListingReviews'
 import { photoOptions } from '../connect/data'
 import './discovery.css'
 import './explore.css'
+const ListingDetail = lazy(() => import('./ListingDetail').then(m => ({default: m.ListingDetail})))
+const ListingReviewList = lazy(() => import('./ListingReview').then(m => ({default: m.ListingReviewList})))
 const DiscoveryMap = lazyMap(() => import('./DiscoveryMap'), <div className="map-status">Loading map…</div>)
 type ExploreSort = CatalogSort | 'near'
 function findHub(hubs:Hub[], value:string) {
@@ -125,7 +126,7 @@ function CityDiscovery({city}: {city:CityConfig}) {
     queryKey:['explore',city.slug,user?.id ?? null,isDev,categories,rpcFilters,catalogSort],
     queryFn:({pageParam,signal})=>fetchCatalog(city.extent,categories,rpcFilters,pageParam,signal,
       {sort:catalogSort,include_pins:false}),
-    initialPageParam:null as Parameters<typeof fetchCatalog>[3],getNextPageParam:page=>page.next_cursor??undefined,staleTime:30000,retry:false,
+    initialPageParam:null as Parameters<typeof fetchCatalog>[3],getNextPageParam:page=>page.next_cursor??undefined,staleTime:30000,retry:1,
   })
   const loaded=useMemo(()=>result.data?.pages.flatMap(p=>p.cards)??[],[result.data])
   const pinLocalities=useMemo(()=>new Map(loaded.map(c=>[c.id,normalize(c.locality)])),[loaded])
@@ -133,7 +134,7 @@ function CityDiscovery({city}: {city:CityConfig}) {
     enabled:ready&&!reviewing&&!resolvingHub&&mapVisible,
     queryKey:['explore-pins',city.slug,user?.id ?? null,isDev,categories,rpcFilters],
     queryFn:({signal})=>fetchCatalog(city.extent,categories,rpcFilters,null,signal,{include_pins:true,page_size:1}),
-    staleTime:30000,retry:false,
+    staleTime:30000,retry:1,
   })
   const allPins=useMemo(()=>pinQuery.data?.pins??[],[pinQuery.data])
   const commute=useCommutePages(result.data?.pages??[],dest)
@@ -213,6 +214,11 @@ function CityDiscovery({city}: {city:CityConfig}) {
     setPlacing(false)
   },[setOffice,update])
   function clear(){setParams(params.has('city')?{city:city.slug}:{});setOffice(null);setArea(null);setSort('');setSelected(null);setLimit(24)}
+  const showCardOnMap = useCallback((card: Card) => {
+    setMapVisible(true)
+    setSelected(card)
+    setFocusKey(n => n + 1)
+  }, [])
   function showMap(){setMapVisible(true)}
   const hideMap=useCallback(()=>{
     setMapVisible(false);setMapExpanded(false);setPlacing(false);setSelected(null);setArea(null);setHover(null)
@@ -269,8 +275,8 @@ function CityDiscovery({city}: {city:CityConfig}) {
           onChange={event=>setShowTest(event.target.checked)}/>Show test data</label></>}
       </div></div>}
     </ExploreControls>
-    {reviewing?<ListingReviewList reviewQuery={reviewQuery} showTest={showTest} onShowTest={setShowTest}
-      lock={reviewLock} busy={reviewBusy} onBusy={setReviewBusy}/>:<main className={'ws'+(!mapVisible?' nomap':'')}>
+    {reviewing?<Suspense fallback={null}><ListingReviewList reviewQuery={reviewQuery} showTest={showTest} onShowTest={setShowTest}
+      lock={reviewLock} busy={reviewBusy} onBusy={setReviewBusy}/></Suspense>:<main className={'ws'+(!mapVisible?' nomap':'')}>
     {mapVisible&&<aside id="mapcol" className={'mapcol'+(placing?' dropping':'')+(mapExpanded?' expanded':'')}
       role={mapExpanded?'dialog':undefined} aria-modal={mapExpanded||undefined} aria-label={city.name+' map'}>
       <ErrorBoundary variant="inline" message="Map couldn't load right now."><DiscoveryMap {...{city}} cards={pins} localities={pinLocalities} hubs={hubs} office={point} officeName={office}
@@ -330,8 +336,8 @@ function CityDiscovery({city}: {city:CityConfig}) {
       {area&&<button className="btn text" onClick={()=>setArea(null)}>Show all of {city.name}</button>}
       {loadingListings && !openId && <LoadingStatus>Loading {city.name} listings…</LoadingStatus>}
       <div aria-busy={loadingListings || undefined}>
-        <div className="list" id="list">{shown.map(c=><ExploreCard onOpen={openDetail} key={catalogKey(c)} card={c} isDev={isDev} selected={false} hovered={cardHover===c.id} onPrefetch={prefetchDetail}
-          onHover={setCardHover} onMap={()=>{showMap();setSelected(c);setFocusKey(n=>n+1)}} office={office} commute={commute[catalogKey(c)]}/>)}</div>
+        <div className="list" id="list">{shown.map((c,index)=><ExploreCard index={index} onOpen={openDetail} key={catalogKey(c)} card={c} isDev={isDev} selected={false} hovered={cardHover===c.id} onPrefetch={prefetchDetail}
+          onHover={setCardHover} onMap={showCardOnMap} office={office} commute={commute[catalogKey(c)]}/>)}</div>
         {loadingListings && <div className="list"><Repeat n={8}><ExploreCardSkeleton office={office} /></Repeat></div>}
       </div>
       {initialFailed ? <ErrorState size="panel" kind="load" title="Listings couldn’t load."
@@ -350,5 +356,5 @@ function CityDiscovery({city}: {city:CityConfig}) {
       <div className="explore-footer" inert={mapExpanded || mobileOverlay}>
         <SiteFooter mode="editorial" theme="light" showBanner={false} />
       </div>}
-  </div>{openId && <ListingDetail key={openKind+':'+openId} kind={openKind} modalId={openId} initialCard={openCard} onClose={closeDetail}/>}</>
+  </div>{openId && <Suspense fallback={null}><ListingDetail key={openKind+':'+openId} kind={openKind} modalId={openId} initialCard={openCard} onClose={closeDetail}/></Suspense>}</>
 }

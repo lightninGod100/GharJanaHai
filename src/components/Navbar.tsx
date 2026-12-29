@@ -12,7 +12,7 @@ import { Link, useLocation } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { useAuth } from '../auth/session'
 import { displayName } from '../auth/displayName'
-import { useTestimonialModal } from './TestimonialModal'
+import { useTestimonialModal } from './TestimonialProvider'
 import { useIsDev } from '../auth/useIsDev'
 import { ProtectedLink } from '../auth/ProtectedLink'
 import { clearIntent, type Intent } from '../auth/intent'
@@ -332,8 +332,8 @@ export function Navbar({ surface = 'app', signInIntent }: NavbarProps) {
   const listings = useQuery({
     queryKey: ['hunt', user?.id, 'owned-listings'],
     queryFn: ({ signal }) => myListings(signal),
-    staleTime: 0,
-    refetchOnWindowFocus: true,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
     enabled: isAuthenticated,
     retry: false,
   })

@@ -115,11 +115,11 @@ function Gallery({l,modal,photo}:{l:Detail;modal:boolean;photo?:ListingPhoto}){
     return ()=>window.removeEventListener('keydown',key,true)
   },[expanded,gallery.length])
   const empty=<div className="empty empty-backdrop"><NoPhotoBackdrop category={l.category} size="hero"/></div>
-  const img=gallery[active] && <img src={photoURL(gallery[active].detail_key)} alt={'Room photo · '+formatListingTitle(l.title)}/>
+  const img=gallery[active] && <img fetchPriority="high" decoding="async" src={photoURL(gallery[active].detail_key)} alt={'Room photo · '+formatListingTitle(l.title)}/>
   const count=`${active+1} / ${gallery.length}`
   const thumbs=gallery.map((item,index)=><button key={item.detail_key} type="button" aria-label={`Show room photo ${index+1}`}
     aria-current={index===active ? 'true' : undefined} onClick={()=>setSelected(index)}>
-    <img src={photoURL(item.thumbnail_key)} alt=""/>
+    <img loading="lazy" decoding="async" src={photoURL(item.thumbnail_key)} alt=""/>
   </button>)
   const strip=l.source_url&&<a className="src-link-strip" href={l.source_url} {...external} onClick={()=>trackOutbound(l)}><span>Original post may have extra photos, room videos, or live availability.</span><b>Original post ↗</b></a>
   return <>{modal?<div className="gal">{img?<><div className="stage"><button className="photo-trigger" ref={trigger} onClick={()=>setExpanded(true)}>{img}</button><button className="chip exp" onClick={()=>setExpanded(true)}>Expand ⤢</button><span className="chip cnt">{count} photos</span></div>
