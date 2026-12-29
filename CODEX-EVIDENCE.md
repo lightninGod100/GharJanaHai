@@ -23,25 +23,25 @@ The production app's anonymous `city_summary` RPC returned public enablement and
 
 ## Verified Codex telemetry summary
 
-The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 03:15 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
+The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 11:00 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
 
 | Measure | Recorded total |
 | --- | --- |
-| Codex sessions | 158 |
-| Active Codex execution time | 21.89 hours (1,313.5 minutes) |
-| Turns | 255 |
-| Assistant responses | 779 |
-| Total tokens | 589,649,658 |
-| Input tokens | 587,354,336 |
-| Cached input tokens | 572,525,890 (97.5% input cache hit) |
-| Output tokens | 2,295,322 |
-| Reasoning output tokens | 432,469 |
+| Codex sessions | 161 |
+| Active Codex execution time | 22.13 hours (1,327.9 minutes) |
+| Turns | 258 |
+| Assistant responses | 789 |
+| Total tokens | 594,902,815 |
+| Input tokens | 592,577,066 |
+| Cached input tokens | 577,577,671 (97.5% input cache hit) |
+| Output tokens | 2,325,749 |
+| Reasoning output tokens | 439,922 |
 
 ### Models and reasoning effort breakdown
 
 | Model and effort | Sessions |
 | --- | ---: |
-| `gpt-6.2-sol (medium)` | 137 |
+| `gpt-6.2-sol (medium)` | 140 |
 | `gpt-6.2-sol (low)` | 11 |
 | `gpt-6.3-astra (medium)` | 8 |
 | `gpt-6.2-astra (medium)` | 1 |
@@ -51,8 +51,8 @@ The figures come from the pre-extracted Codex session telemetry. The first and l
 
 | Recorded tool | Calls | Role in the workflow |
 | --- | ---: | --- |
-| `exec` | 4,824 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
-| `wait` | 1,061 | Collected results from longer-running commands. |
+| `exec` | 4,884 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
+| `wait` | 1,077 | Collected results from longer-running commands. |
 | `wait_agent` | 103 | Waited for delegated implementation, design, or review results. |
 | `send_message` | 74 | Shared evidence and findings between delegated sessions. |
 | `followup_task` | 11 | Requested targeted revisions and verification. |
@@ -99,7 +99,7 @@ Zero indicates a date with no sessions in this telemetry export. The engineering
 | 2026-12-26 | 36 |
 | 2026-12-27 | 15 |
 | 2026-12-28 | 19 |
-| 2026-12-29 | 12 |
+| 2026-12-29 | 15 |
 
 ## Eight-stage lifecycle coverage
 
@@ -116,14 +116,17 @@ Zero indicates a date with no sessions in this telemetry export. The engineering
 
 ## Chronological engineering and verification log (Dec 29 → Dec 7)
 
-The Dec 26–29 entries reference Git commits. Earlier entries preserve the recorded test results, deployment status at the time, and related follow-ups.
+The Dec 26–29 entries reference Git commits or recorded local verification. Earlier entries preserve the recorded test results, deployment status at the time, and related follow-ups.
 
-### 2026-12-29 · User testimonials and timestamped alerts
+### 2026-12-29 · Progressive map pins, My Hunt, testimonials, and timestamped alerts
 
 - Added user testimonial submission with 1–5 star ratings, a homepage rail for approved testimonials, and a moderation tab in `/curator`. Pipeline Health Alerts now display individual rows with timestamps. [Commit `3ac92df`](https://github.com/lightninGod100/GharJanaHai/commit/3ac92df) · [Testimonial browser spec](tests/testimonials/testimonials.spec.ts)
 - Polished the testimonial modal. Removed the post-submit thank-you view, added an inline submit spinner and a 4-second timeout that shows "Please try again.", and guarded against stale responses. Reduced the modal width by 15% to 24.5rem. [Testimonial modal](src/components/TestimonialModal.tsx) · [Modal styles](src/components/TestimonialModal.css)
 - Restored the BHK/RK tag to first priority in Explore cards, shortened "Brokerage applicable" to "Brokerage", and moved "Social media" to lowest priority. All 42 focused Vitest tests and the desktop and mobile Playwright checks passed. [Explore card](src/discover/ExploreCard.tsx) · [Vitest](src/discover/ExploreCard.test.ts) · [Playwright](tests/discover/explore.spec.ts)
 - Added WhatsApp as a listing source to the roadmap. [Section 7](add_on.md#7-whatsapp-as-a-source-for-listings)
+
+- Added Airbnb-style progressive map pins. Non-overlapping price pills are capped at 4 per area and 40 per viewport at city zoom, 8 per area and 60 per viewport at neighborhood zoom, and 100 per viewport at street zoom. Remaining listings render as dots in a GPU-rendered WebGL `circle` layer. Hovering over a dot promotes it to a price pill, and clicking selects the listing. Verified with typecheck, build, 8 unit tests, 3 Playwright checks, and a Chromium smoke check. [Map](src/discover/DiscoveryMap.tsx) · [Pin layout](src/discover/mapPins.ts) · [Pin tests](src/discover/mapPins.test.ts)
+- Updated `/hunt`, `/hunt/new`, and `/hunt/:id` to a solid `#ffffff` canvas with matching white cards and dialogs, light slate inset cost summaries, stronger input borders, and preserved brand accents. Verified with typecheck, build, cost unit tests, and 4 focused Playwright checks across 390 px and 1440 px viewports. [Hunt styles](src/hunt/hunt.css) · [Dialog styles](src/hunt/manual-lead-modal.css) · [Playwright](tests/hunt/hunt-ui.spec.ts) · [UI design](design.md)
 
 ### 2026-12-28 · Ingest corrections, photo coverage, and recovery states
 
@@ -748,7 +751,7 @@ Verification performed: Codex checked all 27 approved requirement IDs against bo
 
 ## Complete chronological Codex session ledger
 
-All 158 sessions appear in start-time order (IST). Active time is shown as minutes and seconds. Tool counts are per session. Task text comes from the sanitized telemetry excerpt. An ellipsis indicates a truncated source excerpt, and rows marked **Task omitted by source truncation** contain only a generic instruction fragment.
+All 161 sessions appear in start-time order (IST). Active time is shown as minutes and seconds. Tool counts are per session. Task text uses sanitized telemetry excerpts or verified task descriptions. An ellipsis indicates a truncated source excerpt, and rows marked **Task omitted by source truncation** contain only a generic instruction fragment.
 
 | # | Start (IST) | Active | Model & Effort | Turns / Msgs | Tokens (Total / Out / Reason) | Tools | Task Summary |
 | ---: | --- | ---: | --- | ---: | ---: | --- | --- |
@@ -910,3 +913,6 @@ All 158 sessions appear in start-time order (IST). Active time is shown as minut
 | 156 | 2026-12-29 02:54 | 7:25 | `gpt-6.2-sol (medium)` | 1 / 5 | 2,461,217 / 8,241 / 1,441 | `exec` ×34, `wait` ×19 | Task omitted by source truncation |
 | 157 | 2026-12-29 03:12 | 0:25 | `gpt-6.2-sol (medium)` | 1 / 2 | 89,229 / 770 / 55 | `exec` ×3 | Task omitted by source truncation |
 | 158 | 2026-12-29 03:15 | 4:06 | `gpt-6.2-sol (medium)` | 1 / 4 | 2,039,653 / 6,082 / 503 | `exec` ×24, `wait` ×11 | Task omitted by source truncation |
+| 159 | 2026-12-29 03:23 | 1:26 | `gpt-6.2-sol (medium)` | 1 / 2 | 208,453 / 3,583 / 135 | `exec` ×5 | Refreshed the Codex Evidence Pack |
+| 160 | 2026-12-29 03:36 | 6:04 | `gpt-6.2-sol (medium)` | 1 / 4 | 1,837,899 / 13,992 / 5,307 | `exec` ×23, `wait` ×8 | Implemented Airbnb-style progressive map pins |
+| 161 | 2026-12-29 11:00 | 6:49 | `gpt-6.2-sol (medium)` | 1 / 4 | 3,206,805 / 12,852 / 2,011 | `exec` ×32, `wait` ×8 | Updated the My Hunt routes to a solid white canvas |

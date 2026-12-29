@@ -1,18 +1,24 @@
 import { formatListingTitle } from '../listingLayout'
 import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import { Map, Marker, NavigationControl, LngLatBounds, setWorkerUrl, type GeoJSONSource } from 'maplibre-gl'
+import { Map, Marker, NavigationControl, LngLatBounds, setWorkerUrl, type GeoJSONSource, type MapMouseEvent } from 'maplibre-gl'
 import workerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url'
 import 'maplibre-gl/dist/maplibre-gl.css'
-import { formatMoney, type Pin, type Extent } from './catalog'
+import { catalogKey, formatMoney, type Pin, type Extent } from './catalog'
+import { partitionMapPins } from './mapPins'
 import type { CityConfig } from '../cities'
 import type { Hub, Point } from '../commute/data'
 import { Icon } from './ExploreIcon'
 import { ErrorState } from '../components/ui/ErrorState'
 
 setWorkerUrl(workerUrl)
+const dotsSource = 'listing-dots'
+const dotsLayer = 'listing-dots-layer'
+const dotHitRadius = 7
+
 type Props = {
   city: CityConfig; cards: Pin[]; hubs: Hub[]; office?: Point; officeName: string
+  localities: ReadonlyMap<string, string>
   selected?: Pin; hover: string | null; placing: boolean
   onHover: (id: string | null) => void; onSelect: (c: Pin) => void
   onHub: (h: Hub) => void; onPlace: (p: Point) => void
@@ -52,6 +58,10 @@ export default memo(function DiscoveryMap(props: Props) {
   const [failed, setFailed] = useState(false)
   const [generation, retry] = useState(0)
   const [moved, setMoved] = useState(false)
+  const [pills, setPills] = useState<Pin[]>([])
+  const previousDots = useRef<{ map: Map; pins: Pin[] }>(null)
+  const { cards, hover, localities } = props
+  const selectedId = props.selected?.id
   useEffect(() => {
     if (!container.current) return
     let instance: Map
@@ -74,13 +84,64 @@ export default memo(function DiscoveryMap(props: Props) {
       instance.addSource('commute-tether', {type:'geojson',data:{type:'FeatureCollection',features:[]}})
       instance.addLayer({id:'commute-tether',type:'line',source:'commute-tether',
         paint:{'line-color':'#13614f','line-width':3,'line-dasharray':[2,2]}})
+      instance.addSource(dotsSource, { type: 'geojson', data: { type: 'FeatureCollection', features: [] } })
+      instance.addLayer({
+        id: dotsLayer, type: 'circle', source: dotsSource,
+        paint: {
+          'circle-radius': 5,
+          'circle-color': ['case', ['get', 'muted'], '#2f261d', '#8f4418'],
+          'circle-opacity': ['case', ['get', 'muted'], 0.72, 1],
+          'circle-stroke-width': 1.5,
+          'circle-stroke-color': '#ffffff',
+        },
+      })
       setFailed(false); setReady(true); setMap(instance)
     })
-    instance.on('click', e => { if (latest.current.placing) latest.current.onPlace([e.lngLat.lng,e.lngLat.lat]) })
+    const canvas = instance.getCanvas()
+    const canvasContainer = instance.getCanvasContainer()
+    let hoveredDot: Pin | undefined
+    const setDotHover = (pin?: Pin) => {
+      const previous = hoveredDot
+      hoveredDot = pin
+      canvasContainer.style.cursor = pin ? 'pointer' : ''
+      if (pin?.id !== previous?.id && (pin || latest.current.hover === previous?.id)) {
+        latest.current.onHover(pin?.id ?? null)
+      }
+    }
+    const dotAt = (point: MapMouseEvent['point']) => {
+      if (!loaded) return
+      const { cards, hover } = latest.current
+      // Retain the hit area when a hover replaces the circle with a bottom-anchored pill.
+      if (hoveredDot && hover === hoveredDot.id && cards.includes(hoveredDot) &&
+        instance.project(hoveredDot.point).dist(point) <= dotHitRadius) return hoveredDot
+
+      const key = instance.queryRenderedFeatures(point, { layers: [dotsLayer] })[0]?.properties.key
+      return key ? cards.find(pin => catalogKey(pin) === key) : undefined
+    }
+    instance.on('mousemove', e => {
+      if (latest.current.placing) setDotHover()
+      else if (e.originalEvent.target === canvas) setDotHover(dotAt(e.point))
+      else if (!(e.originalEvent.target instanceof Element && e.originalEvent.target.closest('.pin'))) setDotHover()
+    })
+    const leaveCanvas = () => setDotHover()
+    canvasContainer.addEventListener('mouseleave', leaveCanvas)
+    instance.on('click', e => {
+      const { placing, onPlace, onSelect } = latest.current
+      if (placing) onPlace([e.lngLat.lng, e.lngLat.lat])
+      else if (e.originalEvent.target === canvas) {
+        const pin = dotAt(e.point)
+        if (pin) onSelect(pin)
+      }
+    })
     instance.on('moveend', e => { if (e.originalEvent) setMoved(true) })
     const observer = new ResizeObserver(() => instance.resize())
     observer.observe(container.current)
-    return () => { clearTimeout(timer); observer.disconnect(); instance.remove() }
+    return () => {
+      clearTimeout(timer)
+      observer.disconnect()
+      canvasContainer.removeEventListener('mouseleave', leaveCanvas)
+      instance.remove()
+    }
   }, [center, zoom, extent, generation])
   useEffect(() => {
     if (!map || latest.current.selected) return
@@ -93,6 +154,45 @@ export default memo(function DiscoveryMap(props: Props) {
     if (props.office) bounds.extend(props.office)
     if (map.getContainer().clientWidth) map.fitBounds(bounds, {padding:45, maxZoom:14, duration:0})
   }, [center, zoom, map, props.cards, props.office, props.resetKey])
+  useEffect(() => {
+    if (!map) return
+    const refresh = () => {
+      const bounds = map.getBounds()
+      const next = partitionMapPins(cards, {
+        bounds: [bounds.getWest(), bounds.getSouth(), bounds.getEast(), bounds.getNorth()],
+        zoom: map.getZoom(), project: point => map.project(point), localities,
+        hoveredId: hover, selectedId,
+      })
+      setPills(previous => previous.length === next.pills.length &&
+        previous.every((pin, i) => pin === next.pills[i]) ? previous : next.pills)
+
+      const previous = previousDots.current
+      if (previous?.map === map && previous.pins.length === next.dots.length &&
+        previous.pins.every((pin, i) => pin === next.dots[i])) return
+      previousDots.current = { map, pins: next.dots }
+      map.getSource<GeoJSONSource>(dotsSource)?.setData({
+        type: 'FeatureCollection',
+        features: next.dots.map(pin => ({
+          type: 'Feature',
+          properties: { key: catalogKey(pin), muted: pin.kind === 'place' || pin.precision === 'approx_area' },
+          geometry: { type: 'Point', coordinates: pin.point },
+        })),
+      })
+    }
+    let frame = 0
+    const scheduleRefresh = () => {
+      cancelAnimationFrame(frame)
+      frame = requestAnimationFrame(refresh)
+    }
+    refresh()
+    map.on('moveend', scheduleRefresh)
+    map.on('zoomend', scheduleRefresh)
+    return () => {
+      cancelAnimationFrame(frame)
+      map.off('moveend', scheduleRefresh)
+      map.off('zoomend', scheduleRefresh)
+    }
+  }, [map, cards, localities, hover, selectedId])
   const lastFocused = useRef(0)
   useEffect(() => {
     if (!map || !props.focusKey || props.focusKey === lastFocused.current) return
@@ -118,7 +218,7 @@ export default memo(function DiscoveryMap(props: Props) {
   }, [map, props.office, target, props.selected, props.hover])
   return <>
     <div id="map" ref={container} aria-label={'Interactive street map of '+props.city.name+' listings'}>
-      {map && props.cards.map(pin => <PinMarker key={pin.id} map={map} pin={pin}
+      {map && pills.map(pin => <PinMarker key={catalogKey(pin)} map={map} pin={pin}
         isHovered={props.hover===pin.id} isSelected={props.selected?.id===pin.id}
         placing={props.placing} onHover={props.onHover} onSelect={props.onSelect}/>)}
       {map && props.hubs.map(h => <MapMarker key={h.slug} map={map} point={h.point} cls="hub-wrap">

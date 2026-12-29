@@ -128,6 +128,7 @@ function CityDiscovery({city}: {city:CityConfig}) {
     initialPageParam:null as Parameters<typeof fetchCatalog>[3],getNextPageParam:page=>page.next_cursor??undefined,staleTime:30000,retry:false,
   })
   const loaded=useMemo(()=>result.data?.pages.flatMap(p=>p.cards)??[],[result.data])
+  const pinLocalities=useMemo(()=>new Map(loaded.map(c=>[c.id,normalize(c.locality)])),[loaded])
   const pinQuery=useQuery({
     enabled:ready&&!reviewing&&!resolvingHub&&mapVisible,
     queryKey:['explore-pins',city.slug,user?.id ?? null,isDev,categories,rpcFilters],
@@ -272,7 +273,7 @@ function CityDiscovery({city}: {city:CityConfig}) {
       lock={reviewLock} busy={reviewBusy} onBusy={setReviewBusy}/>:<main className={'ws'+(!mapVisible?' nomap':'')}>
     {mapVisible&&<aside id="mapcol" className={'mapcol'+(placing?' dropping':'')+(mapExpanded?' expanded':'')}
       role={mapExpanded?'dialog':undefined} aria-modal={mapExpanded||undefined} aria-label={city.name+' map'}>
-      <ErrorBoundary variant="inline" message="Map couldn't load right now."><DiscoveryMap {...{city}} cards={pins} hubs={hubs} office={point} officeName={office}
+      <ErrorBoundary variant="inline" message="Map couldn't load right now."><DiscoveryMap {...{city}} cards={pins} localities={pinLocalities} hubs={hubs} office={point} officeName={office}
         selected={active??undefined} hover={hover??cardHover} placing={placing} onHover={setHover} onSelect={setSelected}
         onHub={setHub} onPlace={place} onArea={setArea} resetKey={resetKey} focusKey={focusKey}/></ErrorBoundary>
       {pinQuery.isError && <div className="map-pin-error">

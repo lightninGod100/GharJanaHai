@@ -6,6 +6,36 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
 })
 
+test('Explore keeps the live pin set out of the DOM and promotes a hovered listing', async ({ page }) => {
+  const { url } = devEnv()
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.route('https://tiles.openfreemap.org/**', route => route.fulfill({
+    json: { version: 8, sources: {}, layers: [] },
+  }))
+  await page.goto('/explore')
+  const response = page.waitForResponse(result => result.url() === url + '/rest/v1/rpc/discover' &&
+    result.request().postDataJSON().p_query.include_pins === true)
+  await page.getByRole('button', { name: 'Show map', exact: true }).click()
+  const result = await response
+  expect(result.ok()).toBe(true)
+  const { pins } = await result.json() as CatalogPage
+  expect(pins.length).toBeGreaterThan(100)
+  const markers = page.locator('#map .pin')
+  await expect(markers.first()).toBeVisible()
+  expect(await markers.count()).toBeLessThanOrEqual(100)
+
+  const mountedLabels = new Set(await markers.evaluateAll(elements => elements.map(pin => pin.getAttribute('aria-label'))))
+  const mapButtons = page.locator('#list .card button[aria-label$=" on map"]')
+  const labels = await mapButtons.evaluateAll(elements => elements.map(button => button.getAttribute('aria-label')!))
+  const label = labels.find(value => !mountedLabels.has(value.slice(5, -7)))
+  if (!label) throw new Error('Expected a visible listing without a price pill')
+  const button = page.getByRole('button', { name: label, exact: true }).first()
+  await button.hover()
+  await expect(page.locator('#map .pin-wrap.is-hl').getByRole('button')).toHaveAttribute('aria-label', label.slice(5, -7))
+  await button.click()
+  await expect(page.getByRole('button', { name: 'Close preview' })).toBeVisible()
+})
+
 for (const [width, height] of [[320, 800], [360, 800], [390, 844], [760, 844]] as const) {
   test('Explore fits the two-row mobile filter bar at ' + width, async ({ page }) => {
     devEnv()

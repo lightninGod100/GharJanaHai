@@ -29,7 +29,8 @@ async function localSession(page: Page) {
   await page.route('**/*.supabase.co/**', async route => {
     const endpoint = new URL(route.request().url()).pathname
     const replies: Record<string,unknown> = { '/rest/v1/rpc/list_hunt': leads, '/rest/v1/rpc/share_status': null, '/rest/v1/rpc/get_hunt': leads[0], '/rest/v1/rpc/list_imports': [{id:owner,title:'Unreviewed room',input_kind:'paste',status:'draft'}],
-      '/rest/v1/rpc/track_event': null, '/rest/v1/rpc/my_listings': [], '/rest/v1/rpc/curation_role': false, '/auth/v1/user': user }
+      '/rest/v1/rpc/track_event': null, '/rest/v1/rpc/my_listings': [], '/rest/v1/rpc/curation_role': false,
+      '/rest/v1/rpc/is_dev_user': false, '/auth/v1/user': user }
     expect(Object.keys(replies)).toContain(endpoint)
     await route.fulfill({ json: replies[endpoint] })
   })
@@ -61,8 +62,9 @@ for (const width of [1440, 390]) {
       const clean = monitor(page)
       await page.goto('/hunt')
       await expect(page.getByRole('link', {name:'GharJanaHai — home'})).toHaveText('GharJanaHai')
-      await expect(page.locator('.state-card .btn.dark')).toHaveText('Sign in')
-      await expect(page.locator('.state-card')).toHaveCSS('font-family', /House/)
+      await expect(page.getByRole('main').getByRole('link', { name: 'Sign in', exact: true })).toBeVisible()
+      await expect(page.locator('.hunt-page-root')).toHaveCSS('font-family', /House/)
+      await expect(page.locator('html')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
       expect(await page.evaluate(async () => (await document.fonts.load('15px House')).length)).toBeGreaterThan(0)
       await clean()
     })
@@ -71,6 +73,18 @@ for (const width of [1440, 390]) {
       const clean = monitor(page)
       await page.goto('/hunt')
       await expect(page.locator('.lead')).toHaveCount(2)
+      const white = 'rgb(255, 255, 255)'
+      await expect(page.locator('.hunt-page-root')).toHaveCSS('background-color', white)
+      await expect(page.locator('.lead').first()).toHaveCSS('background-color', white)
+      const rails = await page.locator('.o1-inner, .hunt-page-root > main, .ghj-foot-inner').evaluateAll(elements =>
+        elements.map(element => {
+          const { left, width } = element.getBoundingClientRect()
+          return [left, width]
+        }),
+      )
+      expect(rails).toHaveLength(3)
+      expect(rails[1]).toEqual(rails[0])
+      expect(rails[2]).toEqual(rails[0])
       const draftsToggle = page.locator('.drafts-toggle')
       await expect(draftsToggle).toHaveAttribute('aria-expanded','false')
       await expect(page.locator('.draft-chip a')).toHaveCount(0)
@@ -91,6 +105,7 @@ for (const width of [1440, 390]) {
       for (const checkbox of await page.locator('.cmp-check input').all()) await checkbox.check()
       await page.getByRole('button',{name:'Compare (2/4)'}).click()
       const dialog = page.getByRole('dialog')
+      await expect(dialog.locator('.modal-box')).toHaveCSS('background-color', white)
       await expect(dialog.locator('.lowest-badge')).toHaveCount(2)
       await expect(dialog.locator('.known')).toHaveCount(2)
       await clean()
@@ -125,11 +140,16 @@ for (const width of [1440, 390]) {
       await expect(dialog).toHaveCount(0)
       await page.goto('/hunt/new')
       await expect(dialog).toBeVisible()
+      await expect(dialog.locator('.sheet')).toHaveCSS('background-color', white)
+      await expect(dialog.locator('.paper')).toHaveCSS('background-color', white)
+      await expect(dialog.getByLabel('Listing title')).toHaveCSS('border-top-color', 'rgb(100, 116, 139)')
       await dialog.getByRole('button', { name: 'Cancel' }).click()
       await expect(page).toHaveURL(/\/hunt$/)
       await expect(dialog).toHaveCount(0)
       await page.goto('/hunt/'+leads[0]!.id)
       await expect(page.getByLabel('Title',{exact:true})).toHaveValue('Garden room')
+      await expect(page.locator('.hunt-page-root')).toHaveCSS('background-color', white)
+      await expect(page.locator('.editor')).toHaveCSS('background-color', white)
       await expect(page.getByRole('region',{name:'Public share preview'})).toBeVisible()
       await clean()
     })
@@ -200,6 +220,7 @@ for (const width of [1440, 390]) {
         await expect(card.getByRole('button', { name: 'Delete', exact: true })).toBeVisible()
         await title.click({ timeout: 5000 })
         await expect(dialog).toBeVisible()
+        await expect(dialog).toHaveCSS('background-color', 'rgb(255, 255, 255)')
         await expect(page.getByRole('heading', { name: 'My Hunt', exact: true })).toBeVisible()
         await expect(page).toHaveURL(/\/hunt$/)
         expect(await dialog.evaluate(el => el.scrollWidth - el.clientWidth)).toBe(0)
