@@ -702,6 +702,12 @@ describe('sale-only ingest', () => {
 
 describe('field ownership in rent evidence', () => {
   it.each([
+    ['the Waterwoods furniture sale', 'Waterwoods Apartments\nRent: INR 21,750/month\nAlso selling the king sized bed, mattress,4 pillows, chair, work table-30K', 21750, 'room'],
+    ['a furniture sale in flattened text', 'Waterwoods Apartments | Rent: INR 21,750/month Also selling the king sized bed, mattress,4 pillows, chair, work table-30K', 21750, 'room'],
+    ['a second-hand appliance range', 'Rent: INR 21,750/month; Selling fridge, bed, table - 14k-16k', 21750, 'room'],
+    ['a furniture sale before the rent field', 'Furniture for sale: 20k | Rent: INR 21,750/month', 21750, 'room'],
+    ['a buyback estimate', 'Rent: INR 21,750/month\nBuyback for the appliances is around ₹20k', 21750, 'room'],
+    ['an unrelated background amount', 'We paid ₹30k last year for moving everything in\nRent: INR 21,750/month', 21750, 'room'],
     ['a section header before the label', 'RENT & DEPOSIT * Rent: ₹6,000 per person/month', 6000, 'room'],
     ['the next field after the amount', 'Rent : 14k Shifting: Immediately', 14000, 'room'],
     ['a dotted next field', 'Rent...30k Maintenance..2 k Advance...6 months', 30000, 'flat'],
@@ -730,6 +736,23 @@ describe('field ownership in rent evidence', () => {
   ] as const)('confirms the rent despite %s', (_case, source, amount, category) => {
     expect(sourceRentEvidence(source, amount, category)).toEqual({ amount, ambiguous: false })
     expect(safetyFlags(source)).not.toContain('multi_listing')
+  })
+
+  it.each([
+    ['Rent: 14k\nTwin sharing: 14k\nTriple sharing: 12k', 14000, 'pg'],
+    ['Rent: 14k\nPer bed: 12k', 14000, 'pg'],
+    ['Rent: 14k\nMaster room: 16k\nSecond room: 12k', 14000, 'room'],
+    ['Rent: 14k\nMaster room: 16000\nSecond room: 12000', 14000, 'room'],
+    ['Rent: 14k; Also selling furniture for 20k, master room: 16k', 14000, 'room'],
+    ['Rent: 14k; Also selling furniture for 20k, twin sharing 16k', 14000, 'pg'],
+    ['Base rent: ₹22,334\nTotal rent of the house is 70k including maintenance', 22334, 'room'],
+    ['₹45,000 for the flat\nRent: ₹47,000', 47000, 'flat'],
+    ['Rent: 14k\n14k-16k', 14000, 'flat'],
+    ['Rent: 5.5L\nSelling fridge, bed, table - 15k', 550000, 'flat'],
+    ['DM me your budget 40k-1L\nRent: 45k', 45000, 'flat'],
+    ['Security deposit: ₹30k\nSelling fridge, bed, table - 15k', 15000, 'room'],
+  ] as const)('preserves the rent hold in %s', (source, amount, category) => {
+    expect(sourceRentEvidence(source, amount, category).amount).toBeNull()
   })
 
   it.each([

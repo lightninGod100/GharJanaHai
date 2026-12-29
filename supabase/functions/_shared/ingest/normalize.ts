@@ -233,6 +233,7 @@ const rentRange = new RegExp('(?:' + currency + String.raw`|(?<![\w.,])\b)` + pr
 
 const rentLabelEnding = String.raw`[ \t]*(?:is\b[ \t]*)?[:=\-–—]?[ \t]*(?:(?:about|around|approx(?:imately)?|total)\b[ \t]*)?`
 const rentLabel = new RegExp(rentTerm + rentLabelEnding + '$', 'iu')
+const directRentLabel = new RegExp(rentTerm + String.raw`[ \t]*[:=][ \t]*$`, 'iu')
 const rentSuffix = /^[ \t]+rent\b(?![ \t]+(?:deposit|advance|agreement|receipts?)\b)/i
 const monthlySuffix = /^[ \t]*(?:\/\s*(?:mo(?:nth)?|mth)|per\s+month|monthly|pm)\b/i
 const sharingSuffix = /^[ \t]*\(?[ \t]*(?:(?:for|per)\s+)?(?:single|double|triple|twin)(?:\s+(?:sharing|occupancy))?[ \t]*(?=$|[),;./\-–—]|\band\b)/i
@@ -271,6 +272,10 @@ const proseChargeField = new RegExp(costStart + String.raw`(?:${recurringCharge}
 const purifierChargeField = /\bwater[ \t]+purifier[ \t]*[–—-][ \t]+$/i
 const movablePrice = new RegExp(String.raw`\b${movableItem}(?:[ \t]*\([^()\n]{0,100}\))?[ \t]+available[ \t]+for[ \t]*$`, 'i')
 const movableResalePrice = new RegExp(String.raw`\b${movableItem}[ \t]+(?:(?:available[ \t]+)?for[ \t]+)?(?:re)?sale` + chargePricePrefix + '$', 'i')
+const resaleClauseBoundary = /([;!?|•·]|(?<!\brs)\.(?=\s|$)|[ \t]+(?=also[ \t]+selling\b))/i
+const itemSaleClause = new RegExp(String.raw`^[^\p{L}\p{N}]*(?:(?:also[ \t]+)?(?:(?:i(?:['’]m|[ \t]+am)|we(?:['’]re|[ \t]+are))[ \t]+)?selling\b[^\n]*?\b${movableItem}\b|(?:also[ \t]+)?${movableSale.source}|(?:optional[ \t]+)?buy[ -]?back\b)`, 'iu')
+const roomPriceLabel = /\b(?:(?:master|common|private|shared|second)(?:[ \t]+(?:bed)?room)?|(?:bed)?rooms?(?:[ \t]+\d)?|per[ \t]+bed|(?:twin|single|double|triple)[ \t]+(?:sharing|occupancy|(?:bed)?rooms?|beds?))[ \t:=(–—-]*$/i
+const rentFieldInSale = /\b(?:(?:rent|(?:bed)?rooms?)[ \t]*[:=]|(?:per[ \t]+(?:bed|(?:bed)?room)|(?:master|common|private|second)[ \t]+(?:bed)?room|sharing|occupancy)\b)/i
 const costSuffix = /^[ \t]*(?:\/-[ \t]*)?(?:one[ -]?time\b|furnishing and\b|\(optional\b)/i
 const parkingAmenity = /\b(?:lift[ \t,&/]+(?:(?:and|covered|car|bike)[ \t]+)?|(?:covered|open|reserved|ample|dedicated|free)[ \t]+)parking\b(?=[ \t]+rent\b)/gi
 const malformedDeposit = /\b((?:security[ \t]+)?deposit[ \t]*[:=–—-]?[ \t]*)(?:₹|rs\.?|inr)?[ \t]*\d{1,2}[ \t]*,[ \t]*\d{2}[ \t]*k\b/gi
@@ -346,11 +351,17 @@ const expenseTotal = new RegExp(String.raw`(?<!\b(?:rent|flat|apartment|house)[ 
 
 const bareTotal = /(?<!\brent[ \t]{1,3})\btotal(?![ \t]+rent\b)(?:[ \t]+(?:monthly|cost|expenses?|payable|per[ \t]+(?:person|head)))*(?:[ \t]*[:=\-–—~≈|{])*[ \t]*(?:approx(?:imately)?\.?[ \t]*)?$/i
 
+const housingPriceLabel = /\b(?:rent|master|common|private|shared|second|(?:bed)?rooms?|beds?|sharing|occupancy|flats?|apartments?|houses?|studios?|villas?|\d[ \t]*(?:bhk|rk))\b/i
+const priceLead = /\b(?:available[ \t]+(?:for|at)|asking|budget)\b[^\d₹]{0,20}$/i
+const priceOnly = new RegExp(String.raw`^[\s\p{P}\p{S}]*(?:` + currency + String.raw`)?` + price + String.raw`[\s\p{P}\p{S}]*$`, 'iu')
+
 type RentQuote = {
   summary: boolean
   amount: number
   strict: 'explicit' | 'quoted' | 'contextual' | null
   labelled: boolean
+  directRent: boolean
+  offerPrice: boolean
   marked: boolean
   shorthand: boolean
   explicitShare: boolean
@@ -393,6 +404,7 @@ function readRentQuotes(line: string) {
     const rawSuffix = line.slice(match.index + quote.length)
     const suffix = rawSuffix.replace(currencySuffix, '')
     const combinedDeposit = combinedRentDeposit.test(prefix) && monthlySuffix.test(suffix)
+    const directRent = directRentLabel.test(prefix)
     const strictLabel = rentLabel.test(prefix) || combinedDeposit
     const secondaryLabel = !strictLabel && relaxedLabel.test(prefix)
     const labelled = strictLabel || secondaryLabel ||
@@ -421,10 +433,12 @@ function readRentQuotes(line: string) {
       sharingSuffix.test(suffix) || sharingLabel.test(prefix) ? 'explicit' :
       (hasCurrency || (unit && unit.toLowerCase() !== 'lc')) && !secondaryLabel ? 'quoted' :
       !barePinShape && isPublishableRent(value) && contextualPrice(line, prefix, suffix) ? 'contextual' : null
-    if (strict || labelled || marked || split || tier || unit?.toLowerCase() === 'lc' || offerBounds.test(prefix) || /^\+/.test(suffix)) {
+    const offerPrice = housingPriceLabel.test(line) || priceLead.test(prefix) || priceOnly.test(line) || negatedCharge.test(prefix)
+    if (strict || labelled || marked || split || tier || unit?.toLowerCase() === 'lc' || offerBounds.test(prefix) || /^\+/.test(suffix) ||
+      (roomPriceLabel.test(prefix) && value >= 1000)) {
       const shorthand = labelled && !unit && !marked && !/^[ \t]*(?:%|days?\b|years?\b)/i.test(suffix)
       const summary = bareTotal.test(prefix)
-      quotes.push({ amount: value, strict, labelled, marked, shorthand, explicitShare: hasExplicitShare, split, tier, summary })
+      quotes.push({ amount: value, strict, labelled, directRent, offerPrice, marked, shorthand, explicitShare: hasExplicitShare, split, tier, summary })
     }
   }
   return { quotes, bounded, itemised }
@@ -449,6 +463,13 @@ function hasRentRange(line: string) {
   return false
 }
 
+function withoutItemResale(line: string) {
+  // Keep the separators and any clause that also contains a housing offer.
+  return line.split(resaleClauseBoundary).map(clause =>
+    itemSaleClause.test(clause) && !propertyDisposal.test(clause) && !rentFieldInSale.test(clause) &&
+    clause.search(labelledRent) < 0 ? ' ' : clause).join('')
+}
+
 function readRentOffer(text: string) {
   const quotes: RentQuote[] = []
   const divisions: { total: number; share: number; stated: number | null; labelled: boolean }[] = []
@@ -456,7 +477,8 @@ function readRentOffer(text: string) {
   let itemised = false
   const lines = rentText(text).split('\n').map(sourceLine =>
     // Exclude complete expense summaries and distances before scanning amounts and ranges.
-    sourceLine.replace(/\brent(?:\.+[ \t]*)?(?=\d)/gi, 'rent. ')
+    withoutItemResale(sourceLine)
+      .replace(/\brent(?:\.+[ \t]*)?(?=\d)/gi, 'rent. ')
       .replace(allInTotal, ' ').replace(utilityEstimate, ' ').replace(distance, ' ')
       .replace(introductoryRate, ' '))
   // Determine whether a total summarizes a separately stated rent before considering its endpoints.
@@ -467,6 +489,7 @@ function readRentOffer(text: string) {
   const baseAmounts = baseQuotes.map(quote => quote.amount)
   const summaryBase = competingRents(baseAmounts) ? 0 : Math.max(0, ...baseAmounts)
   const hasExpenses = components.some(parsed => parsed.itemised)
+  const rentLines = new Set<RentQuote>()
   for (const sourceLine of lines) {
     const normalized = sourceLine.replace(expenseTotal, (quote, qualifier, low, lowUnit, high, highUnit, index) => {
       const suffix = sourceLine.slice(index + quote.length)
@@ -490,6 +513,9 @@ function readRentOffer(text: string) {
       return ' '
     })
     const parsed = readRentQuotes(line)
+    if (parsed.quotes.some(quote => quote.directRent)) {
+      for (const quote of parsed.quotes) rentLines.add(quote)
+    }
     itemised ||= parsed.itemised
     range ||= parsed.bounded || hasRentRange(line)
     quotes.push(...parsed.quotes)
@@ -503,7 +529,7 @@ function readRentOffer(text: string) {
   }
   const tiers = new Set(quotes.filter(quote => quote.amount >= 1000 && quote.tier)
     .map(quote => quote.tier!.replace(/[ -](?:sharing|occupancy|rooms?|beds?)$/, '').replace(/^fully[ -]/, '')))
-  return { quotes, divisions, range, tiers: tiers.size > 1 || pricedLayouts(text).size > 1 }
+  return { quotes, divisions, range, rentLines, tiers: tiers.size > 1 || pricedLayouts(text).size > 1 }
 }
 
 const ambiguousRent = { amount: null, ambiguous: true }
@@ -589,8 +615,16 @@ export function sourceRentEvidence(text: string, knownRent: number | null = null
     // cannot independently establish a rent for the extracted category.
     return isPublishableRent(knownRent) ? shorthandRent(quote) ?? quote.amount : quote.amount
   }).filter(amount => amount >= 1000)
-  if (competingRents(amounts) || (knownRent !== null &&
-    (knownRent > 500000 || amounts.some(amount => amount > 500000)))) return ambiguousRent
+  if (knownRent !== null && (knownRent > 500000 || amounts.some(amount => amount > 500000))) return ambiguousRent
+  if (isPublishableRent(knownRent)) {
+    const direct = offer.quotes.filter(quote => quote.directRent && quote.amount >= 1000)
+    // Only background quotes on other lines can yield to an exact Rent field.
+    if (direct.length === 1 && direct[0]!.amount === knownRent && offer.quotes.every(quote =>
+      quote === direct[0] || !(offer.rentLines.has(quote) || quote.labelled || quote.offerPrice || quote.split ||
+        quote.tier || quote.summary || quote.strict === 'explicit' || quote.strict === 'contextual') ||
+      (shorthandRent(quote) ?? quote.amount) < 1000)) return { amount: knownRent, ambiguous: false }
+  }
+  if (competingRents(amounts)) return ambiguousRent
   if (isPublishableRent(strict.amount) || strict.ambiguous || !isPublishableRent(knownRent)) return strict
   if (corroboratesRent(offer.quotes, amounts, text, knownRent, category)) return { amount: knownRent, ambiguous: false }
   return strict.amount !== null && strict.amount < 1000 && knownRent !== strict.amount ? absentRent : strict
