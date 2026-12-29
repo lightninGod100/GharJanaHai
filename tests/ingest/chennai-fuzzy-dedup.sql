@@ -131,33 +131,28 @@ from generate_series(1, 20000) n;
 insert into private.ingest_items (source_id, external_id, stage, norm_text)
 values (public.ingest_chrome_source('fb_chrome_chennai'), 'chennai-fuzzy-plan-match', 'extracted',
   'private room available in anna nagar with power backup and attached bathroom furnished for immediate move in');
--- Model a populated index after normal background flushing of the GIN pending list.
-select gin_clean_pending_list('private.ingest_items_norm_text_trgm');
-analyze private.ingest_items;
+analyze private.ingest_text_fingerprints;
 
--- Load the extension for this standalone EXPLAIN as the RPC does via the migration preload.
-select extensions.similarity('a', 'b');
-set local pg_trgm.similarity_threshold = '0.85';
 do $$
 declare
   probe constant text := 'private room available in anna nagar with power backup and attached bathroom furnished for immediate move in now';
   plan json;
   result jsonb;
+  trigrams integer := (select n from private.ingest_trgm_sig(probe));
 begin
   execute format($query$
     explain (analyze, format json)
-    select i.id, i.norm_text, i.source_id from private.ingest_items i
-    where i.seen_at >= now() - interval '21 days' and i.stage not in ('duplicate', 'failed')
-      and i.norm_text operator(extensions.%%) %1$L
-    order by extensions.similarity(i.norm_text, %1$L) desc, i.seen_at, i.id
-  $query$, probe) into plan;
-  if plan::text not like '%"Index Name": "ingest_items_norm_text_trgm"%' then
-    raise exception 'Expected trigram GIN index in plan: %', plan;
+    select item_id from private.ingest_text_fingerprints
+    where trgm_n = %s and seen_at >= now() - interval '21 days'
+    order by seen_at desc limit 1
+  $query$, trigrams) into plan;
+  if plan::text not like '%"Index Name": "ingest_text_fingerprints_trgm_seen_idx"%' then
+    raise exception 'Expected composite fingerprint index in plan: %', plan;
   end if;
   result := public.ingest_check_item(public.ingest_chrome_source('fb_chrome_chennai'), 'chennai-fuzzy-plan-probe',
     null, null, probe, '{}');
   if result->>'reason' is distinct from 'similar_text' then raise exception 'Expected fuzzy match: %', result; end if;
-  raise notice 'Trigram GIN plan confirmed with 20001 rows, execution time % ms', plan->0->>'Execution Time';
+  raise notice 'Composite fingerprint index plan confirmed with 20001 rows, execution time % ms', plan->0->>'Execution Time';
 end
 $$;
 

@@ -249,7 +249,7 @@ function isStage(value: unknown): value is ItemStage {
     value === 'extracted' || value === 'queued' || value === 'failed' || value === 'published'
 }
 
-const localityCacheTtlMs = 15 * 60_000
+const localityCacheTtlMs = 20 * 60_000
 const localityCache = new Map<string, { promise: Promise<Locality[]>; expiresAt: number }>()
 
 const ingestWriteRpcConcurrency = 3
@@ -1096,16 +1096,8 @@ export function createIngestPollHandler(config: IngestConfig) {
       geocode_calls: total.geocode_calls + run.geocode_calls,
     }), { fetched: 0, new_items: 0, dup_items: 0, skipped_items: 0, llm_calls: 0, llm_tokens: 0, geocode_calls: 0 })
 
-    let purged: number | null = null
-    try {
-      const count = backfill ? 0 : await rpc('ingest_purge_expired')
-      if (typeof count === 'number') purged = count
-    } catch {
-      // Run results remain available when the independent purge fails.
-    }
     const errors = runs.flatMap((run) => run.error ? [{ handle: run.handle, error: run.error }] : [])
-    if (purged === null) errors.push({ handle: '', error: 'Could not purge expired ingest text' })
-    return reply({ claimed: runs.length, runs, ...summary, purged, errors },
-      purged === null || runs.some((run) => !run.finalized) ? 503 : 200)
+    return reply({ claimed: runs.length, runs, ...summary, errors },
+      runs.some((run) => !run.finalized) ? 503 : 200)
   }
 }

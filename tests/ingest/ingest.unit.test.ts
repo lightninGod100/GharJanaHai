@@ -495,7 +495,6 @@ describe('City-scoped portal routing', () => {
         return Response.json({ stage: body.p_item.stage })
       }
       if (rpc === 'ingest_finish_run') return Response.json(true)
-      if (rpc === 'ingest_purge_expired') return Response.json(0)
       throw new Error('Unexpected RPC: ' + rpc)
     })
     const providerFetch = vi.fn<typeof fetch>(async input => {
@@ -561,7 +560,6 @@ describe('City-scoped portal routing', () => {
         handle: portalHandle, city, config: {}, cursor: null,
       }])
       if (rpc === 'ingest_finish_run') return Response.json(true)
-      if (rpc === 'ingest_purge_expired') return Response.json(0)
       throw new Error('Unexpected RPC: ' + rpc)
     })
     const providerFetch = vi.fn<typeof fetch>()
@@ -578,7 +576,7 @@ describe('City-scoped portal routing', () => {
     }] })
     expect(providerFetch).not.toHaveBeenCalled()
     expect(backendFetch.mock.calls.map(([url]) => String(url).split('/').at(-1)))
-      .toEqual(['ingest_claim_sources', 'ingest_finish_run', 'ingest_purge_expired'])
+      .toEqual(['ingest_claim_sources', 'ingest_finish_run'])
   })
 
   it.each([
@@ -1375,7 +1373,6 @@ describe('ingest poll handler', () => {
         return Response.json({ stage: 'queued' })
       }
       if (rpc === 'ingest_finish_run') return Response.json(true)
-      if (rpc === 'ingest_purge_expired') return Response.json(0)
       throw new Error('Unexpected RPC: ' + rpc)
     })
     const providerFetch = vi.fn<typeof fetch>().mockResolvedValue(new Response(html))
@@ -1412,7 +1409,6 @@ describe('ingest poll handler', () => {
         })
         return Response.json(true)
       }
-      if (rpc === 'ingest_purge_expired') return Response.json(0)
       throw new Error('Unexpected RPC: ' + rpc)
     })
     const providerFetch = vi.fn<typeof fetch>()
@@ -1480,7 +1476,6 @@ describe('ingest poll handler', () => {
         saveStage(body.p_item.stage)
         return Response.json({ stage: body.p_item.stage })
       }
-      if (rpc === 'ingest_purge_expired') return Response.json(0)
       throw new Error('Unexpected RPC: ' + rpc)
     })
     const handle = createIngestPollHandler({
@@ -1540,7 +1535,6 @@ describe('ingest poll handler', () => {
       }
       if (rpc === 'ingest_save_item') return Response.json({ stage: body.p_item.stage })
       if (rpc === 'ingest_finish_run') return Response.json(true)
-      if (rpc === 'ingest_purge_expired') return Response.json(0)
       throw new Error('Unexpected RPC: ' + rpc)
     }
     const handle = createIngestPollHandler({
@@ -1589,7 +1583,6 @@ describe('ingest poll handler', () => {
         expect(body).toMatchObject({ p_status: 'partial', p_cursor: { last_id: 17 }, p_stats: { new_items: 15 } })
         return Response.json(true)
       }
-      if (rpc === 'ingest_purge_expired') return Response.json(0)
       throw new Error('Unexpected RPC: ' + rpc)
     })
     const handle = createIngestPollHandler({

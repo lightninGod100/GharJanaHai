@@ -146,23 +146,13 @@ values (public.ingest_chrome_source('fb_chrome_chennai'), 'trgm-target', 'extrac
   repeat('exclusive replacement for a tenant occupying a bedroom near taramani railway station with washing machine ', 13));
 analyze private.ingest_items;
 set local statement_timeout = '5s';
-set local pg_trgm.similarity_threshold = '0.85';
 
 do $$
 declare
   probe text := repeat('exclusive replacement for a tenant occupying a bedroom near taramani railway station with washing machine ', 13) || ' view';
-  plan jsonb;
   result jsonb;
   started timestamptz;
 begin
-  execute format('explain (analyze, buffers, format json)
-    select i.id from private.ingest_items i
-    where i.seen_at >= now() - interval ''21 days'' and i.stage not in (''duplicate'', ''failed'')
-      and i.norm_text operator(extensions.%%) %L
-    order by extensions.similarity(i.norm_text, %L) desc, i.seen_at, i.id limit 1', probe, probe) into plan;
-  if plan::text not like '%ingest_items_norm_text_trgm%' then
-    raise exception 'Expected a trigram index plan with default planner settings: %', plan;
-  end if;
   perform set_config('pg_trgm.similarity_threshold', '1', true);
   started := clock_timestamp();
   result := public.ingest_check_item(public.ingest_chrome_source('fb_chrome_chennai'), 'trgm-new', null, null, probe, '{}');
@@ -170,8 +160,7 @@ begin
     or current_setting('pg_trgm.similarity_threshold')::numeric <> 1
     then raise exception 'Long near duplicate or scoped threshold failed: %', result;
   end if;
-  raise notice 'Trigram index plan took % ms. RPC for % characters took % ms.',
-    plan->0->>'Execution Time', length(probe), round(extract(epoch from clock_timestamp() - started) * 1000, 3);
+  raise notice 'Fuzzy RPC for % characters took % ms.', length(probe), round(extract(epoch from clock_timestamp() - started) * 1000, 3);
 end
 $$;
 

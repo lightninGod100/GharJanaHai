@@ -74,7 +74,7 @@ begin
     'published', boundary, now() + interval '1 day') returning id into synthetic;
   insert into private.listings (locality_id, title, category, source_kind, point, precision, state, first_seen_at)
   values (locality, 'Unknown historical removal', 'room', 'curated',
-    extensions.st_setsrid(extensions.st_makepoint(73.8, 18.5), 4326), 'approx_area', 'taken', boundary - interval '50 days');
+    extensions.st_setsrid(extensions.st_makepoint(73.8, 18.5), 4326), 'approx_area', 'taken', boundary - interval '38 days');
   insert into private.analytics_events (event_type, path, session_id, user_id, created_at) values
     ('page_view', '/', 'analytics-fixture-session-a', null, boundary - interval '1 second'),
     ('listing_view', '/listing/' || listing, 'analytics-fixture-session-a', null, boundary),
@@ -102,10 +102,10 @@ begin
   perform private.refresh_analytics();
   original := (select payload from private.analytics_snapshot where singleton);
   if not exists (select 1 from private.analytics_daily where metric = 'added'
-    and city = 'analytics-fixture' and day = private.kolkata_day(boundary) - 50 and value = 1) then
-    raise exception 'Initial refresh did not backfill historical additions';
+    and city = 'analytics-fixture' and day = private.kolkata_day(boundary) - 38 and value = 1) then
+    raise exception 'Initial refresh did not backfill the 40th day';
   end if;
-  update private.listings set first_seen_at = boundary - interval '51 days'
+  update private.listings set first_seen_at = boundary - interval '39 days'
     where locality_id = locality and state = 'taken';
   perform private.refresh_analytics();
   if original is distinct from (select payload from private.analytics_snapshot where singleton) then
@@ -135,6 +135,24 @@ begin
   or (original#>>'{totals,signups}')::integer is distinct from 2
   or (original->>'live_now')::integer is distinct from 0 then
     raise exception 'Kolkata boundary, approved listing, removal, dismissal, or in-review rollup is incorrect';
+  end if;
+
+  -- The default refresh deletes a recent bucket that disappeared and keeps older rows.
+  update private.ingest_items set raw_text = '[TEST]' where source_id = src and external_id = 'dismissed';
+  perform private.refresh_analytics();
+  if exists (select 1 from private.analytics_daily where city = 'analytics-fixture'
+    and metric = 'wasted' and reason = 'dismissed')
+    or not exists (select 1 from private.analytics_daily where city = 'analytics-fixture'
+    and metric = 'added' and day = private.kolkata_day(boundary) - 38) then
+    raise exception 'The three-day refresh did not remove stale recent buckets or preserve historical rows';
+  end if;
+
+  perform private.refresh_analytics(42);
+  if not exists (select 1 from private.analytics_daily where city = 'analytics-fixture'
+    and metric = 'added' and day = private.kolkata_day(boundary) - 39)
+    or exists (select 1 from private.analytics_daily where city = 'analytics-fixture'
+    and metric = 'added' and day = private.kolkata_day(boundary) - 38) then
+    raise exception 'Explicit day window did not rebuild the changed historical bucket';
   end if;
 end
 $$;

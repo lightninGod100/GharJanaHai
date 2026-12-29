@@ -22,11 +22,11 @@ afterEach(() => {
 })
 
 describe('ingest locality cache', () => {
-  it('shares a cached lookup across processors for 15 minutes', async () => {
+  it('shares a cached lookup across processors for 20 minutes', async () => {
     vi.useFakeTimers()
     const { config, load, send } = setup()
     expect(await load('pune')).toEqual(pune)
-    vi.setSystemTime(Date.now() + 15 * 60_000 - 1)
+    vi.setSystemTime(Date.now() + 20 * 60_000 - 1)
 
     expect(await createIngestProcessor(config).loadLocalities('pune')).toEqual(pune)
     expect(send).toHaveBeenCalledTimes(1)
@@ -37,7 +37,7 @@ describe('ingest locality cache', () => {
     vi.useFakeTimers()
     const { load, send } = setup()
     await load()
-    vi.setSystemTime(Date.now() + 15 * 60_000)
+    vi.setSystemTime(Date.now() + 20 * 60_000)
     const updated = [{ ...pune[0]!, aliases: ['Kharadi Gaon'] }]
     send.mockResolvedValueOnce(Response.json(updated))
 
