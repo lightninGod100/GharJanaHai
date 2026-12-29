@@ -52,7 +52,7 @@ export async function onRequest({ request, params, env, waitUntil }: Context) {
   const refresh = async () => {
     const result = await fetch(origin + '/rest/v1/rpc/' + params.rpc, {
       method: 'POST', headers: {apikey: key, 'Content-Type': 'application/json'},
-      body: JSON.stringify(read.args), redirect: 'error', signal: AbortSignal.timeout(8000),
+      body: JSON.stringify(read.args), redirect: 'manual', signal: AbortSignal.timeout(8000),
     })
     if (!result.ok || !result.headers.get('Content-Type')?.includes('application/json')) throw new Error('RPC failed')
     const response = Response.json(await result.json(), { headers: {
