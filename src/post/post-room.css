@@ -222,7 +222,6 @@
 }
 .post-room-desk .c2-pills button[aria-pressed='true'] { background: #1b1814; border-color: #1b1814; color: #fffcf7; }
 
-.post-room-desk .c2-lval { font-size: 14px; font-weight: 750; color: #655e52; }
 .post-room-desk .c2-green { color: #1b6b4a !important; }
 
 .post-room-desk .c2-stack { display: grid; gap: 14px; }

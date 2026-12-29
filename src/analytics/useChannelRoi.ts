@@ -3,9 +3,11 @@ import { supabase } from '../supabase'
 import { nextRefresh } from './model'
 import type { ChannelRoiSnapshot } from './channelRoiModel'
 
+export const channelRoiQueryKey = 'dev-channel-roi'
+
 export function useChannelRoi(userId: string | undefined, supported: boolean) {
   return useQuery({
-    queryKey: ['dev-channel-roi', userId],
+    queryKey: [channelRoiQueryKey, userId],
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase!.rpc('dev_channel_roi').abortSignal(signal)
       if (error) throw error

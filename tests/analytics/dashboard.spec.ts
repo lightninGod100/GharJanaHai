@@ -188,6 +188,94 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
   test.describe(`Analytics at ${viewport.width}px`, () => {
     test.use({ viewport, hasTouch: viewport.width === 390 })
 
+    test('refreshes the snapshot and live sections while keeping existing data on failure', async ({ page }) => {
+      await offline(page)
+      await signIn(page)
+      const refreshedAt = '2026-12-22T08:12:00Z'
+      const calls = new Map<string, number>()
+      let releaseRefresh!: () => void
+      const pendingRefresh = new Promise<void>(resolve => { releaseRefresh = resolve })
+      await page.route(backend.origin + '/**', async route => {
+        const endpoint = new URL(route.request().url()).pathname.split('/').pop()!
+        const attempt = (calls.get(endpoint) ?? 0) + 1
+        calls.set(endpoint, attempt)
+        switch (endpoint) {
+          case 'user': return route.fulfill({ json: user })
+          case 'is_dev_user': case 'curation_role': return route.fulfill({ json: true })
+          case 'dev_analytics': return route.fulfill({ json: snapshot })
+          case 'dev_refresh_analytics':
+            expect(route.request().method()).toBe('POST')
+            if (attempt > 1) return route.fulfill({ status: 503, json: { message: 'Unavailable' } })
+            await pendingRefresh
+            return route.fulfill({ json: {
+              ...snapshot, generated_at: refreshedAt, live_now: 25,
+              breakdown: [...snapshot.breakdown, ['live', 'reddit', 'surat', '', 15]],
+            } })
+          case 'dev_pipeline_health': return route.fulfill({ json: attempt === 1 ? healthyPipeline : {
+            ...healthyPipeline,
+            paused_sources: [{ handle: 'newly_paused', kind: 'portal_search', label: null,
+              paused_reason: 'New pause', consecutive_failures: 5, last_run_at: null }],
+          } })
+          case 'dev_recent_push_batches': return route.fulfill({ json: attempt === 1 ? pushes : {
+            ...pushes, batches: [{ ...pushes.batches[0], source_handle: 'refreshed_capture' }],
+          } })
+          case 'dev_recent_ingest_runs': return route.fulfill({ json: attempt === 1 ? polls : {
+            ...polls, runs: [{ ...polls.runs[0], handle: 'refreshed_poll' }],
+          } })
+          case 'dev_channel_roi': return route.fulfill({ json: attempt === 1 ? channelSnapshot : {
+            ...channelSnapshot, channels: [{ ...channelSnapshot.channels[0], label: 'Refreshed housing group' },
+              ...channelSnapshot.channels.slice(1)],
+          } })
+          default: return route.fulfill({ json: [] })
+        }
+      })
+
+      await page.goto('/analytics')
+      await expect(page.getByText('PuneClassifieds')).toBeVisible()
+      await expect(page.getByText('Housing group', { exact: true })).toBeVisible()
+      const freshness = page.locator('.analytics-heading time')
+      const header = page.locator('.analytics-heading')
+      const refresh = header.getByRole('button', { name: 'Refresh data', exact: true })
+      const live = page.locator('.analytics-kpis').getByText('Live Listings', { exact: true }).locator('..').locator('dd')
+      await expect(freshness).toHaveAttribute('datetime', snapshot.generated_at)
+      await expect(live).toHaveText(/^10\b/)
+      await refresh.evaluate(button => {
+        const control = button as HTMLButtonElement
+        control.click()
+        control.click()
+      })
+      try {
+        const busy = header.getByRole('button', { name: 'Refreshing…', exact: true })
+        await expect(busy).toBeDisabled()
+        await expect(busy).toHaveAttribute('aria-busy', 'true')
+        await expect(live).toHaveText(/^10\b/)
+      } finally {
+        releaseRefresh()
+      }
+
+      await expect(freshness).toHaveAttribute('datetime', refreshedAt)
+      await expect(live).toHaveText(/^25\b/)
+      await expect(page.getByText(/newly_paused/)).toBeVisible()
+      await expect(page.getByRole('row', { name: /refreshed_capture/ })).toBeVisible()
+      await expect(page.getByText('Refreshed housing group', { exact: true })).toBeVisible()
+      await page.getByRole('button', { name: 'Automated Polls', exact: true }).click()
+      const refreshedPoll = page.getByRole('row', { name: /refreshed_poll/ })
+      await expect(refreshedPoll).toBeVisible()
+      await expect(refresh).toBeEnabled()
+      expect(calls.get('dev_refresh_analytics')).toBe(1)
+      expect(calls.get('dev_analytics')).toBe(1)
+
+      await refresh.click()
+      await expect(page.getByRole('alert').filter({ hasText: 'Could not refresh analytics data.' })).toBeVisible()
+      await expect(refresh).toBeEnabled()
+      await expect(freshness).toHaveAttribute('datetime', refreshedAt)
+      await expect(live).toHaveText(/^25\b/)
+      await expect(refreshedPoll).toBeVisible()
+      expect(calls.get('dev_refresh_analytics')).toBe(2)
+      await expect(page.locator('.analytics-page')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+    })
+
     test('shows channel ROI, follows the shared filters and expands channel details', async ({ page }) => {
       await offline(page)
       await signIn(page)

@@ -23,25 +23,25 @@ The production app's anonymous `city_summary` RPC returned public enablement and
 
 ## Verified Codex telemetry summary
 
-The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 17:33 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
+The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 20:05 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
 
 | Measure | Recorded total |
 | --- | --- |
-| Codex sessions | 176 |
-| Active Codex execution time | 23.69 hours (1,421.7 minutes) |
-| Turns | 273 |
-| Assistant responses | 842 |
-| Total tokens | 624,506,361 |
-| Input tokens | 622,021,794 |
-| Cached input tokens | 606,082,692 (97.4% input cache hit) |
-| Output tokens | 2,484,567 |
-| Reasoning output tokens | 459,362 |
+| Codex sessions | 182 |
+| Active Codex execution time | 24.16 hours (1,449.6 minutes) |
+| Turns | 279 |
+| Assistant responses | 865 |
+| Total tokens | 633,783,444 |
+| Input tokens | 631,249,422 |
+| Cached input tokens | 614,987,658 (97.4% input cache hit) |
+| Output tokens | 2,534,022 |
+| Reasoning output tokens | 467,322 |
 
 ### Models and reasoning effort breakdown
 
 | Model and effort | Sessions |
 | --- | ---: |
-| `gpt-6.2-sol (medium)` | 153 |
+| `gpt-6.2-sol (medium)` | 159 |
 | `gpt-6.2-sol (low)` | 11 |
 | `gpt-6.3-astra (medium)` | 10 |
 | `gpt-6.2-astra (medium)` | 1 |
@@ -51,8 +51,8 @@ The figures come from the pre-extracted Codex session telemetry. The first and l
 
 | Recorded tool | Calls | Role in the workflow |
 | --- | ---: | --- |
-| `exec` | 5,244 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
-| `wait` | 1,126 | Collected results from longer-running commands. |
+| `exec` | 5,372 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
+| `wait` | 1,157 | Collected results from longer-running commands. |
 | `wait_agent` | 103 | Waited for delegated implementation, design, or review results. |
 | `send_message` | 74 | Shared evidence and findings between delegated sessions. |
 | `followup_task` | 11 | Requested targeted revisions and verification. |
@@ -99,7 +99,7 @@ Zero indicates a date with no sessions in this telemetry export. The engineering
 | 2026-12-26 | 36 |
 | 2026-12-27 | 15 |
 | 2026-12-28 | 19 |
-| 2026-12-29 | 30 |
+| 2026-12-29 | 36 |
 
 ## Eight-stage lifecycle coverage
 
@@ -134,6 +134,10 @@ The Dec 26–29 entries reference Git commits or recorded local verification. Ea
 
 - Added Airbnb-style progressive map pins. Non-overlapping price pills are capped at 4 per area and 40 per viewport at city zoom, 8 per area and 60 per viewport at neighborhood zoom, and 100 per viewport at street zoom. Remaining listings render as dots in a GPU-rendered WebGL `circle` layer. Hovering over a dot promotes it to a price pill, and clicking selects the listing. Verified with typecheck, build, 8 unit tests, 3 Playwright checks, and a Chromium smoke check. [Map](src/discover/DiscoveryMap.tsx) · [Pin layout](src/discover/mapPins.ts) · [Pin tests](src/discover/mapPins.test.ts)
 - Updated `/hunt`, `/hunt/new`, and `/hunt/:id` to a solid `#ffffff` canvas with matching white cards and dialogs, light slate inset cost summaries, stronger input borders, and preserved brand accents. Verified with typecheck, build, cost unit tests, and 4 focused Playwright checks across 390 px and 1440 px viewports. [Hunt styles](src/hunt/hunt.css) · [Dialog styles](src/hunt/manual-lead-modal.css) · [Playwright](tests/hunt/hunt-ui.spec.ts) · [UI design](design.md)
+- Re-imported Pune OpenStreetMap POIs with `import-pois.ts`. The importer fetched all 24 Overpass slices across six categories and imported 1,404 POIs into production Supabase. Pune Nearby Essentials listing coverage rose from 39.3% (17/90 localities covered) to **99.7%** (3,266/3,277 listings across 89/90 localities). All six cities now have 97.7%–100% listing coverage. [POI importer](scripts/import-pois.ts)
+- Fixed false `rent_unconfirmed` holds by excluding furniture resale prices and prioritizing a single explicit `Rent:` amount. In Waterwoods, the parser now picks up ₹21,750 rent alongside a separate 30K furniture resale price. All 1,003 ingest unit tests passed, and replay found zero false positives. Deployed `ingest-poll` and `chrome-push`, then ran live `recheck_pending_ingest`. It scanned 695 requests, **published 7**, and recorded zero failures. [Commit `c0839ff`](https://github.com/lightninGod100/GharJanaHai/commit/c0839ff) · [Normalizer](supabase/functions/_shared/ingest/normalize.ts) · [Unit tests](tests/ingest/curation-reduction.unit.test.ts)
+- Added a **Refresh data** button beside the freshness pill on `/analytics`. The dev-only `dev_refresh_analytics()` RPC shares the hourly cron lock and sets a 60-second `statement_timeout`. The button reloads the snapshot, Pipeline Health Alerts, Capture Pushes, Automated Polls, and Channel ROI. All 16 Playwright tests passed. [Refresh RPC](supabase/migrations/20261229110000_dev_refresh_analytics_rpc.sql) · [Timeout](supabase/migrations/20261229120000_dev_refresh_analytics_timeout.sql) · [Dashboard](src/analytics/Dashboard.tsx)
+- Polished the Honest charges section in Post a Room. Monthly rent, Maintenance, Security deposit, One-time setup, and Brokerage start empty with `placeholder="0"` and accept only digits (`0–9`). Removed the `Not quoted` and `₹0` pills. Users can edit the brokerage amount, and the server sets `is_broker`. All 13 Playwright tests and the local Postgres brokerage test passed. [Brokerage migration](supabase/migrations/20261229130000_publish_room_allow_brokerage_amount.sql) · [Post a Room](src/post/PostRoom.tsx)
 
 ### 2026-12-28 · Ingest corrections, photo coverage, and recovery states
 
@@ -758,7 +762,7 @@ Verification performed: Codex checked all 27 approved requirement IDs against bo
 
 ## Complete chronological Codex session ledger
 
-All 176 sessions appear in start-time order (IST). Active time is shown as minutes and seconds. Tool counts are per session. Task text uses sanitized telemetry excerpts or verified task descriptions. An ellipsis indicates a truncated source excerpt, and rows marked **Task omitted by source truncation** contain only a generic instruction fragment.
+All 182 sessions appear in start-time order (IST). Active time is shown as minutes and seconds. Tool counts are per session. Task text uses sanitized telemetry excerpts or verified task descriptions. An ellipsis indicates a truncated source excerpt, and rows marked **Task omitted by source truncation** contain only a generic instruction fragment.
 
 | # | Start (IST) | Active | Model & Effort | Turns / Msgs | Tokens (Total / Out / Reason) | Tools | Task Summary |
 | ---: | --- | ---: | --- | ---: | ---: | --- | --- |
@@ -938,3 +942,9 @@ All 176 sessions appear in start-time order (IST). Active time is shown as minut
 | 174 | 2026-12-29 15:58 | 0:49 | `gpt-6.2-sol (medium)` | 1 / 1 | 251,169 / 1,416 / 0 | `exec` ×6 | Task omitted by source truncation |
 | 175 | 2026-12-29 16:03 | 11:27 | `gpt-6.2-sol (medium)` | 1 / 4 | 4,723,013 / 16,846 / 2,070 | `exec` ×44 | Task omitted by source truncation |
 | 176 | 2026-12-29 17:33 | 2:01 | `gpt-6.2-sol (medium)` | 1 / 3 | 639,994 / 2,727 / 104 | `exec` ×11, `wait` ×1 | Task omitted by source truncation |
+| 177 | 2026-12-29 18:16 | 1:28 | `gpt-6.2-sol (medium)` | 1 / 3 | 235,977 / 3,611 / 132 | `exec` ×6 | Task omitted by source truncation |
+| 178 | 2026-12-29 18:40 | 6:29 | `gpt-6.2-sol (medium)` | 1 / 4 | 1,487,349 / 12,046 / 3,149 | `exec` ×24 | Task omitted by source truncation |
+| 179 | 2026-12-29 19:11 | 6:22 | `gpt-6.2-sol (medium)` | 1 / 5 | 2,098,927 / 11,472 / 1,653 | `exec` ×27, `wait` ×4 | Task omitted by source truncation |
+| 180 | 2026-12-29 19:24 | 1:53 | `gpt-6.2-sol (medium)` | 1 / 3 | 361,283 / 2,902 / 355 | `exec` ×10 | Task omitted by source truncation |
+| 181 | 2026-12-29 19:53 | 6:01 | `gpt-6.2-sol (medium)` | 1 / 4 | 2,131,289 / 12,117 / 1,621 | `exec` ×26, `wait` ×7 | Task omitted by source truncation |
+| 182 | 2026-12-29 20:05 | 5:45 | `gpt-6.2-sol (medium)` | 1 / 4 | 2,962,258 / 7,307 / 1,050 | `exec` ×35, `wait` ×20 | Task omitted by source truncation |

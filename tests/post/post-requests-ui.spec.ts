@@ -91,13 +91,52 @@ for (const width of [1440,390]) {
       await page.getByLabel('Locality',{exact:true}).selectOption({label:'Baner'})
       await expect(page.locator('.c2-plaque h3')).toHaveText(room.title)
       await page.getByRole('button',{name:/Continue to Honest charges/}).click()
-      await page.getByLabel('Monthly rent (per room)', {exact:true}).fill('14500')
-      await expect(page.locator('.c2-receipt')).toContainText('₹14,500')
+      for (const label of ['Monthly rent (per room)', 'Maintenance', 'Security deposit', 'One-time setup', 'Brokerage']) {
+        const input = page.getByRole('textbox', {name: label, exact: true})
+        await expect(input).toHaveValue('')
+        await expect(input).toHaveAttribute('placeholder', '0')
+        await expect(input).toHaveAttribute('inputmode', 'numeric')
+        await expect(input).toHaveAttribute('pattern', '[0-9]*')
+        await input.pressSequentially('1abc2e-+.3')
+        await expect(input).toHaveValue('123')
+        await input.fill('abc12e-3.456789+0')
+        await expect(input).toHaveValue('123456789')
+        await input.clear()
+      }
+      await expect(page.getByRole('button', {name: 'Not quoted', exact: true})).toHaveCount(0)
+      await expect(page.getByRole('button', {name: '₹0', exact: true})).toHaveCount(0)
+      await expect(page.getByRole('button', {name: 'Amount', exact: true})).toHaveCount(1)
+      await expect(page.locator('.c2-progress')).toHaveText('2/4 ready')
+      await page.getByRole('button',{name:/Submit room for review/}).click()
+      await expect(page.getByRole('status')).toHaveText(/Check the monthly rent/)
+      const rentInput = page.getByRole('textbox', {name: 'Monthly rent (per room)', exact: true})
+      await rentInput.pressSequentially('0')
+      await page.getByRole('button',{name:/Submit room for review/}).click()
+      await expect(page.getByRole('status')).toHaveText(/Check the monthly rent/)
+      const brokerage = width === 1440 ? 2500 : 0
+      const receipt = page.locator('.c2-receipt')
+      if (brokerage > 0) await page.getByLabel('Brokerage', {exact: true}).fill(String(brokerage))
+      const brokerageLabel = brokerage > 0 ? '₹2,500' : '₹0'
+      const brokerageTotal = receipt.getByText('Brokerage', {exact: true}).locator('..').locator('strong')
+      await expect(brokerageTotal).toHaveText(brokerageLabel)
+      if (brokerage === 0) await expect(brokerageTotal).toHaveClass('c2-green')
+      await expect(page.locator('.c2-sub')).toContainText(brokerageLabel + ' brokerage')
+      await rentInput.fill('14500')
+      await expect(receipt.locator('strong').first()).toHaveText('₹14,500')
+      await expect(receipt.locator('strong').nth(1)).toHaveText(brokerage > 0 ? '₹17,000' : '₹14,500')
       const maintenance = page.locator('.c2-lrow').filter({hasText:'Maintenance'})
+      await expect(maintenance.getByRole('button',{name:'Amount',exact:true})).toHaveAttribute('aria-pressed', 'true')
+      await maintenance.getByRole('button',{name:'Included',exact:true}).click()
+      await expect(page.getByRole('textbox', {name: 'Maintenance', exact: true})).toHaveCount(0)
       await maintenance.getByRole('button',{name:'Amount',exact:true}).click()
-      await page.getByLabel('Maintenance',{exact:true}).fill('1500')
-      await expect(page.locator('.c2-receipt strong').first()).toHaveText('₹16,000')
+      const maintenanceAmount = width === 1440 ? 1500 : 0
+      if (maintenanceAmount > 0) await page.getByLabel('Maintenance',{exact:true}).fill(String(maintenanceAmount))
+      await page.getByLabel('One-time setup', {exact: true}).pressSequentially('0')
+      await expect(receipt.locator('strong').first()).toHaveText(maintenanceAmount > 0 ? '₹16,000' : '₹14,500')
+      await expect(receipt.locator('strong').nth(1)).toHaveText(brokerage > 0 ? '₹18,500' : '₹14,500')
       await tab('III Location & pin').click()
+      await expect(page.getByRole('group',{name:'Room listing'}).getByRole('button',{name:/Honest charges/}))
+        .toContainText(brokerageLabel + ' brokerage')
       await page.getByRole('button',{name:'Open map pin picker'}).click()
       const map = page.getByRole('region',{name:'Pin placement map'})
       await expect(map).toBeVisible()
@@ -140,7 +179,18 @@ for (const width of [1440,390]) {
       await expect(thumbnails).toHaveCount(4)
       await consent.check()
       await clean()
-      await page.route('**/rest/v1/rpc/publish_room',route=>route.fulfill({json:{id:room.id}}))
+      await page.route('**/rest/v1/rpc/publish_room',route=>{
+        expect(route.request().postDataJSON().p_review.charges).toEqual([
+          expect.objectContaining({type:'rent',state:'amount',amount_inr:14500,due:'monthly'}),
+          expect.objectContaining({type:'maintenance',state:maintenanceAmount > 0 ? 'amount' : 'zero',
+            amount_inr:maintenanceAmount || null,due:'monthly'}),
+          expect.objectContaining({type:'deposit',state:'zero',amount_inr:null,due:'signing'}),
+          expect.objectContaining({type:'setup',state:'zero',amount_inr:null,due:'signing'}),
+          expect.objectContaining({type:'brokerage',state:brokerage > 0 ? 'amount' : 'zero',
+            amount_inr:brokerage || null,due:'signing'}),
+        ])
+        return route.fulfill({json:{id:room.id}})
+      })
       const positions: string[] = []
       await page.route('**/functions/v1/tenant-media',async route=>{
         const request=route.request()
@@ -283,7 +333,7 @@ for (const width of [1440,390]) {
     })
 
     test('empty workspace and route regressions', async ({page}) => {
-      await session(page, [])
+      await session(page, [], {homepage_testimonials: [], homepage_listings: []})
       const clean = monitor(page)
       for (const [route, selector] of [['/requests','.state-card a[href="/post"]'],['/','h1'],['/explore','.feed .empty'],['/hunt','.state-card'],['/import','h1']]) {
         await page.goto(route!)

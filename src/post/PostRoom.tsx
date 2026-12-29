@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link, NavLink, useSearchParams } from 'react-router-dom'
 import { loadTenantLocalities, myListings, publishRoom, type ContactChannel } from '../connect/data'
 import { extractDraft, loadDraft, saveDraft, type Draft } from '../import/data'
-import { calculateCosts, type Charge, type ChargeType } from '../domain/costs'
+import { calculateCosts, chargeAmount, type Charge, type ChargeType } from '../domain/costs'
 import { formatMoney } from '../discover/catalog'
 import { uploadRoomPhoto } from './RoomPhoto'
 
@@ -15,12 +15,17 @@ import './post-room.css'
 
 const MAX_PHOTOS=4
 const HuntMap=lazyMap(()=>import('../hunt/HuntMap'), <p role="status">Loading map…</p>)
+const chargeFields = [
+  {type:'rent', label:'Monthly rent (per room)', due:'monthly'},
+  {type:'maintenance', label:'Maintenance', due:'monthly'},
+  {type:'deposit', label:'Security deposit', due:'signing'},
+  {type:'setup', label:'One-time setup', due:'signing'},
+  {type:'brokerage', label:'Brokerage', due:'signing'},
+] as const
 const charge=(type:ChargeType, amount:number|null, due:Charge['due']):Charge=>({
   type,state:amount===null?'unknown':amount===0?'zero':'amount',amount_inr:amount===0?null:amount,due,
   multiplier_months:null,multiplier_basis:null,first_payment_at_signing:due==='monthly'?true:null,
 })
-const value=(amount:string)=>amount===''?null:Number(amount)
-
 const validInteger=(amount:number|null,min:number,max:number)=>
   amount!==null && Number.isInteger(amount) && amount>=min && amount<=max
 
@@ -32,10 +37,10 @@ export function PostRoom({owner}:{owner:string}) {
   const [params]=useSearchParams()
   const spareRoom=params.get('intent')==='flatmate'
   const [title,setTitle]=useState(spareRoom?'Looking for a flatmate — ':'')
-  const [rent,setRent]=useState('')
-  const [extras,setExtras]=useState<Charge[]>(()=>[
-    charge('maintenance',null,'monthly'),charge('deposit',null,'signing'),charge('setup',null,'signing'),
-  ])
+  const [amounts,setAmounts]=useState<Record<ChargeType,string>>({
+    rent:'',maintenance:'',deposit:'',setup:'',brokerage:'',
+  })
+  const [maintenanceIncluded,setMaintenanceIncluded]=useState(false)
   const [photos,setPhotos]=useState<{file:File;url:string}[]>([])
   const photoPreviewUrl=photos[0]?.url
   const previewUrls=useRef(new Set<string>())
@@ -111,14 +116,22 @@ export function PostRoom({owner}:{owner:string}) {
       }
       setSource(filled)
       if(review.title) setTitle(review.title)
-      const amounts=review.charges ?? []
-      const monthly=amounts.find(c=>c.type==='rent')?.amount_inr
-      if(review.rent_basis==='room' && typeof monthly==='number') setRent(String(monthly))
-      setExtras(current=>current.map(c=>{
-        const match=amounts.find(item=>item.type===c.type)
-        if(!match || (match.type==='deposit' && review.rent_basis!=='room' && match.amount_inr)) return c
-        return match
-      }))
+      const extractedCharges=review.charges ?? []
+      const roomRent=review.rent_basis==='room'
+        ? extractedCharges.find(item=>item.type==='rent')?.amount_inr ?? null
+        : null
+      const maintenance=extractedCharges.find(item=>item.type==='maintenance')
+      if(maintenance && maintenance.state!=='unknown') setMaintenanceIncluded(maintenance.state==='included')
+      setAmounts(current=>{
+        const next={...current}
+        if(roomRent!==null) next.rent=String(roomRent)
+        for(const item of extractedCharges) {
+          if(item.type==='rent' || (item.type==='deposit' && review.rent_basis!=='room' && item.state==='amount')) continue
+          const amount=chargeAmount(item,roomRent,'room')
+          if(amount!==null) next[item.type]=String(amount)
+        }
+        return next
+      })
       const match=localities.data?.find(item=>item.name.toLowerCase()===(review.locality ?? '').toLowerCase())
       if(match) chooseLocality(match.id)
       setNotice('Autofill ready. Review the costs and confirm a Pune pin.')
@@ -127,14 +140,21 @@ export function PostRoom({owner}:{owner:string}) {
     } finally {setWorking(false)}
   }
 
-  const charges=[charge('rent',value(rent),'monthly'),...extras,charge('brokerage',0,'signing')]
+  const rent=amounts.rent===''?null:Number(amounts.rent)
+  const charges=chargeFields.map(({type,due})=>{
+    const entry=charge(type,type==='rent'?rent:Number(amounts[type]),due)
+    return type==='maintenance' && maintenanceIncluded
+      ? {...entry,state:'included' as const,amount_inr:null}
+      : entry
+  })
   const costs=calculateCosts(charges,'room')
+  const hasRent=validInteger(rent,1,999999999)
+  const brokerage=Number(amounts.brokerage)
+  const brokerageDisplay=formatMoney(brokerage)
+  const brokerageClass=brokerage===0 ? 'c2-green' : undefined
+  const brokerageSummary=<span className={brokerageClass}>{brokerageDisplay} brokerage</span>
   const precisionLabel=precision==='approx_area'?'Approximate area':'Exact society'
   const channelDisplay={telegram:'Telegram',whatsapp:'Messaging app',linkedin:'LinkedIn',instagram:'Instagram'}[channel]
-  const chargeLabels={maintenance:'Maintenance',deposit:'Security deposit',setup:'One-time setup'} as const
-  function editCharge(index:number,change:Partial<Charge>) {
-    setExtras(current=>current.map((item,i)=>i===index?{...item,...change,multiplier_months:null,multiplier_basis:null}:item))
-  }
   async function submitRoom() {
     if(working || submitting.current || submitted || (photos.length > 0 && !consent)) return
     setNotice('')
@@ -176,8 +196,8 @@ export function PostRoom({owner}:{owner:string}) {
   const disabled = working || submitted
 
   const roomReady = Boolean(title.trim() && locality && (!bhk || validInteger(Number(bhk), 1, 10)))
-  const costReady = validInteger(Number(rent), 1, 999999999) && extras.every(item =>
-    item.state !== 'amount' || item.multiplier_months !== null || validInteger(item.amount_inr, 0, 999999999),
+  const costReady = hasRent && charges.every(({state,amount_inr}) =>
+    state!=='amount' || validInteger(amount_inr,0,999999999),
   )
   const pinReady = Boolean(pin && pin[0] >= 73.59 && pin[0] <= 74.16 && pin[1] >= 18.35 && pin[1] <= 18.76)
   const photoReady = photos.length === 0 || consent
@@ -198,9 +218,9 @@ export function PostRoom({owner}:{owner:string}) {
     {
       num: 'II',
       title: 'Honest charges',
-      summary: rent
-        ? `${formatMoney(Number(rent))} rent · ${formatMoney(costs.monthly.amount)} ${costs.monthly.complete ? 'all-in/mo' : 'known/mo'}`
-        : 'Monthly rent, maintenance, deposit & ₹0 brokerage',
+      summary: <>{hasRent
+        ? `${formatMoney(Number(rent))} rent · ${formatMoney(costs.monthly.amount)} ${costs.monthly.complete ? 'all-in/mo' : 'known/mo'} · `
+        : 'Monthly rent, maintenance, deposit & '}{brokerageSummary}</>,
       done: costReady,
       optional: false,
     },
@@ -267,7 +287,7 @@ export function PostRoom({owner}:{owner:string}) {
           <div>
             <p className="c2-eyebrow">{spareRoom ? 'OCCUPIED FLAT · PUNE' : 'TENANT WORKSPACE · PUNE'}</p>
             <h1>{spareRoom ? 'Post a spare room' : 'Post a room'}</h1>
-            <p className="c2-sub">One calm chapter at a time. ₹0 brokerage, honest costs upfront, private intro approvals.</p>
+            <p className="c2-sub">One calm chapter at a time. {brokerageSummary}, honest costs upfront, private intro approvals.</p>
           </div>
 
           <div className="c2-head-right">
@@ -375,57 +395,38 @@ export function PostRoom({owner}:{owner:string}) {
 
                       {idx === 1 && (
                         <div className="c2-ledger">
-                          <div className="c2-lrow">
-                            <label htmlFor="c2-rent">Monthly rent (per room)</label>
-                            <div className="c2-underline-in">
-                              <span>₹</span>
-                              <input id="c2-rent" type="number" min="1" max="999999999" step="1" placeholder="14500" value={rent} onChange={(e) => setRent(e.target.value)} />
-                            </div>
-                          </div>
-                          {extras.map((item, i) => {
-                            const label = chargeLabels[item.type as keyof typeof chargeLabels] ?? item.type
-                            const states: Charge['state'][] = item.type === 'maintenance' || item.state === 'included' ? ['amount', 'included', 'zero', 'unknown'] : ['amount', 'zero', 'unknown']
+                          {chargeFields.map(({type,label}) => {
+                            const id = `c2-charge-${type}`
+                            const included = type === 'maintenance' && maintenanceIncluded
                             return (
-                              <div className="c2-lrow" key={item.type}>
+                              <div className="c2-lrow" key={type}>
                                 <div>
-                                  <label htmlFor={`c2-c-${item.type}`}>{label}</label>
-                                  <div className="c2-pills">
-                                    {states.map((st) => (
-                                      <button
-                                        key={st}
-                                        type="button"
-                                        aria-pressed={item.state === st}
-                                        onClick={() => editCharge(i, { state: st, amount_inr: st === 'amount' ? item.amount_inr : null })}
-                                      >
-                                        {st === 'amount' ? 'Amount' : st === 'included' ? 'Included' : st === 'zero' ? '₹0' : 'Not quoted'}
-                                      </button>
-                                    ))}
-                                  </div>
+                                  <label htmlFor={included ? undefined : id}>{label}</label>
+                                  {type === 'maintenance' && <div className="c2-pills" role="group" aria-label="Maintenance billing">
+                                    <button type="button" aria-pressed={!included} onClick={() => setMaintenanceIncluded(false)}>Amount</button>
+                                    <button type="button" aria-pressed={included} onClick={() => setMaintenanceIncluded(true)}>Included</button>
+                                  </div>}
                                 </div>
-                                {item.state === 'amount' ? (
+                                {!included && (
                                   <div className="c2-underline-in">
                                     <span>₹</span>
                                     <input
-                                      id={`c2-c-${item.type}`}
-                                      type="number"
-                                      min="0"
-                                      max="999999999"
-                                      step="1"
-                                      placeholder={item.multiplier_months !== null ? `${item.multiplier_months}× rent` : "0"}
-                                      value={item.amount_inr ?? ''}
-                                      onChange={(e) => editCharge(i, { amount_inr: e.target.value === '' ? null : Number(e.target.value) })}
+                                      id={id}
+                                      type="text"
+                                      inputMode="numeric"
+                                      pattern="[0-9]*"
+                                      placeholder="0"
+                                      value={amounts[type]}
+                                      onChange={(event) => {
+                                        const amount = event.target.value.replace(/\D+/g, '').slice(0, 9)
+                                        setAmounts(current => ({...current,[type]:amount}))
+                                      }}
                                     />
                                   </div>
-                                ) : (
-                                  <span className="c2-lval">{item.state === 'included' ? 'Included' : item.state === 'zero' ? '₹0' : 'Not quoted'}</span>
                                 )}
                               </div>
                             )
                           })}
-                          <div className="c2-lrow">
-                            <span>Brokerage (direct tenant)</span>
-                            <span className="c2-lval c2-green">₹0</span>
-                          </div>
                         </div>
                       )}
 
@@ -574,9 +575,9 @@ export function PostRoom({owner}:{owner:string}) {
               </div>
 
               <div className="c2-receipt">
-                <div><span>All-in monthly</span><strong>{rent ? `${costs.monthly.complete ? '' : 'Known '}${formatMoney(costs.monthly.amount)}` : '—'}</strong></div>
-                <div><span>Move-in cash</span><strong>{rent ? `${costs.signing.complete ? '' : 'Known '}${formatMoney(costs.signing.amount)}` : '—'}</strong></div>
-                <div><span>Brokerage</span><strong className="c2-green">₹0</strong></div>
+                <div><span>All-in monthly</span><strong>{hasRent ? `${costs.monthly.complete ? '' : 'Known '}${formatMoney(costs.monthly.amount)}` : '—'}</strong></div>
+                <div><span>Move-in cash</span><strong>{hasRent ? `${costs.signing.complete ? '' : 'Known '}${formatMoney(costs.signing.amount)}` : '—'}</strong></div>
+                <div><span>Brokerage</span><strong className={brokerageClass}>{brokerageDisplay}</strong></div>
                 <div><span>Contact</span><strong>Hidden until approved</strong></div>
               </div>
             </div>

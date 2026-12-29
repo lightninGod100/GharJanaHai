@@ -1,6 +1,6 @@
 import { Bone, LoadingStatus, Repeat } from '../components/Skeleton'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router-dom'
 import { useAuth } from '../auth/session'
 import { ErrorBoundary } from '../components/ErrorBoundary'
@@ -13,7 +13,13 @@ import { bucketDays, captureSource, dailyMetric, snapshotMetric, captureTime, co
   pipelineAlerts, pollDuration, relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, totalPollCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type PipelineHealth, type PollActivity, type PollCounts, type PollRun, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
 import { Card } from './Card'
 import { ChannelRoi, ChannelRoiSkeleton } from './ChannelRoi'
+import { channelRoiQueryKey } from './useChannelRoi'
 import './analytics.css'
+
+const pipelineHealthQueryKey = 'dev-pipeline-health'
+const captureActivityQueryKey = 'dev-push-batches'
+const automatedPollsQueryKey = 'dev-ingest-runs'
+const liveQueryKeys = [pipelineHealthQueryKey, captureActivityQueryKey, automatedPollsQueryKey, channelRoiQueryKey]
 
 type Row = DailyRow | TotalRow
 type Segment = 'source' | 'city'
@@ -278,7 +284,7 @@ function Engagement({ rows, totals, buckets, sessions, archived, archivedAll }: 
 function PipelineHealthAlerts({ userId }: { userId: string | undefined }) {
   const now = useClock()
   const query = useQuery({
-    queryKey: ['dev-pipeline-health', userId],
+    queryKey: [pipelineHealthQueryKey, userId],
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase!.rpc('dev_pipeline_health').abortSignal(signal)
       if (error) throw error
@@ -313,7 +319,7 @@ function PipelineHealthAlerts({ userId }: { userId: string | undefined }) {
 
 function useCaptureActivity(userId: string | undefined) {
   return useQuery({
-    queryKey: ['dev-push-batches', userId],
+    queryKey: [captureActivityQueryKey, userId],
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase!.rpc('dev_recent_push_batches', { p_limit: 25 }).abortSignal(signal)
       if (error) throw error
@@ -328,7 +334,7 @@ function useCaptureActivity(userId: string | undefined) {
 
 function useAutomatedPolls(userId: string | undefined) {
   return useQuery({
-    queryKey: ['dev-ingest-runs', userId],
+    queryKey: [automatedPollsQueryKey, userId],
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase!.rpc('dev_recent_ingest_runs', { p_limit: 30 }).abortSignal(signal)
       if (error) throw error
@@ -648,11 +654,16 @@ function DashboardSkeleton({ activity }: { activity: ReactNode }) {
 
 export default function Dashboard() {
   const { user } = useAuth()
+  const queryClient = useQueryClient()
   const [tab, setTab] = useState<ActivityTab>('capture')
+  const [refreshing, setRefreshing] = useState(false)
+  const [refreshFailed, setRefreshFailed] = useState(false)
+  const refreshLock = useRef(false)
   const captureQuery = useCaptureActivity(user?.id)
   const pollQuery = useAutomatedPolls(user?.id)
+  const snapshotKey = ['dev-analytics', user?.id]
   const query = useQuery({
-    queryKey: ['dev-analytics', user?.id],
+    queryKey: snapshotKey,
     queryFn: async ({ signal }) => {
       const { data, error } = await supabase!.rpc('dev_analytics').abortSignal(signal)
       if (error) throw error
@@ -667,6 +678,31 @@ export default function Dashboard() {
     refetchOnWindowFocus: true,
     retry: false,
   })
+
+  async function refreshData() {
+    if (refreshLock.current || !user || !supabase) return
+    refreshLock.current = true
+    setRefreshing(true)
+    setRefreshFailed(false)
+    try {
+      const { data, error } = await supabase.rpc('dev_refresh_analytics')
+      if (error || !data) throw error ?? new Error('Refresh returned no analytics snapshot')
+
+      const liveQueries = liveQueryKeys.map(key => ({ queryKey: [key, user.id], exact: true }))
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: snapshotKey, exact: true }),
+        ...liveQueries.map(filters => queryClient.cancelQueries(filters)),
+      ])
+      queryClient.setQueryData<Snapshot>(snapshotKey, data)
+      await Promise.all(liveQueries.map(filters => queryClient.invalidateQueries(filters)))
+    } catch {
+      setRefreshFailed(true)
+    } finally {
+      refreshLock.current = false
+      setRefreshing(false)
+    }
+  }
+
   const activity = <div className="analytics-push-card">
     <RecentActivity captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} />
   </div>
@@ -681,8 +717,18 @@ export default function Dashboard() {
       </div>}
       <header className="analytics-heading">
         <div><p className="analytics-eyebrow">Dev · Analytics</p><h1>Analytics</h1></div>
-        {query.data && <Freshness timestamp={query.data.generated_at} />}
+        <div className="analytics-heading-actions">
+          {query.data && <Freshness timestamp={query.data.generated_at} />}
+          <button type="button" className="analytics-button" onClick={() => void refreshData()}
+            disabled={refreshing || !user || !supabase} aria-busy={refreshing || undefined}>
+            {refreshing ? 'Refreshing…' : 'Refresh data'}
+          </button>
+        </div>
       </header>
+      {refreshFailed && <div className="analytics-refresh-error">
+        <ErrorState size="inline" kind="inline" title="Could not refresh analytics data."
+          description="Select Refresh data to try again." />
+      </div>}
       <PipelineHealthAlerts userId={user?.id} />
       {query.data && <DashboardContent snapshot={query.data} captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} />}
       {query.isSuccess && !query.data && <p className="analytics-note">The first hourly snapshot is pending.</p>}

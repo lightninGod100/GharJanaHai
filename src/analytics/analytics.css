@@ -17,6 +17,15 @@
   gap: 16px;
 }
 .analytics-heading { margin-bottom: 24px; }
+.analytics-heading-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  max-width: 100%;
+}
+.analytics-heading-actions .analytics-button { min-inline-size: 100px; }
+.analytics-refresh-error { margin-bottom: 16px; }
 .analytics-heading h1 {
   font-family: House, Inter, "Segoe UI", sans-serif;
   font-weight: 650;
