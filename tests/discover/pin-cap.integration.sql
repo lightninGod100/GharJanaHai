@@ -8,7 +8,7 @@ select
   '30000000-0000-4000-8000-000000000001',
   'Slice 1 temporary cap test ' || number,
   extensions.st_setsrid(extensions.st_makepoint(73.731, 18.651), 4326),
-  'approx_area', true, true
+  'approx_area', true, false
 from pg_catalog.generate_series(1, 2001) as number;
 
 -- Exercise real RPC role grants, viewport filtering, result cap and independent card cursor.
