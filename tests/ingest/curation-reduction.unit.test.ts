@@ -116,6 +116,98 @@ describe('extracted rent confirmation', () => {
 
 describe('rent and property type evidence', () => {
   it.each([
+    ['Fridge rent: ₹1,500', 1500],
+    ['Washing machine rental: ₹2,000/month', 2000],
+    ['Bed resale: ₹6,000', 6000],
+    ['Mattress for sale: ₹5,000', 5000],
+    ['AC rental: ₹2,500/month', 2500],
+    ['Wifi: ₹1,200/month', 1200],
+    ['Broadband: ₹1,400/month', 1400],
+    ['Cook: ₹3,000/month', 3000],
+    ['Maid: ₹2,000/month', 2000],
+    ['Househelp: ₹3,000/month', 3000],
+    ['Domestic help: ₹4,000/month', 4000],
+    ['Electricity: ₹1,500/month', 1500],
+    ['Water: ₹1,100/month', 1100],
+    ['Gas: ₹1,200/month', 1200],
+    ['Setup: ₹10,000', 10000],
+    ['Furniture resale: ₹15,000', 15000],
+    ['Parking: ₹2,000', 2000],
+    ['Deposit: 1, 20k', 20000],
+    ['Deposit: 1,20,000', 120000],
+    ['Deposit - 1.2L', 120000],
+  ] as const)('excludes the non-rent field %s', (expense, price) => {
+    expect(sourceRentEvidence(`Rent: ₹12,667 · ${expense}`, 12667, 'room')).toEqual({ amount: 12667, ambiguous: false })
+    expect(sourceRentEvidence(expense, price, 'room').amount).toBeNull()
+  })
+
+  it.each([
+    ['Rent: ₹12,667 · Electricity: ₹400-500 Total: about ₹14,650-14,750', 12667],
+    ['Rent: ₹12,667 · Electricity: ₹1,400–1,500 · All inclusive total: ₹14,650–14,750', 12667],
+    ['Rent: ₹12,667\nMonthly total: ₹14,650', 12667],
+    ['Rent: ₹12,667\nApprox total: ₹14,650', 12667],
+    ['Rent: ₹12,000/month · first month will be just ₹6,000', 12000],
+    ['First-month rent: ₹6,000\nRegular monthly rent: ₹12,000', 12000],
+    ['Rent: ₹12,000/month · Introductory rent: ₹6,000', 12000],
+    ['1 BHK · 1200+ carpet area · Rent: ₹18,000', 18000],
+    ['1 BHK · Built-up area: 1100 sq ft · Rent: ₹18,000', 18000],
+    ['1 BHK · Super area 1200 sft · Rent: ₹18,000', 18000],
+    ['1 BHK · Lift Parking Rent 16k', 16000],
+    ['1 BHK · Covered Parking, Rent: 18k', 18000],
+    ['Rent: ₹18,000 Parking: ₹2,000', 18000],
+  ] as const)('isolates the advertised rent in %s', (source, amount) => {
+    expect(sourceRentEvidence(source, amount, 'room')).toEqual({ amount, ambiguous: false })
+    expect(safetyFlags(source)).not.toContain('multi_listing')
+  })
+
+  it.each(['Your share', 'Per person', 'My share', 'Your rent', 'Per head'])('requires an exact, category-compatible %s', label => {
+    const source = `Rent: ₹48,400 ${label}: ~₹12,100/month`
+    expect(sourceRentEvidence(source, 12100, 'room')).toEqual({ amount: 12100, ambiguous: false })
+    expect(safetyFlags(source)).not.toContain('multi_listing')
+    for (const amount of [null, 11999, 48400]) expect(sourceRentEvidence(source, amount, 'room').amount).toBeNull()
+    expect(sourceRentEvidence(source, 12100, 'flat').amount).toBeNull()
+    expect(sourceRentEvidence(`${source}\nPer head: ₹11,000`, 12100, 'room').amount).toBeNull()
+    expect(sourceRentEvidence(`${source}\nPer head: ₹12,150`, 12100, 'room').amount).toBeNull()
+  })
+
+  it('accepts an explicit share of a whole-flat total without calculating a division', () => {
+    const source = 'Flat total: ₹48,400 Per head - ₹13,000/month'
+    expect(sourceRentEvidence(source, 13000, 'room')).toEqual({ amount: 13000, ambiguous: false })
+  })
+
+  it.each([
+    ['Monthly Rent + Electricity Bill: ₹2,400/-', 2400],
+    ['Rent + Maintenance: ₹18,000', 18000],
+  ] as const)('corroborates a unique bundled rate in %s', (source, amount) => {
+    expect(sourceRentEvidence(source, amount, 'room')).toEqual({ amount, ambiguous: false })
+    expect(sourceRentEvidence(source, amount + 1000, 'room').amount).not.toBe(amount + 1000)
+    expect(sourceRentEvidence(`${source} / ₹25,000`, amount, 'room').amount).toBeNull()
+  })
+
+  it.each([
+    ['PG available · 11k / 10k', 11000, 'pg'],
+    ['Single Bed rent: 11k, Double Sharing: 10k', 10000, 'pg'],
+    ['Flat available for ₹45,000 · Rent: ₹47,000', 47000, 'flat'],
+    ['DM me your budget (₹40k - ₹1L) for matching options', 40000, 'flat'],
+    ['Villa rent: ₹5.5L', 550000, 'flat'],
+    ['1 BHK · DM for rent', 15000, 'flat'],
+    ['Private bedroom available 18000', 18000, 'room'],
+    ['Flat rent: ₹48,400', 12100, 'room'],
+    ['Parking rent: ₹16,000', 16000, 'flat'],
+    ['Daily Rent + Electricity Bill: ₹2,400/-', 2400, 'room'],
+    ['Rent + Electricity Bill: ₹2,400 per day', 2400, 'room'],
+    ['Rent: ₹12,000/month · Rent: ₹6,000/month', 12000, 'room'],
+    ['Rent: ₹12,000/month · Per person: ₹6,000 or ₹7,000', 6000, 'room'],
+    ['First month rent: ₹6,000', 6000, 'room'],
+    ['All inclusive total: ₹14,650', 14650, 'room'],
+    ['Rent: ₹12,000\nElectricity: ₹1,200\nFlat total: ₹16,000', 12000, 'room'],
+    ['Rent: ₹12,000\nAll inclusive total: ₹24,000', 12000, 'room'],
+    ['Rent: ₹12,000\nMonthly total: ₹13,000 per person', 12000, 'room'],
+  ] as const)('keeps the rent unconfirmed in %s', (source, amount, category) => {
+    expect(sourceRentEvidence(source, amount, category).amount).toBeNull()
+  })
+
+  it.each([
     ['all-in costs', 'Costs (Your Share): Rent: ₹21,500 | Deposit: ₹27,250 (1.5 months) Cook + Maid: ₹3,250 Wi-Fi (~₹500) & Electricity: Split 50/50 Total: ~₹26.5k–₹28.5k/month all-in', 21500, 'room'],
     ['seasonal electricity', "Monthly Expenses: * Rent: ₹23,500/month * Security Deposit: 2 months' rent * Electricity: ₹10/unit, as per actual monthly consumption (approximately ₹2,000/month maximum during summers and around ₹500/month during winters).", 23500, 'room'],
     ['a distance in kilometers', '1RK full furnished for rent Premier floor sector 65 gurgaon Sector 61 Society poineer park Near by Zomato office Rent: 17000/month Nera by worldmark golf Estate Urbana premium office IFSC Zomato office 2 K.m', 17000, 'flat'],

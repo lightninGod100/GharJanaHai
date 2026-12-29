@@ -54,6 +54,7 @@ export type Card = Pin & {
   vibe: 'peaceful' | 'balanced' | 'social' | null
   platform?: Platform
   source_url?: string | null
+  homepage_featured_at?: string | null
   sort_at?: string | null
   posted_at: string | null
   bumped_at: string | null
@@ -145,6 +146,7 @@ function isCard(value: unknown): value is Card {
   return isRecord(value) && typeof value.locality === 'string' &&
     Array.isArray(value.charges) && value.charges.every(isCharge) &&
     (value.thumbnail_key === null || typeof value.thumbnail_key === 'string') &&
+    (value.homepage_featured_at == null || typeof value.homepage_featured_at === 'string') &&
     (value.kind !== 'place' || (value.charges.length === 0 && value.thumbnail_key === null)) &&
     'cost_complete' in value && typeof value.cost_complete === 'boolean' &&
     'is_demo' in value && typeof value.is_demo === 'boolean' && 'is_broker' in value &&
@@ -164,12 +166,18 @@ export function isCharge(value: unknown): value is Charge {
     (value.first_payment_at_signing === null || typeof value.first_payment_at_signing === 'boolean')
 }
 
-async function request(name: 'discover' | 'listing_detail' | 'city_summary', payload: object, signal?: AbortSignal): Promise<unknown> {
+async function request(name: 'discover' | 'listing_detail' | 'city_summary' | 'homepage_listings', payload: object, signal?: AbortSignal): Promise<unknown> {
   if (!supabase) throw new Error('Set the hosted Supabase URL and publishable key to load the catalog.')
   const query = supabase.rpc(name, payload)
   const { data, error } = await (signal ? query.abortSignal(signal) : query)
   if (error) throw new Error('The catalog could not be loaded. Try again.')
   return data
+}
+
+export async function fetchHomepageListings(city: string, extent: Extent, limit: number, signal: AbortSignal): Promise<Card[]> {
+  const response = await request('homepage_listings', { p_city: city, p_extent: extent, p_limit: limit }, signal)
+  if (!Array.isArray(response) || !response.every(isCard)) throw new Error('Unexpected homepage listings response.')
+  return response
 }
 
 export async function fetchCatalog(

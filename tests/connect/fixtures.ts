@@ -23,6 +23,10 @@ export function reviewedRoom(key=randomUUID()) {
 
 export function jwt(user:Awaited<ReturnType<typeof auth>>) { return user.session.access_token }
 
+export function approveRoomPost(id: string, curator: Awaited<ReturnType<typeof auth>>) {
+  return rpc('curator_review_room_post', { p_id: id, p_decision: 'approve' }, jwt(curator))
+}
+
 export function media(token:string,id:string) {
   return fetch(`${cleanupEdge}/tenant-media`,{
     method:'POST',headers:{Authorization:`Bearer ${token}`,'Content-Type':'application/json'},

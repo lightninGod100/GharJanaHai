@@ -23,27 +23,27 @@ The production app's anonymous `city_summary` RPC returned public enablement and
 
 ## Verified Codex telemetry summary
 
-The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 11:00 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
+The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 14:35 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
 
 | Measure | Recorded total |
 | --- | --- |
-| Codex sessions | 161 |
-| Active Codex execution time | 22.13 hours (1,327.9 minutes) |
-| Turns | 258 |
-| Assistant responses | 789 |
-| Total tokens | 594,902,815 |
-| Input tokens | 592,577,066 |
-| Cached input tokens | 577,577,671 (97.5% input cache hit) |
-| Output tokens | 2,325,749 |
-| Reasoning output tokens | 439,922 |
+| Codex sessions | 168 |
+| Active Codex execution time | 23.19 hours (1,391.5 minutes) |
+| Turns | 265 |
+| Assistant responses | 818 |
+| Total tokens | 615,868,554 |
+| Input tokens | 613,436,245 |
+| Cached input tokens | 597,882,424 (97.5% input cache hit) |
+| Output tokens | 2,432,309 |
+| Reasoning output tokens | 454,002 |
 
 ### Models and reasoning effort breakdown
 
 | Model and effort | Sessions |
 | --- | ---: |
-| `gpt-6.2-sol (medium)` | 140 |
+| `gpt-6.2-sol (medium)` | 146 |
 | `gpt-6.2-sol (low)` | 11 |
-| `gpt-6.3-astra (medium)` | 8 |
+| `gpt-6.3-astra (medium)` | 9 |
 | `gpt-6.2-astra (medium)` | 1 |
 | `gpt-6.3-astra (low)` | 1 |
 
@@ -51,8 +51,8 @@ The figures come from the pre-extracted Codex session telemetry. The first and l
 
 | Recorded tool | Calls | Role in the workflow |
 | --- | ---: | --- |
-| `exec` | 4,884 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
-| `wait` | 1,077 | Collected results from longer-running commands. |
+| `exec` | 5,112 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
+| `wait` | 1,120 | Collected results from longer-running commands. |
 | `wait_agent` | 103 | Waited for delegated implementation, design, or review results. |
 | `send_message` | 74 | Shared evidence and findings between delegated sessions. |
 | `followup_task` | 11 | Requested targeted revisions and verification. |
@@ -99,7 +99,7 @@ Zero indicates a date with no sessions in this telemetry export. The engineering
 | 2026-12-26 | 36 |
 | 2026-12-27 | 15 |
 | 2026-12-28 | 19 |
-| 2026-12-29 | 15 |
+| 2026-12-29 | 22 |
 
 ## Eight-stage lifecycle coverage
 
@@ -120,6 +120,10 @@ The Dec 26–29 entries reference Git commits or recorded local verification. Ea
 
 ### 2026-12-29 · Progressive map pins, My Hunt, testimonials, and timestamped alerts
 
+- Added a curator approval gate for user posts. Submissions from `/post` and `/post-search` start in `pending_review` until curator approval. The separate **Room posts** and **Buddy posts** tabs in `/curator` show pending counts and provide Publish/Unpublish toggles, a City filter, an IST date picker, and ascending or descending date sorting. [Approval migration](supabase/migrations/20261229040000_user_post_curation_approval.sql) · [Publish toggle migration](supabase/migrations/20261229050000_curator_user_post_publish_toggle.sql) · [RoomPosts](src/curation/RoomPosts.tsx) · [BuddyPosts](src/curation/BuddyPosts.tsx) · [Queue](src/curation/Queue.tsx)
+- Enabled signed-in users to permanently delete their own posted, pending, or unpublished rooms in `/requests` and unfinished AI Import drafts in `/import`, with contact revocation and media cleanup preserved. [Owner delete migration](supabase/migrations/20261229060000_user_delete_room_and_import_draft.sql) · [Requests](src/connect/Requests.tsx) · [Import](src/import/Import.tsx)
+- Added a Homepage Feature toggle for dev and admin users to star and prioritize listings per city. The `homepage_listings` query sorts by `homepage_featured_at DESC` first, then applies the existing photo-first fallback order. [Homepage feature migration](supabase/migrations/20261229070000_dev_homepage_featured_listings.sql) · [DevFeatureHome](src/discover/DevFeatureHome.tsx) · [ExploreCard](src/discover/ExploreCard.tsx) · [ListingDetail](src/discover/ListingDetail.tsx)
+- Audited all 424 pending requests flagged `rent_unconfirmed` with Astra 6.3 Medium. Fixed `sourceRentEvidence` Priorities 1–4 covering expense, appliance, total, area, deposit-comma, parking amenity, “your share,” and bundled-cost boundaries. All 985 unit tests passed, and the read-only replay found zero false positives. Deployed `ingest-poll` and `chrome-push`, then ran live `recheck_pending_ingest`. It scanned 639 requests, **published 19 to Explore**, and recorded zero failures. [Normalizer](supabase/functions/_shared/ingest/normalize.ts) · [Unit tests](tests/ingest/curation-reduction.unit.test.ts)
 - Added user testimonial submission with 1–5 star ratings, a homepage rail for approved testimonials, and a moderation tab in `/curator`. Pipeline Health Alerts now display individual rows with timestamps. [Commit `3ac92df`](https://github.com/lightninGod100/GharJanaHai/commit/3ac92df) · [Testimonial browser spec](tests/testimonials/testimonials.spec.ts)
 - Polished the testimonial modal. Removed the post-submit thank-you view, added an inline submit spinner and a 4-second timeout that shows "Please try again.", and guarded against stale responses. Reduced the modal width by 15% to 24.5rem. [Testimonial modal](src/components/TestimonialModal.tsx) · [Modal styles](src/components/TestimonialModal.css)
 - Restored the BHK/RK tag to first priority in Explore cards, shortened "Brokerage applicable" to "Brokerage", and moved "Social media" to lowest priority. All 42 focused Vitest tests and the desktop and mobile Playwright checks passed. [Explore card](src/discover/ExploreCard.tsx) · [Vitest](src/discover/ExploreCard.test.ts) · [Playwright](tests/discover/explore.spec.ts)
@@ -916,3 +920,10 @@ All 161 sessions appear in start-time order (IST). Active time is shown as minut
 | 159 | 2026-12-29 03:23 | 1:26 | `gpt-6.2-sol (medium)` | 1 / 2 | 208,453 / 3,583 / 135 | `exec` ×5 | Refreshed the Codex Evidence Pack |
 | 160 | 2026-12-29 03:36 | 6:04 | `gpt-6.2-sol (medium)` | 1 / 4 | 1,837,899 / 13,992 / 5,307 | `exec` ×23, `wait` ×8 | Implemented Airbnb-style progressive map pins |
 | 161 | 2026-12-29 11:00 | 6:49 | `gpt-6.2-sol (medium)` | 1 / 4 | 3,206,805 / 12,852 / 2,011 | `exec` ×32, `wait` ×8 | Updated the My Hunt routes to a solid white canvas |
+| 162 | 2026-12-29 11:09 | 2:12 | `gpt-6.2-sol (medium)` | 1 / 3 | 272,173 / 5,503 / 217 | `exec` ×8 | Refreshed the Codex Evidence Pack |
+| 163 | 2026-12-29 11:15 | 12:12 | `gpt-6.2-sol (medium)` | 1 / 5 | 6,630,691 / 26,836 / 3,333 | `exec` ×52, `wait` ×11 | Added curator approval for room and buddy submissions |
+| 164 | 2026-12-29 12:15 | 10:43 | `gpt-6.2-sol (medium)` | 1 / 5 | 3,430,098 / 17,164 / 2,024 | `exec` ×45 | Added Publish/Unpublish controls and filters for user posts |
+| 165 | 2026-12-29 12:38 | 11:09 | `gpt-6.2-sol (medium)` | 1 / 2 | 1,669,799 / 11,206 / 805 | `exec` ×23, `wait` ×3 | Enabled owners to delete rooms and AI Import drafts |
+| 166 | 2026-12-29 13:38 | 9:04 | `gpt-6.2-sol (medium)` | 1 / 5 | 4,650,310 / 18,823 / 3,357 | `exec` ×39, `wait` ×13 | Added dev-only Homepage Feature controls |
+| 167 | 2026-12-29 14:12 | 8:40 | `gpt-6.3-astra (medium)` | 1 / 5 | 1,341,341 / 8,559 / 365 | `exec` ×30, `wait` ×4 | Audited pending requests flagged for unconfirmed rent |
+| 168 | 2026-12-29 14:35 | 9:37 | `gpt-6.2-sol (medium)` | 1 / 4 | 2,971,327 / 18,469 / 3,979 | `exec` ×31, `wait` ×12 | Fixed sourceRentEvidence Priorities 1–4 and verified replay |

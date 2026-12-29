@@ -8,5 +8,7 @@
 |---|---|---|
 | ErrorState | `src/components/ui/ErrorState.tsx` | Page, panel, inline · missing, crash, load, access, inline |
 | RatingStar | `src/components/ui/RatingStar.tsx` | Filled and muted stars for the testimonial picker and cards |
+| DevFeatureHome | `src/discover/DevFeatureHome.tsx` | Compact Explore control and labeled Listing Detail control |
+| PostReviewCard | `src/curation/PostReview.tsx` | Shared room and buddy review card using curator panels, chips, and buttons |
 
 - Testimonial submissions use a native dialog with a dimmed, blurred backdrop. Homepage quotes use white cards with right-aligned attribution, the Featured Homes carousel, and the Find a flatmate divider. Developer sample quotes carry a preview badge.

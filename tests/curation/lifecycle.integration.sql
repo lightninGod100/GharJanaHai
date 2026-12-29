@@ -8,6 +8,7 @@ declare
  locality constant uuid:='30000000-0000-4000-8000-000000000001';
  pg_location constant uuid:=md5('osm:node:9800000002')::uuid;
  tenant_listing uuid;
+ demo_listing uuid;
  published uuid;
  request_id uuid;
  candidate uuid;
@@ -27,8 +28,8 @@ begin
  select id,'authenticated','authenticated','s6-check-'||id||'@example.invalid','{}','{}',now(),now()
  from (values(tenant),(curator),(viewer)) u(id);
  insert into private.curator_roles(user_id) values(curator);
- perform private.import_pg_places('[{"type":"node","id":9800000002,"name":"Synthetic S6 clock PG","lng":74.07,"lat":18.72}]',true);
- perform private.import_pg_places('[{"type":"node","id":9800000002,"name":"Synthetic S6 clock PG","lng":74.07,"lat":18.72}]',true);
+ perform private.import_pg_places('[{"type":"node","id":9800000002,"name":"Synthetic S6 clock PG","lng":74.07,"lat":18.72}]',false);
+ perform private.import_pg_places('[{"type":"node","id":9800000002,"name":"Synthetic S6 clock PG","lng":74.07,"lat":18.72}]',false);
  if (select count(*) from private.properties where source_key='osm:node:9800000002')<>1
    then raise exception 'Repeating the OSM seed changed property identity'; end if;
 
@@ -38,7 +39,7 @@ begin
  source_draft:=(public.save_import(jsonb_build_object('input_kind','paste','create_key',gen_random_uuid(),
   'text','Synthetic hostel vacancy'))->>'id')::uuid;
  preview:=jsonb_build_object('title','Synthetic S6 linked PG',
-  'category','pg','property_id',pg_location,'locality_id',md5('pune:default-locality')::uuid,
+  'category','pg','property_id',pg_location,'locality_id',(select p.locality_id from private.properties p where p.id=pg_location),
   'point',jsonb_build_array(74.07,18.72),'rent_basis','bed','charges','[]'::jsonb);
  for invalid_field in select field from (values ('{"bhk":2.5}'::jsonb),('{"pg_sharing":"2"}'),
    ('{"pg_sharing":0}'),('{"available_on":"2026-02-30"}'),('{"gender":"mixed"}'),('{"no_smoking":"false"}')) v(field)
@@ -76,6 +77,8 @@ begin
   'locality_id',locality,'point',jsonb_build_array(74.07,18.72),'contact',jsonb_build_object('channel','telegram','handle','synthetic-tenant'),
   'charges','[{"type":"rent","state":"amount","amount_inr":12000,"due":"monthly","multiplier_months":null,"multiplier_basis":null,"first_payment_at_signing":true}]'::jsonb
   ))->>'id')::uuid;
+ perform set_config('request.jwt.claims',jsonb_build_object('sub',curator,'role','authenticated')::text,true);
+ perform public.curator_review_room_post(tenant_listing,'approve');
  perform set_config('request.jwt.claims',jsonb_build_object('sub',viewer,'role','authenticated')::text,true);
  report_id:=(public.report_listing(tenant_listing,'claim','Synthetic unverified ownership claim')->>'id')::uuid;
  request_id:=(public.request_contact(tenant_listing)->>'id')::uuid;
@@ -115,6 +118,12 @@ begin
   or (select count(*) from private.contact_reveal_audit where viewer_id=viewer and day=current_day)<>11
   then raise exception 'Mixed-path ledger or replay audit did not balance'; end if;
 
+ insert into private.listings(title,category,source_kind,locality_id,point,precision,state,expires_at,is_demo)
+ values('Synthetic S6 demo vacancy','room','curated',locality,extensions.st_setsrid(extensions.st_makepoint(74.07,18.72),4326),
+  'approx_area','published',now()+interval '1 day',true) returning id into demo_listing;
+ insert into private.contact_paths(listing_id,kind,verified_at,source_url)
+ values(demo_listing,'source_url',now(),'https://www.reddit.com/r/pune/comments/abcx92/demo_fixture/');
+
  -- Removing the verifying account clears the recorded verifier. The candidate
  -- must leave discovery while unrelated tenant paths and demo supply stay live.
  if public.listing_detail(jsonb_build_object('kind','vacancy','id',candidate)) is null
@@ -128,8 +137,10 @@ begin
  exception when sqlstate 'PT404' then null;
  end;
  if public.listing_detail(jsonb_build_object('kind','vacancy','id',tenant_listing)) is null
-  or public.listing_detail('{"kind":"vacancy","id":"10000000-0000-4000-8000-000000000007"}')->>'is_demo' is distinct from 'true'
-  then raise exception 'Withdrawing verification hid tenant or demo supply'; end if;
+  then raise exception 'Withdrawing verification hid tenant supply'; end if;
+ insert into private.curator_roles(user_id) values(viewer);
+ if public.listing_detail(jsonb_build_object('kind','vacancy','id',demo_listing))->>'is_demo' is distinct from 'true'
+  then raise exception 'Withdrawing verification hid demo supply from dev users'; end if;
  if (select pg_get_userbyid(relowner) from pg_class where oid='private.visible_vacancies'::regclass) is distinct from 'gjh_catalog_reader'
   or has_function_privilege('anon','private.permission_path_verified(uuid)','EXECUTE')
   or has_function_privilege('authenticated','private.permission_path_verified(uuid)','EXECUTE')

@@ -3,12 +3,13 @@ import { ErrorState } from '../components/ui/ErrorState'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { decideBuddyConnect, deleteSearchBuddy, formatBuddyBudget, mySearchBuddies, type OwnedBuddy } from '../buddies/data'
+import { buddyStateLabels, ownedBuddiesKey, decideBuddyConnect, deleteSearchBuddy, formatBuddyBudget, mySearchBuddies, type OwnedBuddy } from '../buddies/data'
 import { ListingReports } from '../curation/Queue'
+import { curatorRoomPostsOptions } from '../curation/data'
 import { RoomPhoto, uploadRoomPhoto } from '../post/RoomPhoto'
 import { calculateCosts } from '../domain/costs'
 import { fetchDetail, formatMoney } from '../discover/catalog'
-import { decideContact, manageRoom, myListings, photoOperation, photoURL, usePhotos, withdrawPhoto, type OwnedListing, type RoomRequest } from './data'
+import { decideContact, deleteMyRoom, manageRoom, myListings, photoOperation, photoURL, usePhotos, withdrawPhoto, type OwnedListing, type RoomRequest } from './data'
 import './requests.css'
 
 const labels={pending:'Pending',accepted:'Approved',declined:'Declined'}
@@ -26,9 +27,16 @@ export function Requests({owner}:{owner:string}) {
   const cache=useQueryClient()
   const key=['hunt',owner,'owned-listings']
   const query=useQuery({queryKey:key,queryFn:({signal})=>myListings(signal),staleTime:0,refetchOnWindowFocus:true,retry:false})
+  const [status,setStatus]=useState('')
   async function refresh() {
     await Promise.all([cache.invalidateQueries({queryKey:key}),cache.invalidateQueries({queryKey:['listing-photos']}),
       cache.invalidateQueries({queryKey:['public-listing']}),cache.invalidateQueries({queryKey:['public-catalog']})])
+  }
+  async function roomDeleted(id:string) {
+    await cache.cancelQueries({queryKey:key})
+    cache.setQueryData<OwnedListing[]>(key,rooms=>rooms?.filter(room=>room.id!==id))
+    setStatus('Room deleted')
+    await Promise.all([refresh(),cache.invalidateQueries({queryKey:curatorRoomPostsOptions(owner).queryKey})])
   }
   const rooms=query.data??[]
   const requests=rooms.flatMap(item=>item.requests)
@@ -49,7 +57,8 @@ export function Requests({owner}:{owner:string}) {
       </div><div className="ml-acts"><span className="btn line sm"><Bone w="90px" /></span></div>
     </div></div>
     </>}
-    {query.data && (rooms.length ? <div className="listings-grid">{rooms.map(item=><OwnedRoom key={item.id} item={item} refresh={refresh}/>)}</div> :
+    <div role="status">{status}</div>
+    {query.data && (rooms.length ? <div className="listings-grid">{rooms.map(item=><OwnedRoom key={item.id} item={item} refresh={refresh} onDeleted={roomDeleted}/>)}</div> :
       <div className="state-card"><h3>No rooms posted yet</h3><p>Post your room to start receiving private introductions.</p><Link className="btn dark" to="/post">Post a room</Link></div>)}</section>
     {!!rooms.length && <section><div className="sec-title"><h2>Incoming private intro requests</h2><span>{pending} pending · contact stays hidden until you approve</span></div>
       {requests.length ? <div className="reqs-grid">{rooms.filter(item=>item.requests.length).map(item=><section className="reqs-grid" aria-label={'Requests for '+item.title} key={item.id}>
@@ -61,7 +70,7 @@ export function Requests({owner}:{owner:string}) {
 
 function FlatSearches({owner}: {owner: string}) {
   const cache = useQueryClient()
-  const key = ['hunt', owner, 'search-buddies']
+  const key = ownedBuddiesKey(owner)
   const query = useQuery({queryKey: key, queryFn: ({signal}) => mySearchBuddies(signal), enabled: !!owner, staleTime: 0, refetchOnWindowFocus: true, retry: false})
 
   async function refresh() {
@@ -88,7 +97,7 @@ function FlatSearch({buddy, refresh}: {buddy: OwnedBuddy; refresh: () => Promise
   const action = useMutation({mutationFn: (run: () => Promise<unknown>) => run(), onSuccess: refresh})
 
   return <article className="req-card">
-    <div className="req-top"><h3>{buddy.display_name}</h3><span>{buddy.state === 'active' ? 'Active' : 'Closed'}</span></div>
+    <div className="req-top"><h3>{buddy.display_name}</h3><span>{buddyStateLabels[buddy.state]}</span></div>
     <p>{buddy.preferred_areas.join(', ')}</p>
     <p>Budget per person {formatBuddyBudget(buddy)} · Move-in {buddy.move_in}</p>
     {!!buddy.requests.length && <div>
@@ -127,16 +136,18 @@ function RequestCard({request,index,item,refresh}:{request:RoomRequest;index:num
     {decision.error && <ErrorState size="inline" kind="inline" title={decision.error.message} />}</article>
 }
 
-function OwnedRoom({item,refresh}:{item:OwnedListing;refresh:()=>Promise<void>}) {
+function OwnedRoom({item,refresh,onDeleted}:{item:OwnedListing;refresh:()=>Promise<void>;onDeleted:(id:string)=>Promise<void>}) {
+  const pendingReview=item.state==='pending_review'
   const [file,setFile]=useState<File|null>(null)
   const [consent,setConsent]=useState(false)
-  const [confirm,setConfirm]=useState<'taken'|'unpublish'|'withdraw_contact'|null>(null)
-  const action=useMutation({mutationFn:(run:()=>Promise<string>)=>run(),onSuccess:refresh})
+  const [confirm,setConfirm]=useState<'taken'|'unpublish'|'withdraw_contact'|'delete'|null>(null)
+  const action=useMutation({mutationFn:(run:()=>Promise<string>)=>run(),onSuccess:message=>
+    message==='Room deleted' ? onDeleted(item.id) : refresh()})
   const photos=usePhotos(item.is_live?[item.id]:[])
   const photo=photos.data?.[item.id]
   const detail=useQuery({queryKey:['public-listing','vacancy',item.id],queryFn:({signal})=>fetchDetail({kind:'vacancy',id:item.id},signal),enabled:item.is_live,retry:false})
   const costs=detail.data && calculateCosts(detail.data.charges,detail.data.rent_basis)
-  const actions={taken:'Mark taken',unpublish:'Unpublish',withdraw_contact:'Withdraw contact'} as const
+  const actions={taken:'Mark taken',unpublish:'Unpublish',withdraw_contact:'Withdraw contact',delete:'Delete'} as const
   async function cleanup(message:string) {
     try {await photoOperation({listing_id:item.id});return message}
     catch {return message+'. Photo cleanup can be retried.'}
@@ -145,39 +156,47 @@ function OwnedRoom({item,refresh}:{item:OwnedListing;refresh:()=>Promise<void>})
     if(!confirm) return
     const operation=confirm
     action.mutate(async()=>{
+      if(operation==='delete') {
+        await deleteMyRoom(item.id)
+        return 'Room deleted'
+      }
       await manageRoom(item.id,operation)
       setConfirm(null)
       return cleanup({taken:'Room marked taken',unpublish:'Room unpublished',withdraw_contact:'Contact withdrawn and room removed'}[operation])
     })
   }
   return <section className={'my-listing'+(item.is_live?'':' filled')} aria-label={'Manage '+item.title}>
-    <div className="ml-thumb">{photo?<img src={photoURL(photo.thumbnail_key)} alt="Room photo"/>:'No photo attached'}</div>
+    <div className="ml-thumb">{photo?<img src={photoURL(photo.thumbnail_key)} alt="Room photo"/>:pendingReview?'No public photo':'No photo attached'}</div>
     <div className="ml-info"><div className="ml-meta"><span className={'live-pill'+(item.is_live?'':' filled')}>
-      {item.is_live?'Live':item.state==='taken'?'Taken':item.state==='published'?'Expired or unavailable':'Unpublished'}</span>
+      {item.is_live?'Live':pendingReview?'Pending review':item.state==='rejected'?'Rejected':item.state==='taken'?'Taken':item.state==='published'?'Expired or unavailable':'Unpublished'}</span>
       {detail.data && <span>{detail.data.locality} · {detail.data.precision==='exact_society'?'Exact society':'Approx. area'}</span>}</div>
       <h3>{item.title}</h3>{costs && <div className="ml-costs">All-in monthly: <b>{!costs.monthly.complete && 'Known '}{formatMoney(costs.monthly.amount)}</b> · Move-in: <b>{!costs.signing.complete && 'Known '}{formatMoney(costs.signing.amount)}</b></div>}</div>
     <div className="ml-acts">{item.is_live && <Link className="btn line sm" to={'/listing/'+item.id}>View public room</Link>}
-      {item.state==='published' && <button className="btn line sm" disabled={action.isPending} onClick={()=>setConfirm('unpublish')}>Unpublish</button>}</div>
-    {confirm && <div className="manage-controls ml-confirm"><p>{actions[confirm]} for this room? Seekers will no longer see the listing.</p>
+      {(item.state==='published' || pendingReview) && <button className="btn line sm" disabled={action.isPending} onClick={()=>setConfirm('unpublish')}>Unpublish</button>}
+      <button className="btn line sm" disabled={action.isPending} onClick={()=>setConfirm('delete')}>Delete</button></div>
+    {confirm && <div className="manage-controls ml-confirm"><p>{confirm==='delete' ? 'Delete this room permanently?' :
+      `${actions[confirm]} for this room? ${pendingReview ? 'This room will be removed from the review queue.' : 'Seekers will no longer see the listing.'}`}</p>
       <div className="ml-confirm-acts"><button className="btn dark sm" disabled={action.isPending} onClick={remove}>Confirm {actions[confirm].toLowerCase()}</button>
       <button className="btn line sm" disabled={action.isPending} onClick={()=>setConfirm(null)}>Cancel</button></div></div>}
     <details className="manage-controls"><summary>Manage room and photo</summary>
-      <div className="ml-acts">{item.is_live && <button className="btn line sm" disabled={action.isPending} onClick={()=>action.mutate(async()=>{
+      <div className="ml-acts">{item.is_live && item.state==='published' && <button className="btn line sm" disabled={action.isPending} onClick={()=>action.mutate(async()=>{
         await manageRoom(item.id,'reconfirm');return 'Availability reconfirmed'
       })}>Reconfirm</button>}
-      {item.state==='published' && (['taken','withdraw_contact'] as const).map(key=><button key={key} className="btn line sm" disabled={action.isPending} onClick={()=>setConfirm(key)}>{actions[key]}</button>)}</div>
-      {item.is_live && <fieldset disabled={action.isPending}><legend>Public room photo</legend>
+      {item.state==='published' && <button className="btn line sm" disabled={action.isPending} onClick={()=>setConfirm('taken')}>{actions.taken}</button>}
+      {(item.state==='published' || pendingReview) && <button className="btn line sm" disabled={action.isPending} onClick={()=>setConfirm('withdraw_contact')}>{actions.withdraw_contact}</button>}</div>
+      {(item.is_live || pendingReview) && <fieldset disabled={action.isPending}><legend>{pendingReview?'Room photo for review':'Public room photo'}</legend>
         <RoomPhoto file={file} consent={consent} onFile={setFile} onConsent={setConsent}/>
         <div className="ml-acts"><button className="btn line sm" disabled={!file||!consent} onClick={()=>action.mutate(async()=>{
           const result=await uploadRoomPhoto(item.id,file!)
           setFile(null);setConsent(false)
-          return result?.cleanup_pending?'Public photo added. Previous photo cleanup can be retried.':'Public photo added'
-        })}>Upload public photo</button>
+          const message=pendingReview?'Photo added for review':'Public photo added'
+          return result?.cleanup_pending?message+'. Previous photo cleanup can be retried.':message
+        })}>{pendingReview?'Upload photo for review':'Upload public photo'}</button>
         {photo && <button className="btn line sm" onClick={()=>action.mutate(async()=>{
           await withdrawPhoto(item.id);return cleanup('Public photo withdrawn')
         })}>Withdraw photo</button>}</div></fieldset>}
       <button className="btn line sm" disabled={action.isPending} onClick={()=>action.mutate(()=>cleanup('Photo cleanup checked'))}>Retry photo cleanup</button></details>
     {action.error && <ErrorState size="inline" kind="inline" title={action.error.message} />}
-    {action.data && <p role="status">{action.data}</p>}
+    {action.data && action.data!=='Room deleted' && <p role="status">{action.data}</p>}
   </section>
 }

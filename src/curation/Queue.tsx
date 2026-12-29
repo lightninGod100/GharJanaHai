@@ -6,10 +6,13 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link, NavLink, useSearchParams } from 'react-router-dom'
 import { cities, findCity, type CitySlug } from '../cities'
 import { platforms, type Platform } from '../discover/catalog'
-import { curationKey, curatorTestimonialsOptions, getIncompleteIngest, getQueue, isCurator, reportOptions, resolveReport, type QueueCursor, type QueueItem, type QueueSort, type QueueStatus } from './data'
+import { curationKey, curatorBuddyPostsOptions, curatorRoomPostsOptions, curatorTestimonialsOptions, getIncompleteIngest, getQueue, isCurator, reportOptions, resolveReport, type QueueCursor, type QueueItem, type QueueSort, type QueueStatus } from './data'
 import { categoryLabel, fetchedLabel, flagLabel, httpsUrl, postedLabel, rentLabel } from './presentation'
 import { ReviewDialog } from './ReviewDialog'
 import { CuratorTestimonials } from './Testimonials'
+import { RoomPosts } from './RoomPosts'
+import type { PostReviewFilters } from './PostReview'
+import { BuddyPosts } from './BuddyPosts'
 import './curation.css'
 import { ErrorState } from '../components/ui/ErrorState'
 
@@ -38,6 +41,8 @@ const tabs = {
   expired: 'Expired',
   incomplete: 'Incomplete',
   reports: 'Reports',
+  room_posts: 'Room posts',
+  buddy_posts: 'Buddy posts',
   testimonials: 'Testimonials',
 } as const
 type Tab = keyof typeof tabs
@@ -47,7 +52,9 @@ export function CuratorQueue({ owner }: { owner: string }) {
   const [params, setParams] = useSearchParams()
   const requested = params.get('status') ?? ''
   const tab = Object.hasOwn(tabs, requested) ? requested as Tab : 'pending'
-  const mainTab = tab !== 'incomplete' && tab !== 'reports' && tab !== 'testimonials'
+  const postTab = tab === 'room_posts' || tab === 'buddy_posts'
+  const submissionTab = postTab || tab === 'testimonials'
+  const mainTab = tab !== 'incomplete' && tab !== 'reports' && !submissionTab
   const issueTab = mainTab || tab === 'incomplete'
   const status: QueueStatus = mainTab ? tab : 'pending'
   const q = params.get('q') ?? ''
@@ -55,6 +62,12 @@ export function CuratorQueue({ owner }: { owner: string }) {
   const platform = Object.hasOwn(platforms, selectedPlatform) ? selectedPlatform as Platform : undefined
   const selectedCity = params.get('city')
   const city = findCity(selectedCity)?.slug
+  const date = params.get('post_date') ?? ''
+  const postFilters: PostReviewFilters = {
+    city,
+    date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : '',
+    sort: params.get('post_sort') === 'asc' ? 'asc' : 'desc',
+  }
   const flag = params.get('flag') ?? ''
   const incompleteFlag = tab === 'incomplete' && flag ? flag : undefined
   const showTest = params.get('show_test') === '1'
@@ -84,18 +97,27 @@ export function CuratorQueue({ owner }: { owner: string }) {
   })
   const reports = useQuery(reportOptions(owner, showTest, city, sort))
   const testimonials = useQuery(curatorTestimonialsOptions(owner))
+  const roomPosts = useQuery(curatorRoomPostsOptions(owner))
+  const buddyPosts = useQuery(curatorBuddyPostsOptions(owner))
   const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = queue
   const first = queue.data?.pages[0]
   const items = queue.data?.pages.flatMap(page => page.items) ?? []
   const incompleteTotal = incomplete.data?.available_cities.reduce(
     (total, entry) => total + (!city || entry.city === city ? entry.count : 0), 0,
   )
-  const counts = { ...first?.counts, incomplete: incompleteTotal, reports: reports.data?.filtered_total, testimonials: testimonials.data?.length }
+  const counts = {
+    ...first?.counts,
+    incomplete: incompleteTotal,
+    reports: reports.data?.filtered_total,
+    testimonials: testimonials.data?.length,
+    room_posts: roomPosts.data?.filter(post => post.state === 'pending_review').length,
+    buddy_posts: buddyPosts.data?.filter(post => post.state === 'pending_review').length,
+  }
   const activeFilters = !!(selectedCity || showTest || sort === 'fetched_asc' || (issueTab && flag) || (mainTab && (search || q || selectedPlatform)))
   const availableFlags = mainTab ? first?.available_flags : incomplete.data?.available_flags
   const availablePlatforms = first?.available_platforms
   const platformCounts = new Map(availablePlatforms?.map(({ platform, count }) => [platform, count]))
-  const availableCities = mainTab ? first?.available_cities
+  const availableCities = postTab ? undefined : mainTab ? first?.available_cities
     : tab === 'incomplete' ? incomplete.data?.available_cities : reports.data?.available_cities
   const cityCounts = new Map(availableCities?.map(({ city, count }) => [city, count]))
 
@@ -144,10 +166,10 @@ export function CuratorQueue({ owner }: { owner: string }) {
       <nav className="curation-tabs" aria-label="Curation status">
         {(Object.keys(tabs) as Tab[]).map(value => <button key={value} type="button"
           aria-pressed={tab === value} onClick={() => update({ status: value })}>
-          {tabs[value]} <span className={value === 'testimonials' ? 'curation-chip' : undefined}>{counts[value] ?? '\u2013'}</span>
+          {tabs[value]} <span className={['testimonials', 'room_posts', 'buddy_posts'].includes(value) ? 'curation-chip' : undefined}>{counts[value] ?? '\u2013'}</span>
         </button>)}
       </nav>
-      {tab !== 'testimonials' && <div className="curation-filters">
+      {tab !== 'testimonials' && <div className={postTab ? 'curation-filters curation-post-filters' : 'curation-filters'}>
         {mainTab && <>
           <label>Search<input type="search" value={search} placeholder="Title, locality or URL"
             onChange={event => setInput({ urlValue: q, value: event.target.value })}/></label>
@@ -168,25 +190,37 @@ export function CuratorQueue({ owner }: { owner: string }) {
             {availableCities ? `${name} (${cityCounts.get(slug) ?? 0})` : name}
           </option>)}
         </select></label>
-        {issueTab && <label>Issue<select aria-label="Issue" value={flag} onChange={event => update({ flag: event.target.value })}>
-          <option value="">All issues</option>
-          {flag && !availableFlags?.some(issue => issue.flag === flag) && <option value={flag}>
-            {flagLabel(flag)}{availableFlags ? ' (0)' : ''}
-          </option>}
-          {availableFlags?.map(issue => <option key={issue.flag} value={issue.flag}>{flagLabel(issue.flag)} ({issue.count})</option>)}
-        </select></label>}
-        <label>Sort<select aria-label="Sort" value={sort}
-          onChange={event => update({ sort: event.target.value === 'fetched_asc' ? 'fetched_asc' : '' })}>
-          <option value="fetched_desc">Newest fetched</option>
-          <option value="fetched_asc">Oldest fetched</option>
-        </select></label>
-        <label className="curation-check"><input type="checkbox" checked={showTest}
-          onChange={event => {
-            if (!event.target.checked && selection?.is_test) setSelection(null)
-            update({ show_test: event.target.checked ? '1' : '' })
-          }}/>Show test data</label>
-        {activeFilters && <button className="hunt-secondary" type="button" onClick={clear}>Clear</button>}
-        {mainTab && first && <span className="curation-count" role="status">Showing {items.length} of {first.counts.filtered_total} listings</span>}
+        {postTab ? <>
+          <label>Date<input type="date" value={postFilters.date}
+            onChange={event => update({ post_date: event.target.value })}/></label>
+          {postFilters.date && <button className="hunt-secondary" type="button"
+            onClick={() => update({ post_date: '' })}>Clear date</button>}
+          <label>Sort by date<select value={postFilters.sort}
+            onChange={event => update({ post_sort: event.target.value === 'asc' ? 'asc' : '' })}>
+            <option value="desc">Newest first</option>
+            <option value="asc">Oldest first</option>
+          </select></label>
+        </> : <>
+          {issueTab && <label>Issue<select aria-label="Issue" value={flag} onChange={event => update({ flag: event.target.value })}>
+            <option value="">All issues</option>
+            {flag && !availableFlags?.some(issue => issue.flag === flag) && <option value={flag}>
+              {flagLabel(flag)}{availableFlags ? ' (0)' : ''}
+            </option>}
+            {availableFlags?.map(issue => <option key={issue.flag} value={issue.flag}>{flagLabel(issue.flag)} ({issue.count})</option>)}
+          </select></label>}
+          <label>Sort<select aria-label="Sort" value={sort}
+            onChange={event => update({ sort: event.target.value === 'fetched_asc' ? 'fetched_asc' : '' })}>
+            <option value="fetched_desc">Newest fetched</option>
+            <option value="fetched_asc">Oldest fetched</option>
+          </select></label>
+          <label className="curation-check"><input type="checkbox" checked={showTest}
+            onChange={event => {
+              if (!event.target.checked && selection?.is_test) setSelection(null)
+              update({ show_test: event.target.checked ? '1' : '' })
+            }}/>Show test data</label>
+          {activeFilters && <button className="hunt-secondary" type="button" onClick={clear}>Clear</button>}
+          {mainTab && first && <span className="curation-count" role="status">Showing {items.length} of {first.counts.filtered_total} listings</span>}
+        </>}
       </div>}
     </div>
     {(mainTab && queue.isPending || tab === 'incomplete' && incomplete.isPending) &&
@@ -218,6 +252,8 @@ export function CuratorQueue({ owner }: { owner: string }) {
       })}
     </section>}
     {tab === 'reports' && <ListingReports owner={owner} showState includeTest={showTest} city={city} sort={sort}/>}
+    {tab === 'room_posts' && <RoomPosts owner={owner} posts={roomPosts} filters={postFilters} />}
+    {tab === 'buddy_posts' && <BuddyPosts owner={owner} posts={buddyPosts} filters={postFilters} />}
     {tab === 'testimonials' && <CuratorTestimonials owner={owner} reviews={testimonials} />}
     {selection && (showTest || !selection.is_test) && <ReviewDialog key={selection.id} owner={owner}
       item={items.find(item => item.id === selection.id) ?? selection}

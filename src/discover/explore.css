@@ -509,6 +509,6 @@ svg{flex:none}
 .card .foot{flex-wrap:wrap}
 .card .acts{max-width:100%;flex-wrap:wrap;justify-content:flex-end;margin-left:auto}
 .card .original-post{justify-content:center;width:32px;padding:0;font-size:16px}
-.card-dev-actions{display:flex;align-items:center;flex:none;max-width:100%}
+.card-dev-actions{display:flex;align-items:flex-start;gap:5px;flex:none;flex-wrap:wrap;max-width:100%}
 .card-dev-actions .dev-unpublish{justify-content:flex-start}
 @media(max-width:760px){.dev-rail{padding:0 16px 8px}}

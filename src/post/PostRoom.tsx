@@ -4,7 +4,7 @@ import { ErrorState } from '../components/ui/ErrorState'
 import { lazyMap } from '../components/lazyMap'
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { Link, NavLink, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, NavLink, useSearchParams } from 'react-router-dom'
 import { loadTenantLocalities, myListings, publishRoom, type ContactChannel } from '../connect/data'
 import { extractDraft, loadDraft, saveDraft, type Draft } from '../import/data'
 import { calculateCosts, type Charge, type ChargeType } from '../domain/costs'
@@ -63,7 +63,8 @@ export function PostRoom({owner}:{owner:string}) {
     setPhotos([photo,...photos.filter(item=>item!==photo)])
   }
   const [consent,setConsent]=useState(false)
-  const [published,setPublished]=useState('')
+  const [submitted,setSubmitted]=useState(false)
+  const submitting=useRef(false)
   const [bhk,setBhk]=useState('')
   const [locality,setLocality]=useState('')
   const [lng,setLng]=useState('')
@@ -79,7 +80,6 @@ export function PostRoom({owner}:{owner:string}) {
   const listings=useQuery({queryKey:['hunt',owner,'owned-listings'],queryFn:({signal})=>myListings(signal),staleTime:0,refetchOnWindowFocus:true,retry:false})
   const pendingRequests=listings.data?.reduce((n,room)=>n+room.requests.filter(r=>r.state==='pending').length,0) ?? 0
   const area=localities.data?.find(item=>item.id===locality)
-  const navigate=useNavigate()
   const cache=useQueryClient()
   const pin:[number,number]|null=lng.trim()&&lat.trim()&&Number.isFinite(Number(lng))&&Number.isFinite(Number(lat))
     ?[Number(lng),Number(lat)]:null
@@ -135,22 +135,19 @@ export function PostRoom({owner}:{owner:string}) {
   function editCharge(index:number,change:Partial<Charge>) {
     setExtras(current=>current.map((item,i)=>i===index?{...item,...change,multiplier_months:null,multiplier_basis:null}:item))
   }
-  async function publish() {
-    if(working || published || (photos.length > 0 && !consent)) return
+  async function submitRoom() {
+    if(working || submitting.current || submitted || (photos.length > 0 && !consent)) return
     setNotice('')
     setFormError('')
     if(!pin) {setFormError('Choose or enter a valid Pune pin.');return}
+    submitting.current=true
     setWorking(true)
     try {
       const result=await publishRoom(key,{
         title,locality_id:locality,point:pin,precision,contact:{channel,handle},
         charges,bhk:bhk?Number(bhk):null,
       })
-      setPublished(result.id)
-      await Promise.all([
-        cache.invalidateQueries({queryKey:['hunt',owner,'owned-listings']}),
-        cache.invalidateQueries({queryKey:['public-catalog']}),
-      ])
+      void cache.invalidateQueries({queryKey:['hunt',owner,'owned-listings']})
       if(photos.length) {
         let failed=0
         for(const [position,photo] of photos.entries()) {
@@ -160,19 +157,15 @@ export function PostRoom({owner}:{owner:string}) {
             failed++
           }
         }
-        await Promise.all([
-          cache.invalidateQueries({queryKey:['listing-photos']}),
-          cache.invalidateQueries({queryKey:['public-catalog']}),
-        ])
-        if(failed) {
-          setFormError(`Your room is published. ${photos.length-failed} of ${photos.length} selected photos uploaded.`)
-          return
-        }
+        if(failed) setFormError(`${photos.length-failed} of ${photos.length} selected photos uploaded. You can retry from Manage your room.`)
       }
-      navigate(`/listing/${result.id}`,{replace:true})
+      setSubmitted(true)
     } catch(error) {
-      setFormError(error instanceof Error ? error.message : 'Could not publish this room.')
-    } finally {setWorking(false)}
+      setFormError(error instanceof Error ? error.message : 'Could not submit this room.')
+    } finally {
+      submitting.current=false
+      setWorking(false)
+    }
   }
 
   const [openChapter, setOpenChapter] = useState(0)
@@ -180,7 +173,7 @@ export function PostRoom({owner}:{owner:string}) {
   const [stepNotice, setStepNotice] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
 
-  const disabled = working || !!published
+  const disabled = working || submitted
 
   const roomReady = Boolean(title.trim() && locality && (!bhk || validInteger(Number(bhk), 1, 10)))
   const costReady = validInteger(Number(rent), 1, 999999999) && extras.every(item =>
@@ -251,20 +244,20 @@ export function PostRoom({owner}:{owner:string}) {
     }
     if (!pinReady) {
       setOpenChapter(2)
-      setStepNotice('Confirm a Pune map pin in “Location & pin” to publish.')
+      setStepNotice('Confirm a Pune map pin in “Location & pin” to submit.')
       return
     }
     if (!photoReady) {
       setOpenChapter(3)
-      setStepNotice('Tick the photo permission checkbox in “Room photo” to publish.')
+      setStepNotice('Tick the photo permission checkbox in “Room photo” to submit.')
       return
     }
     if (!contactReady) {
       setOpenChapter(4)
-      setStepNotice('Add your private contact handle in “Private contact” to publish.')
+      setStepNotice('Add your private contact handle in “Private contact” to submit.')
       return
     }
-    void publish()
+    void submitRoom()
   }
 
   return (
@@ -325,7 +318,7 @@ export function PostRoom({owner}:{owner:string}) {
               onChange={(e) => setText(e.target.value)}
             />
             <div className="c2-af-acts">
-              <span>AI prefills the chapters — review everything before publishing.</span>
+              <span>AI prefills the chapters — review everything before submitting.</span>
               <button type="button" className="c2-btn-honey" disabled={disabled || !text.trim()} onClick={() => void autofill()}>
                 {working ? 'Extracting…' : 'Autofill'}
               </button>
@@ -589,12 +582,15 @@ export function PostRoom({owner}:{owner:string}) {
             </div>
 
             <button className="c2-publish" type="submit" disabled={disabled}>
-              {published ? 'Room published' : working ? 'Publishing…' : 'Publish room →'}
+              {working ? 'Submitting…' : submitted ? 'Room submitted' : 'Submit room for review →'}
             </button>
 
             {(stepNotice || notice) && <p className="c2-notice" role="status">{stepNotice || notice}</p>}
             {formError && <ErrorState size="inline" kind="inline" title={formError} />}
-            {published && <Link className="c2-btn-line c2-manage" to="/requests">Manage published room →</Link>}
+            {submitted && <>
+              <p className="c2-notice" role="status">Your room was submitted for review. It will appear on GharJanaHai once approved.</p>
+              <Link className="c2-btn-line c2-manage" to="/requests">Manage your room →</Link>
+            </>}
           </aside>
         </form>
       </div>

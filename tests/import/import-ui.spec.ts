@@ -20,6 +20,7 @@ async function localSession(page: Page) {
   const replies: Record<string,unknown> = {
     '/rest/v1/rpc/my_listings': [], '/rest/v1/rpc/list_hunt': [], '/rest/v1/rpc/list_imports': [], '/rest/v1/rpc/curation_role': true,
     '/auth/v1/user': user, '/rest/v1/rpc/tenant_localities': [], '/rest/v1/rpc/track_event': null,
+    '/rest/v1/rpc/is_dev_user': false,
     '/rest/v1/rpc/get_import': {id, input_kind:'paste', status:'reviewed', revision:1, text:'Saved text',
       review:{title:'Saved room'}, attachment_key:null, saved_lead_id:null},
   }
@@ -134,3 +135,46 @@ for (const width of [1440,390]) {
     })
   })
 }
+
+test('owner can delete recent drafts and delete a source-backed draft from its editor', async ({page}) => {
+  await localSession(page)
+  const drafts = [
+    {id,input_kind:'paste',status:'reviewed',title:'Recent room'},
+    {id:savedId,input_kind:'screenshot',status:'draft',title:'Room screenshot'},
+  ]
+  const sourceKey = 'fixture/screenshot.webp'
+  await page.route('**/rpc/list_imports', route => route.fulfill({json:drafts}))
+  await page.route('**/rpc/get_import', route => route.fulfill({json:{
+    ...drafts.find(draft => draft.id === route.request().postDataJSON().p_id), review:{}, text:'',
+    revision:1, attachment_key:sourceKey, saved_lead_id:null,
+  }}))
+  const deletedSources: string[] = []
+  await page.route('**/rpc/delete_attachment', async route => {
+    deletedSources.push(route.request().postDataJSON().p_key)
+    await route.fulfill({status:500,json:{message:'Source service unavailable'}})
+  })
+  await page.route('**/rpc/delete_import_draft', async route => {
+    const {p_draft} = route.request().postDataJSON()
+    const index = drafts.findIndex(draft => draft.id === p_draft)
+    expect(index).toBeGreaterThanOrEqual(0)
+    drafts.splice(index, 1)
+    await route.fulfill({json:{deleted:true,id:p_draft}})
+  })
+  await page.goto('/import')
+  await expect(page.locator('.import-desk')).toHaveCSS('background-color','rgb(255, 255, 255)')
+  await page.getByRole('button',{name:/Private import drafts/}).click()
+  const recent = page.locator('.draft-chip').filter({hasText:'Recent room'})
+  await recent.getByRole('button',{name:'Delete',exact:true}).click()
+  await recent.getByRole('button',{name:'Cancel',exact:true}).click()
+  await expect(recent).toBeVisible()
+  await recent.getByRole('button',{name:'Delete',exact:true}).click()
+  await recent.getByRole('button',{name:'Confirm delete'}).click()
+  await expect(recent).toHaveCount(0)
+  await page.locator('.draft-chip').filter({hasText:'Room screenshot'}).getByRole('link',{name:/Review/}).click()
+  await expect(page).toHaveURL('/import/'+savedId)
+  await page.getByRole('button',{name:'Delete draft',exact:true}).click()
+  await page.getByRole('button',{name:'Confirm delete'}).click()
+  await expect(page).toHaveURL('/import')
+  await expect(page.getByRole('button',{name:/Private import drafts/})).toHaveCount(0)
+  expect(deletedSources).toEqual([sourceKey])
+})

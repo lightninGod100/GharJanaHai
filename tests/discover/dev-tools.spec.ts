@@ -18,6 +18,7 @@ for (const width of [390, 1440]) {
     await expect(page).toHaveURL(/\/explore$/)
     await expect(page.getByRole('group', { name: 'Dev filters' })).toHaveCount(0)
     await expect(page.getByRole('button', { name: 'Delete listing' })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /feature(d)? on homepage/i })).toHaveCount(0)
     expect(roleRequests).toHaveLength(0)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
   })

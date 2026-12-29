@@ -12,6 +12,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useIsDev } from '../auth/useIsDev'
 import { DevUnpublish } from './DevUnpublish'
+import { DevFeatureHome } from './DevFeatureHome'
 import { SaveListing } from '../hunt/SaveListing'
 import { Contact } from '../connect/Contact'
 import { PublicActions } from '../curation/PublicActions'
@@ -147,6 +148,7 @@ function DetailBody({l,close,confirmed,photo}:{l:Detail;close?:()=>void;confirme
     catch{setToast('Copy this link: '+new URL(path,location.origin).href)}
   }}><I name="share"/><span className="lbl">Share</span></button>
   const save=<SaveListing source={{id:l.id,kind:l.kind}} variant="tbtn"/>
+  const feature=isDev&&confirmed&&l.kind==='vacancy'&&<DevFeatureHome card={l}/>
   const source=href&&<a className="fullbtn" href={href} {...external} onClick={()=>trackOutbound(l)}>{sourceLabel} ↗</a>
   const full=<a className="tbtn" href={path} {...external} aria-label="Open full page"><I name="ext"/><span className="lbl">Open full page</span></a>
   const r=receiptFor(l)
@@ -157,12 +159,12 @@ function DetailBody({l,close,confirmed,photo}:{l:Detail;close?:()=>void;confirme
     {href?<a className="btn gold" href={href} {...external} onClick={()=>trackOutbound(l)}><I name={place?'pin':'ext'}/>{sourceLabel} ↗</a>:l.contact_kind==='tenant_request'?<Contact id={l.id}/>:l.contact_kind==='poster_permission'&&!l.is_demo?<PublicActions id={l.id} thirdParty view="contact"/>:<p>Contact unavailable</p>}
     <p className="guard"><I name="lock"/><span>GharJanaHai never collects tokens or deposits. Pay only after you've seen the home.</span></p></div>
   const sections=<><EngagementStrip l={l} confirmed={confirmed}/><Freshness l={l}/><HomeReceipt listing={l} receipt={r}/><ErrorBoundary variant="inline" message="Map couldn't load right now."><DetailLocation listing={l}/></ErrorBoundary></>
-  return <>{modal&&<header className="bar"><Brand close={close}/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{full}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
+  return <>{modal&&<header className="bar"><Brand close={close}/><span className="loc">{l.locality}</span><span className="sp"/>{share}{save}{feature}{full}<button className="xbtn" aria-label="Close property details" onClick={close}>×</button></header>}
     <div id="scroller">{modal?<div className="wrap"><Head l={l} city={city}/>{devActions}<div className="hero"><Gallery key={l.id} l={l} photo={photo} modal/>{totals}</div>{sections}
     {report&&<div style={{marginTop:24}}>{report}</div>}
     <p className="endnote">Listing {l.id} · GharJanaHai · Honest rentals for {city.name}</p></div>:
     <><Navbar surface="app" /><div className="crumbbar"><Link className="backbtn" to={explorePath}><I name="back"/>Back to Explore</Link>
-    <span className="crumbs">Explore {city.name} / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':formatListingTitle(l.title)}</b></span><span className="sp"/>{source}{share}{save}</div>
+    <span className="crumbs">Explore {city.name} / {l.locality} / <b>{l.precision==='approx_area'?'Approx. area':formatListingTitle(l.title)}</b></span><span className="sp"/>{source}{share}{save}{feature}</div>
     <main className="fp"><Head l={l} city={city}/>{devActions}<div className="fp-grid"><div className="fp-main"><Gallery key={l.id} l={l} photo={photo} modal={false}/>{sections}<div style={{marginTop:28}}>{report}</div></div>
     <aside className="rail" aria-label="Receipt and contact">{totals}{contact}</aside></div>
     <SimilarListings listing={l}/></main>

@@ -31,6 +31,7 @@ export const requestContact=(listing:string,intro?:string)=>call<{id:string;stat
 export const decideContact=(id:string,decision:'accepted'|'declined')=>call('decide_contact',{p_request:id,p_decision:decision})
 export const revealContact=(listing:string)=>call<Handle>('reveal_contact',{p_listing:listing})
 export const myListings=(signal?:AbortSignal)=>call<OwnedListing[]>('my_listings',{},signal)
+export const deleteMyRoom=(id:string)=>call<{deleted:boolean;id:string}>('delete_my_room',{p_listing:id})
 export const manageRoom=(id:string,action:'taken'|'unpublish'|'reconfirm'|'withdraw_contact')=>call('manage_room',{p_listing:id,p_action:action})
 export const withdrawPhoto=(id:string)=>call('withdraw_room_photo',{p_listing:id})
 

@@ -13,7 +13,7 @@ const room = { id: owner, title: 'Balcony room in Baner', state: 'published', is
     id: String(i), state, at: '2026-12-15T12:00:00Z', intro_note: 'Could I visit on Saturday?',
   })) }
 
-async function session(page: Page, rooms = [room]) {
+async function session(page: Page, rooms = [room], overrides: Record<string, unknown> = {}) {
   const exp = Math.floor(Date.now()/1000) + 3600
   const user = { id: owner, aud: 'authenticated', role: 'authenticated' }
   const payload = Buffer.from(JSON.stringify({ sub: owner, exp })).toString('base64url')
@@ -21,9 +21,9 @@ async function session(page: Page, rooms = [room]) {
     key: 'sb-' + devRef + '-auth-token', value: { access_token: 'eyJhbGciOiJIUzI1NiJ9.' + payload + '.bG9jYWw',
       refresh_token: 'local', expires_at: exp, expires_in: 3600, token_type: 'bearer', user },
   })
-  const replies: Record<string, unknown> = { user, track_event: null, list_hunt: [], my_listings: rooms, my_search_buddies: [], tenant_localities: [
+  const replies: Record<string, unknown> = { user, is_dev_user: false, track_event: null, list_hunt: [], my_listings: rooms, my_search_buddies: [], tenant_localities: [
     { id: owner, name: 'Baner', point: [73.78,18.55] }], curation_role: false, listing_photos: {}, list_imports: [],
-    listing_detail: null, commute_context: {hubs:[], entries:{}}, list_search_buddies: [], list_reports: [], city_summary: [], discover: { cards: [], pins: [], pins_truncated: false, next_cursor: null } }
+    listing_detail: null, commute_context: {hubs:[], entries:{}}, list_search_buddies: [], list_reports: [], city_summary: [], discover: { cards: [], pins: [], pins_truncated: false, next_cursor: null }, ...overrides }
   await page.route('**/*.supabase.co/**', async route => {
     const endpoint = new URL(route.request().url()).pathname.split('/').pop()!
     expect(Object.keys(replies)).toContain(endpoint)
@@ -116,7 +116,7 @@ for (const width of [1440,390]) {
       await page.getByLabel('Room photos',{exact:true}).setInputFiles(upload)
       await expect(page.getByRole('img',{name:'Framed room preview'})).toBeVisible()
       await tab('I Room & flat').click()
-      await page.getByRole('button',{name:/Publish room/}).click()
+      await page.getByRole('button',{name:/Submit room for review/}).click()
       await expect(page.getByRole('status')).toHaveText(/photo permission checkbox/)
       const consent = page.getByLabel('I have permission to publish these photos')
       await consent.check()
@@ -152,8 +152,9 @@ for (const width of [1440,390]) {
         positions.push(String(form.get('position')))
         await route.fulfill({json:{ok:true}})
       })
-      await page.getByRole('button',{name:/Publish room/}).click()
-      await expect(page).toHaveURL(`/listing/${room.id}`)
+      await page.getByRole('button',{name:/Submit room for review/}).click()
+      await expect(page).toHaveURL(/\/post$/)
+      await expect(page.getByRole('status')).toContainText('Your room was submitted for review')
       expect(positions).toEqual(['0','1','2','3'])
       await page.goto('/post')
       await page.getByRole('navigation',{name:'Tenant workspace'}).getByRole('link',{name:/Intro Requests/}).click()
@@ -212,6 +213,75 @@ for (const width of [1440,390]) {
       await expect(section.getByText('No flat search posted yet')).toBeVisible()
       await clean()
     })
+    test('curator reviews room and buddy posts in separate tabs', async ({page}) => {
+      const created_at = '2026-12-28T10:00:00Z'
+      const roomPost = {id: 'room', title: room.title, city_slug: 'pune', city_name: 'Pune', locality: 'Baner',
+        state: 'pending_review', rent_inr: 14500, charges: [], bhk: 2, created_at, thumbnail_key: null}
+      const buddyPost = {id: 'buddy', display_name: 'Riya', city_slug: 'pune', seeker_mode: 'room_seeker',
+        state: 'pending_review', created_at, role_blurb: 'Looking near Kharadi', preferred_areas: ['Kharadi'],
+        budget_min_inr: null, budget_max_inr: 16000, move_in: 'Next month', tags: ['Near transit']}
+      await session(page, [], {
+        curation_role: true,
+        list_curation_v2: {items: [], counts: {}, available_flags: [], next_cursor: null},
+        curator_incomplete_ingest: {items: [], filtered_total: 0, available_cities: [], available_flags: []},
+        dev_listing_report_queue: {items: [], filtered_total: 0, available_cities: []},
+        curator_list_testimonials: [],
+        curator_list_room_posts: [roomPost],
+        curator_list_buddy_posts: [buddyPost],
+      })
+      await page.route('**/rest/v1/rpc/curator_review_room_post', route => {
+        expect(route.request().postDataJSON()).toEqual({p_id: 'room', p_decision: 'approve'})
+        roomPost.state = 'published'
+        return route.fulfill({status: 204})
+      })
+      await page.route('**/rest/v1/rpc/curator_review_buddy_post', route => {
+        expect(route.request().postDataJSON()).toEqual({p_id: 'buddy', p_decision: 'reject'})
+        buddyPost.state = 'rejected'
+        return route.fulfill({status: 204})
+      })
+      await page.goto('/curator?status=room_posts')
+      const roomsTab = page.getByRole('button', {name: /^Room posts/})
+      const buddiesTab = page.getByRole('button', {name: /^Buddy posts/})
+      await expect(roomsTab).toHaveText('Room posts 1')
+      await expect(buddiesTab).toHaveText('Buddy posts 1')
+      const rooms = page.getByRole('region', {name: 'Room posts'})
+      await expect(rooms).toContainText('Baner, Pune')
+      await expect(rooms.getByRole('article')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
+      await rooms.getByRole('button', {name: 'Approve & publish'}).click()
+      await expect(roomsTab).toHaveText('Room posts 0')
+      await expect(rooms).toContainText('Published')
+
+      await buddiesTab.click()
+      await expect(page).toHaveURL(/status=buddy_posts/)
+      const buddies = page.getByRole('region', {name: 'Buddy posts'})
+      await expect(buddies).toContainText('Looking for a room')
+      await expect(rooms).toHaveCount(0)
+      await buddies.getByRole('button', {name: 'Reject'}).click()
+      await expect(buddiesTab).toHaveText('Buddy posts 0')
+      await expect(buddies).toContainText('Rejected')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    })
+
+    test('owners see pending and rejected posts in Requests', async ({page}) => {
+      const pending = { ...room, title: 'Pending room', state: 'pending_review', is_live: false, requests: [] }
+      const rejected = { ...pending, id: 'rejected-room', title: 'Rejected room', state: 'rejected' }
+      const buddy = {id: 'pending-buddy', display_name: 'Pending buddy', state: 'pending_review',
+        preferred_areas: ['Baner'], budget_min_inr: 12000, budget_max_inr: null, move_in: 'Soon', requests: []}
+      await session(page, [pending, rejected], {my_search_buddies: [
+        buddy, { ...buddy, id: 'rejected-buddy', display_name: 'Rejected buddy', state: 'rejected' },
+      ]})
+      await page.goto('/requests')
+      const pendingRoom = page.getByRole('region', {name: 'Manage Pending room'})
+      const rejectedRoom = page.getByRole('region', {name: 'Manage Rejected room'})
+      await expect(pendingRoom).toContainText('Pending review')
+      await expect(pendingRoom.getByRole('button', {name: 'Unpublish', exact: true})).toBeVisible()
+      await expect(rejectedRoom.locator('.live-pill')).toHaveText('Rejected')
+      await expect(page.getByRole('button', {name: 'Reconfirm'})).toHaveCount(0)
+      const searches = page.getByRole('region', {name: 'My flat searches'})
+      await expect(searches.getByRole('article').filter({hasText: 'Pending buddy'})).toContainText('Pending review')
+      await expect(searches.getByRole('article').filter({hasText: 'Rejected buddy'}).locator('.req-top span')).toHaveText('Rejected')
+    })
+
     test('empty workspace and route regressions', async ({page}) => {
       await session(page, [])
       const clean = monitor(page)
@@ -230,3 +300,32 @@ for (const width of [1440,390]) {
     })
   })
 }
+
+test('owner can cancel or permanently delete a room in every posted state', async ({page}) => {
+  const states = ['pending_review', 'unpublished', 'published', 'rejected', 'taken']
+  let rooms = states.map((state, i) => ({
+    ...room, id: owner.slice(0, -1) + (i + 1), title: 'Delete room ' + state, state,
+    is_live: state === 'published', requests: [],
+  }))
+  await session(page, rooms)
+  await page.route('**/rpc/my_listings', route => route.fulfill({json:rooms}))
+  await page.route('**/rpc/delete_my_room', async route => {
+    const {p_listing} = route.request().postDataJSON()
+    rooms = rooms.filter(room => room.id !== p_listing)
+    await route.fulfill({json:{deleted:true,id:p_listing}})
+  })
+  await page.goto('/requests')
+  for (const state of states) {
+    const card = page.getByRole('region', {name:'Manage Delete room ' + state})
+    await card.getByRole('button', {name:'Delete',exact:true}).click()
+    await expect(card.getByText('Delete this room permanently?')).toBeVisible()
+    await card.getByRole('button', {name:'Cancel',exact:true}).click()
+    await expect(card).toBeVisible()
+    await expect(card.getByRole('button', {name:'Confirm delete'})).toHaveCount(0)
+    await card.getByRole('button', {name:'Delete',exact:true}).click()
+    await card.getByRole('button', {name:'Confirm delete'}).click()
+    await expect(card).toHaveCount(0)
+    await expect(page.getByRole('status').filter({hasText:'Room deleted'})).toBeVisible()
+  }
+  expect(rooms).toHaveLength(0)
+})

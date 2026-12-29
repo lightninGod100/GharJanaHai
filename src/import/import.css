@@ -1422,3 +1422,36 @@
 .import-desk .n2-map-box .n2-row-2 {
   padding: 12px;
 }
+
+/* ---------- Private import drafts strip ---------- */
+.drafts{margin-bottom:18px;border-radius:14px;background:var(--parchment);border:1px solid var(--line);overflow:hidden}
+.drafts-toggle{width:100%;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 16px;border:0;background:transparent;cursor:pointer;text-align:left;transition:background .15s ease}
+.drafts-toggle:hover{background:var(--linen)}
+.drafts-toggle:focus-visible{outline:2px solid var(--sienna);outline-offset:-2px}
+.drafts-lbl{display:inline-flex;align-items:center;gap:8px;font-size:12px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:var(--sienna);white-space:nowrap}
+.drafts-count{display:inline-grid;place-items:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--paper);border:1px solid var(--line);font-size:11px;font-weight:700;letter-spacing:0;color:var(--ink);font-variant-numeric:tabular-nums}
+.drafts-chev{width:18px;height:18px;flex:none;color:var(--sienna);transition:transform .18s ease}
+.drafts-toggle[aria-expanded="true"] .drafts-chev{transform:rotate(180deg)}
+.draft-list{display:flex;gap:8px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--line);min-width:0}
+.draft-chip{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 10px 6px 12px;border-radius:11px;background:var(--paper);border:1px solid var(--line);font-size:13px;max-width:100%;min-width:0}
+.draft-chip b{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;min-width:0}
+.draft-chip span{color:var(--muted);font-size:12px;white-space:nowrap}
+.draft-chip a{color:var(--sienna);font-weight:700;font-size:12.5px;white-space:nowrap}
+.draft-chip a:hover{text-decoration:underline}
+
+.import-desk .drafts {
+  --parchment: #ffffff;
+  --paper: #ffffff;
+  --linen: #f6f1e6;
+  --line: #e5dcc9;
+  --ink: #1b1814;
+  --muted: #655e52;
+  --sienna: #995116;
+}
+
+.import-desk .draft-delete-confirm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}

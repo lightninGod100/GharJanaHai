@@ -64,7 +64,7 @@ for (const width of [1440, 390]) {
     await city.selectOption('mumbai')
     await expect.poll(() => buddyCities).toContain('mumbai')
     await city.selectOption('pune')
-    const submit = page.getByRole('button', { name: width === 390 ? 'Publish' : 'Publish flat search →', exact: true })
+    const submit = page.getByRole('button', { name: width === 390 ? 'Submit' : 'Submit for review →', exact: true })
     await submit.click()
     await expect(page.getByLabel('First name & age')).toBeFocused()
     expect(submissions).toHaveLength(0)
@@ -138,7 +138,7 @@ for (const width of [1440, 390]) {
     await page.getByRole('tab', { name: 'Pune overlap peek' }).click()
     await expect(page.locator('.peek-areas .match')).toHaveText('Kharadi')
     if (width === 1440) expect(await railGeometry()).toEqual(before)
-    await page.getByRole('tab', { name: /Publish checklist/ }).click()
+    await page.getByRole('tab', { name: /Submission checklist/ }).click()
     if (width === 1440) expect(await railGeometry()).toEqual(before)
     else {
       await page.getByRole('button', { name: 'Preview card' }).click()
@@ -149,7 +149,7 @@ for (const width of [1440, 390]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
     await expect(page.locator('body')).not.toContainText(/whatsapp/i)
     await submit.click()
-    await expect(page.getByRole('heading', { name: /Your flat search is live/ })).toBeVisible()
+    await expect(page.getByRole('heading', { name: /Your flat search was submitted for review/ })).toBeVisible()
     expect(submissions).toEqual([{ p_input: {
       display_name: 'Riya, 26', city_slug: 'pune', seeker_mode: 'room_seeker', role_blurb: 'Product analyst near EON IT Park, hybrid 3 days',
       preferred_areas: ['Kharadi', 'Viman Nagar'], budget_min_inr: 12000, budget_max_inr: 15000,

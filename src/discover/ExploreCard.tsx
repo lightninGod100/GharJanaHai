@@ -7,6 +7,7 @@ import { SaveListing } from '../hunt/SaveListing'
 import { photoURL } from '../connect/data'
 import type { Commute } from '../commute/data'
 import { DevUnpublish } from './DevUnpublish'
+import { DevFeatureHome } from './DevFeatureHome'
 import { catalogPath, categories, sourceGroupLabel, formatMoney, formatCatalogDate, precisionLabel, type Card } from './catalog'
 import { NoPhotoBackdrop } from '../components/NoPhotoBackdrop'
 import { Icon } from './ExploreIcon'
@@ -86,7 +87,7 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
   ].slice(0, 3)
   return <article id={'card-'+card.id} className={['card',card.kind==='place'?'dir':'',selected?'sel':'',hovered?'hl':''].join(' ')}
     onMouseEnter={() => onHover(card.id)} onMouseLeave={() => onHover(null)} onClick={e => {
-      if (!(e.target as Element).closest('a,button,.save-control,.dev-unpublish')) onOpen(card)
+      if (!(e.target as Element).closest('a,button,.save-control,.card-dev-actions')) onOpen(card)
     }}>
     <div className="ph"><Visual card={card}/><span className="cat-tag">{categories[card.category]}</span><Heart card={card}/>
       <span className={'prec '+(card.precision==='approx_area'?'approx':'')}><i/>{precisionLabel(card)}</span></div>
@@ -100,7 +101,9 @@ export function ExploreCard({card,selected,hovered,onHover,onMap,office,commute,
       {office && <div className="commute"><Icon name="clock"/>{commute?.baseline?.car_seconds != null ? Math.round(commute.baseline.car_seconds/60)+' min drive' :
         commute?.straight_line_m != null ? (commute.straight_line_m/1000).toFixed(1)+' km straight-line' : 'Estimate unavailable'} · {office}</div>}
       <div className="foot">
-        {isDev&&card.kind==='vacancy'&&<div className="card-dev-actions"><DevUnpublish key={card.id} id={card.id} compact/></div>}
+        {isDev&&card.kind==='vacancy'&&<div className="card-dev-actions">
+          <DevUnpublish key={card.id} id={card.id} compact/><DevFeatureHome card={card} compact/>
+        </div>}
         <div className="acts">
         {sourceUrl&&<a className="act original-post" href={sourceUrl} title="Open original post" aria-label="Open original post"
           target="_blank" rel="noopener noreferrer" onClick={e=>e.stopPropagation()}>&#8599;</a>}

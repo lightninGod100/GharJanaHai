@@ -204,9 +204,21 @@
   .curation-filters label:not(:first-child) { flex: 1 1 42%; }
 }
 
+.curation-filters.curation-post-filters label { flex: 0 1 10rem; }
+.curation-post-filters input[type="date"] { box-sizing: border-box; }
+.curation-post-filters .hunt-secondary { min-height: 2.35rem; }
+@media (max-width: 560px) {
+  .curation-filters.curation-post-filters label { flex: 1 1 8rem; }
+}
+
 .curation-testimonial { display: grid; gap: .55rem; }
 .curation-testimonial p { margin: 0; }
 .curation-testimonial-comment { white-space: pre-wrap; }
+.curation-room-post, .curation-post-actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+.curation-room-post img { object-fit: cover; border-radius: .4rem; }
+.curation-room-post-details { flex: 1 1 12rem; display: grid; gap: .3rem; min-width: 0; }
+.curation-room-post-details strong { font-variant-numeric: tabular-nums; }
+.curation-post-actions button:disabled { opacity: .6; cursor: default; }
 .curation-testimonial-controls, .curation-testimonial-tag { display: flex; flex-wrap: wrap; align-items: end; gap: .55rem; }
 .curation-testimonial-controls { justify-content: space-between; }
 .curation-testimonial-tag { flex: 1 1 17rem; }

@@ -5,7 +5,7 @@ import { BuddyAvatar, BuddyModeBadge, useBuddies } from '../home/People'
 import { ErrorState } from '../components/ui/ErrorState'
 import { cities, cityConfigs, type CitySlug } from '../cities'
 import { HuntAccess } from '../hunt/Hunt'
-import { formatBuddyBudget, mySearchBuddies, postSearchBuddy, type BuddyInput, type SeekerMode } from './data'
+import { formatBuddyBudget, mySearchBuddies, ownedBuddiesKey, postSearchBuddy, type BuddyInput, type SeekerMode } from './data'
 import { puneLocalityGroups } from '../puneLocalities'
 import './post-search.css'
 
@@ -50,8 +50,8 @@ export function PostSearchAccess() {
   return <HuntAccess>{owner => <PostSearch owner={owner} />}</HuntAccess>
 }
 
-function Preview({ data, sample = false, published = false }: { data: typeof initial; sample?: boolean; published?: boolean }) {
-  return <article className={'person-sheet' + (sample ? ' is-example' : '')} aria-label={published ? 'Your published flat search' : 'Live preview of your flat search card'}>
+function Preview({ data, sample = false, submitted = false }: { data: typeof initial; sample?: boolean; submitted?: boolean }) {
+  return <article className={'person-sheet' + (sample ? ' is-example' : '')} aria-label={submitted ? 'Your submitted flat search' : 'Live preview of your flat search card'}>
     <div className="person-top"><BuddyAvatar buddy={data} inferGender={false} />
       <div className="person-id"><h3 className="person-name">{data.display_name}</h3><p className="role-line">{data.role_blurb}</p></div></div>
     <p className="buddy-meta"><BuddyModeBadge mode={data.seeker_mode} /><span>{cities[data.city_slug].name}</span></p>
@@ -59,7 +59,7 @@ function Preview({ data, sample = false, published = false }: { data: typeof ini
     <dl className="fact-pair"><div><dt>Budget / person</dt><dd>{formatBuddyBudget(data)}</dd></div><div><dt>Move-in</dt><dd>{data.move_in || '—'}</dd></div></dl>
     <ul className="traits" aria-label="Preferences">{data.tags.map(tag => <li key={tag}>{tag}</li>)}</ul>
     <div className="person-end"><span className="private-note">Phone stays private</span>
-      <span className={'people-action' + (published ? ' is-owner' : '')}>{published ? 'Your search' : 'Connect'}</span></div>
+      <span className={'people-action' + (submitted ? ' is-owner' : '')}>{submitted ? 'Your search' : 'Connect'}</span></div>
   </article>
 }
 
@@ -76,7 +76,7 @@ function PostSearch({ owner }: { owner: string }) {
   const [customTags, setCustomTags] = useState<string[]>([])
   const [tab, setTab] = useState<'check' | 'peek'>('check')
   const [attempted, setAttempted] = useState(false)
-  const [published, setPublished] = useState<{ at: Date; search: typeof initial } | null>(null)
+  const [submitted, setSubmitted] = useState<typeof initial | null>(null)
   const preview = useRef<HTMLDialogElement>(null)
   const root = useRef<HTMLDivElement>(null)
   const frame = useRef(0)
@@ -87,7 +87,7 @@ function PostSearch({ owner }: { owner: string }) {
   const allAreas = city.localities
   const corridors = city.slug === 'pune' ? puneLocalityGroups : []
   const owned = useQuery({
-    queryKey: ['hunt', owner, 'owned-buddies'],
+    queryKey: ownedBuddiesKey(owner),
     queryFn: ({ signal }) => mySearchBuddies(signal),
     staleTime: 0,
     refetchOnWindowFocus: true,
@@ -96,9 +96,8 @@ function PostSearch({ owner }: { owner: string }) {
     mutationFn: (search: typeof initial) => postSearchBuddy(search),
     onError: () => { submitting.current = false },
     onSuccess: (_, search) => {
-      void client.invalidateQueries({ queryKey: ['home', 'buddies'] })
-      void client.invalidateQueries({ queryKey: ['hunt', owner, 'owned-buddies'] })
-      setPublished({ at: new Date(), search })
+      void client.invalidateQueries({ queryKey: ownedBuddiesKey(owner) })
+      setSubmitted(search)
       cancelAnimationFrame(frame.current)
       frame.current = requestAnimationFrame(() => {
         window.scrollTo(0, 0)
@@ -136,8 +135,8 @@ function PostSearch({ owner }: { owner: string }) {
     budget_min_inr: mode === 'range' ? draft.budget_min_inr : null,
     budget_max_inr: mode === 'open' ? null : draft.budget_max_inr,
   }
-  const channel = channels.find(([value]) => value === (published?.search ?? data).contact_channel) ?? channels[0]
-  const genderLabel = genders.find(([value]) => value === (published?.search ?? data).gender)?.[1] ?? 'Any'
+  const channel = channels.find(([value]) => value === (submitted ?? data).contact_channel) ?? channels[0]
+  const genderLabel = genders.find(([value]) => value === (submitted ?? data).gender)?.[1] ?? 'Any'
   const budget = formatBuddyBudget(data)
   const badRange = data.budget_min_inr !== null && data.budget_max_inr !== null && data.budget_min_inr > data.budget_max_inr
   const badAmount = !validAmount(data.budget_min_inr) || !validAmount(data.budget_max_inr)
@@ -206,7 +205,7 @@ function PostSearch({ owner }: { owner: string }) {
     setTagQuery('')
     setCustomTags([])
     setTab('check')
-    setPublished(null)
+    setSubmitted(null)
     publish.reset()
   }
 
@@ -277,18 +276,18 @@ function PostSearch({ owner }: { owner: string }) {
           <Link to="/requests">My flat searches {owned.data && <span className="ws-badge">{owned.data.length}</span>}</Link>
         </nav>
       </div>
-      {published ? <section className="confirm-shell" aria-labelledby="confirmHeading">
-        <div className="confirm-head"><span className="confirm-badge">✓ Live in {cities[published.search.city_slug].name} · Active for 30 days</span>
-          <h2 id="confirmHeading" tabIndex={-1}>Your flat search is live on House-hunt together</h2>
-          <p>Other renters looking in your areas can now send you a short intro. Your private contact stays hidden until you accept.</p></div>
-        <div className="confirm-stage"><Preview data={published.search} published /></div>
+      {submitted ? <section className="confirm-shell" aria-labelledby="confirmHeading">
+        <div className="confirm-head"><span className="confirm-badge">Pending review</span>
+          <h2 id="confirmHeading" tabIndex={-1}>Your flat search was submitted for review</h2>
+          <p>Your post will go live on GharJanaHai once approved. Your contact stays private until you accept an intro.</p></div>
+        <div className="confirm-stage"><Preview data={submitted} submitted /></div>
         <div className="confirm-receipt">
-          <div><small>Private contact</small><strong>{channel[1]} · {published.search.contact_handle}</strong></div>
-          <div><small>Flatmate preference</small><strong>{published.search.gender === 'any' ? 'Any flatmate' : genderLabel + ' flatmates'}</strong></div>
-          <div><small>Auto-expires</small><strong>{new Date(published.at.getTime() + 30 * 86400000).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</strong></div>
+          <div><small>Private contact</small><strong>{channel[1]} · {submitted.contact_handle}</strong></div>
+          <div><small>Flatmate preference</small><strong>{submitted.gender === 'any' ? 'Any flatmate' : genderLabel + ' flatmates'}</strong></div>
+          <div><small>Active for</small><strong>21 days from approval</strong></div>
         </div>
         <div className="confirm-actions">
-          <Link className="btn dark" to={'/buddies?city=' + published.search.city_slug}>Browse searches ↗</Link>
+          <Link className="btn dark" to={'/buddies?city=' + submitted.city_slug}>Browse searches ↗</Link>
           <Link className="btn gold" to="/requests">Manage my searches</Link>
           <button type="button" className="btn line" onClick={reset}>Post another search</button>
         </div>
@@ -447,13 +446,13 @@ function PostSearch({ owner }: { owner: string }) {
                 <div className="priv-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>
                   <span>Hidden from the public page. Only shared with a co-renter after you accept their short intro on Intro Requests.</span></div>
                 <div className="priv-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
-                  <span>Active for 30 days. Manage or delete your post from <Link to="/requests">My flat searches</Link>.</span></div>
+                  <span>Active for 21 days once approved. Manage or delete your post from <Link to="/requests">My flat searches</Link>.</span></div>
               </div>
             </>)}
           </div>
 
 
-          <aside className="proof-rail" aria-label="Live card preview and publish controls">
+          <aside className="proof-rail" aria-label="Live card preview and submission controls">
             <div className="proof-stage"><div className="stage-top">
               <span className="stage-label"><span className={'live-dot' + (sample ? '' : ' is-live')}></span> Live Homepage Preview</span>
               <span className={'mode-badge' + (sample ? '' : ' is-live')}>{sample ? 'Example until you type' : 'Live draft'}</span>
@@ -469,7 +468,7 @@ function PostSearch({ owner }: { owner: string }) {
                 {(['check', 'peek'] as const).map(value => <button key={value} type="button" className="rail-tab"
                   role="tab" id={'tab-' + value} aria-controls={'panel-' + value} aria-selected={tab === value}
                   tabIndex={tab === value ? 0 : -1} onClick={() => setTab(value)}>
-                  {value === 'check' ? 'Publish checklist (' + readyCount + '/5)' : city.name + ' overlap peek'}</button>)}
+                  {value === 'check' ? 'Submission checklist (' + readyCount + '/5)' : city.name + ' overlap peek'}</button>)}
               </div>
               <div className="rail-stage">
                 <div className="rail-panel" id="panel-check" role="tabpanel" aria-labelledby="tab-check" aria-hidden={tab !== 'check'} inert={tab !== 'check'}>
@@ -494,17 +493,17 @@ function PostSearch({ owner }: { owner: string }) {
               </div>
             </div>
             <div className="cta-foot">
-              {publish.isError && <ErrorState size="inline" kind="inline" title="Could not publish your flat search. Please try again." />}
-              <button type="submit" className="btn dark lg" disabled={publish.isPending}>{publish.isPending ? 'Publishing…' : 'Publish flat search →'}</button>
-              <div className="cta-meta"><span>Active 30 days · Hidden contact</span><Link to="/requests">Manage my searches (/requests)</Link></div>
+              {publish.isError && <ErrorState size="inline" kind="inline" title="Could not submit your flat search. Please try again." />}
+              <button type="submit" className="btn dark lg" disabled={publish.isPending}>{publish.isPending ? 'Submitting…' : 'Submit for review →'}</button>
+              <div className="cta-meta"><span>21 days once approved · Private contact</span><Link to="/requests">Manage my searches (/requests)</Link></div>
             </div>
           </aside>
         </form>
         <div className="mob-dock">
           <div className="mob-dock-info"><strong>{readyCount} / 5 ready</strong>
-            <span>{publish.isError ? 'Could not publish. Try again.' : readyCount === 5 ? 'Ready to publish in ' + city.name : 'Tap Preview to inspect card'}</span></div>
+            <span>{publish.isError ? 'Could not submit. Try again.' : readyCount === 5 ? 'Ready to submit for ' + city.name : 'Tap Preview to inspect card'}</span></div>
           <button type="button" className="btn line sm" onClick={() => preview.current?.showModal()}>Preview card</button>
-          <button type="submit" form="searchForm" className="btn dark sm" disabled={publish.isPending}>{publish.isPending ? 'Publishing…' : 'Publish'}</button>
+          <button type="submit" form="searchForm" className="btn dark sm" disabled={publish.isPending}>{publish.isPending ? 'Submitting…' : 'Submit'}</button>
         </div>
         <dialog className="sheet-backdrop" ref={preview} aria-labelledby="sheetTitle"
           onClick={event => { if (event.target === event.currentTarget) preview.current?.close() }}>

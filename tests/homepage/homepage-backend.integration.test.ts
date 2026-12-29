@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createClient } from '@supabase/supabase-js'
-import { auth, jwt, reviewedRoom, rpc } from '../connect/fixtures'
+import { approveRoomPost, auth, jwt, reviewedRoom, rpc } from '../connect/fixtures'
 import { devEnv, testService } from '../import/fixtures'
 import { query } from '../waitlist/fixtures'
 
@@ -63,6 +63,7 @@ it('returns public charges and only attached thumbnails, and resolves both flatm
   room.p_review.contact.handle = handle
   const { id } = await ok('publish_room', room, owner)
   try {
+    expect((await approveRoomPost(id, await auth('CURATOR'))).status).toBe(204)
     const payload = { p_query: { extent: [74.059,18.709,74.061,18.711], category: 'room' } }
     const card = async () => (await ok('discover', payload)).cards.find((item: {id: string}) => item.id === id)
     expect(await card()).toMatchObject({ thumbnail_key: null, charges: expect.arrayContaining([expect.objectContaining({
@@ -102,6 +103,8 @@ it('limits buddy disclosure to accepted active cards and leaves control with the
   expect((await rpc('request_buddy_connect', { p_buddy: demos[0].id, p_intro: 'Hello' }, seeker)).status).toBe(404)
   const { id } = await ok('post_search_buddy', { p_input: input }, owner)
   try {
+    const review = await rpc('curator_review_buddy_post', { p_id: id, p_decision: 'approve' }, jwt(await auth('CURATOR')))
+    expect(review.status).toBe(204)
     const publicRows = await ok('list_search_buddies')
     const publicCard = publicRows.find((card: {id: string}) => card.id === id)
     expect(publicCard).toMatchObject({ is_demo: false, is_owner: false, connection_state: null })

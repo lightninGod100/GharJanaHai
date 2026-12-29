@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { auth, devRef, devURL, handle, jwt, media, point, publicBucket, reviewedRoom, rpc } from './fixtures'
+import { approveRoomPost, auth, devRef, devURL, handle, jwt, media, point, publicBucket, reviewedRoom, rpc } from './fixtures'
 import { testEdge } from '../import/fixtures'
 import { completeGoogleSignIn } from '../auth/complete-google-sign-in'
 
@@ -26,7 +26,7 @@ async function edgeRoute(page:Page,name:'extract'|'tenant-media',url:string) {
   })
 }
 
-test('S5-01 guest tenant intent resumes and reviewed paste publishes a single zero-brokerage room',async ({page})=>{
+test('S5-01 guest tenant intent resumes and reviewed paste submits a single zero-brokerage room',async ({page})=>{
   const tenant=await auth('OWNER')
   expect((await rpc('list_hunt',{},jwt(tenant))).status,'real tracker prerequisite').toBe(200)
   await edgeRoute(page,'extract',`${testEdge}/extract`)
@@ -55,12 +55,14 @@ test('S5-01 guest tenant intent resumes and reviewed paste publishes a single ze
   await page.getByLabel('Latitude',{exact:true}).fill(String(point[1]))
   await chapters.getByRole('button',{name:/Private contact/}).click()
   await page.getByLabel('Private contact handle',{exact:true}).fill(handle)
-  await page.getByRole('button',{name:/^Publish room/}).dblclick()
-  await expect(page).toHaveURL(/\/listing\/[0-9a-f-]{36}$/)
-  const id=page.url().split('/').at(-1)!
+  const response = page.waitForResponse('**/rest/v1/rpc/publish_room')
+  await page.getByRole('button',{name:/^Submit room for review/}).click()
+  const { id } = await (await response).json()
   try {
     console.log(`S5 authenticated reviewed-paste posting elapsed: ${Math.round(performance.now()-began)} ms`)
-    await expect(page.getByRole('heading',{name:title+' Kharadi',exact:true})).toBeVisible()
+    await expect(page.getByText('Your room was submitted for review.', {exact: false})).toBeVisible()
+    expect((await rpc('listing_detail',{p_ref:{kind:'vacancy',id}})).data).toBeNull()
+    expect((await approveRoomPost(id, await auth('CURATOR'))).status).toBe(204)
     const snapshot=await rpc('listing_detail',{p_ref:{kind:'vacancy',id}})
     expect(snapshot.data).toMatchObject({contact_kind:'tenant_request',point})
     expect(snapshot.data.charges).toContainEqual(expect.objectContaining({type:'brokerage',state:'zero'}))
@@ -82,6 +84,7 @@ test('S5-02 guest request resumes and acceptance is usable only by the selected 
   const ownerContext=await browser.newContext()
   const secondContext=await browser.newContext()
   try {
+    expect((await approveRoomPost(id, await auth('CURATOR'))).status).toBe(204)
     await page.goto(path)
     await page.getByRole('button',{name:'Request private intro',exact:true}).click()
     await completeGoogleSignIn(page, (await auth('OTHER')).session)
@@ -125,6 +128,7 @@ test('S5-04 explicitly authorizes compressed public thumbnails and removes them 
   expect(listing.status,`publish_room ${listing.data?.code ?? 'success'}`).toBe(200)
   const id=listing.data.id
   try {
+    expect((await approveRoomPost(id, await auth('CURATOR'))).status).toBe(204)
     await page.goto('/requests')
     const room=page.getByRole('region',{name:`Manage ${fixture.p_review.title}`})
     const original=await page.evaluate(()=>{

@@ -23,6 +23,7 @@ async function rpc<T>(name:string,args:Record<string,unknown>, signal?:AbortSign
 
 export const loadDraft=(id:string,signal?:AbortSignal)=>rpc<Draft|null>('get_import',{p_id:id},signal)
 export const listDrafts=(signal?:AbortSignal)=>rpc<DraftListItem[]>('list_imports',{},signal)
+export const deleteImportDraft=(id:string)=>rpc<{deleted:boolean;id:string}>('delete_import_draft',{p_draft:id})
 export const saveDraft=async (data:Record<string,unknown>)=>{
   const draft=await rpc<Draft|null>('save_import',{p_data:data})
   if (!draft) throw Error('This draft is no longer editable.')

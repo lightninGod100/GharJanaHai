@@ -1,8 +1,11 @@
 import { supabase } from '../supabase'
+import { queryOptions } from '@tanstack/react-query'
+import type { BuddyCard, OwnedBuddy } from '../buddies/data'
+import type { ContactChannel, OwnedListing } from '../connect/data'
 import type { PublicTestimonial } from '../testimonials'
 import type { CitySlug } from '../cities'
 import type { Charge,RentBasis } from '../domain/costs'
-import type { Category, Platform } from '../discover/catalog'
+import type { Card, Category, Platform } from '../discover/catalog'
 
 export type PublicPreview={title:string;locality_id:string;category:Category;rent_basis:RentBasis|null;point:[number,number];charges:Charge[];
   precision:'approx_area'|'exact_society';source_url?:string;posted_on?:string;property_id?:string;broker_hint?:boolean;society?:string;
@@ -46,6 +49,41 @@ export const curatorTestimonialsOptions = (owner: string) => ({
 
 export const updateTestimonial = (id: string, changes: TestimonialUpdate) =>
   call<PublicTestimonial & ModerationFields>('curator_update_testimonial', { p_id: id, ...changes })
+
+type PostTimestamps = { created_at: string }
+export type CuratorRoomPost = Pick<OwnedListing, 'id' | 'title' | 'state'> & PostTimestamps &
+  Pick<Card, 'gender' | 'furnishing' | 'bhk' | 'rent_inr' | 'attached_washroom'> & {
+    city_slug: CitySlug
+    city_name: string
+    locality: string
+    charges: Charge[]
+    available_on: string | null
+    contact_channel: ContactChannel | null
+    expires_at: string | null
+    thumbnail_key: string | null
+  }
+export type CuratorBuddyPost = Pick<BuddyCard, 'id' | 'city_slug' | 'seeker_mode' | 'display_name' |
+  'role_blurb' | 'preferred_areas' | 'budget_min_inr' | 'budget_max_inr' | 'move_in' | 'tags' | 'gender'> &
+  Pick<OwnedBuddy, 'state' | 'expires_at'> & PostTimestamps
+export type PostReviewDecision = 'approve' | 'reject' | 'publish' | 'unpublish'
+
+export const curatorRoomPostsOptions = (owner: string) => queryOptions({
+  queryKey: ['hunt', owner, 'curator-room-posts'],
+  queryFn: ({ signal }) => call<CuratorRoomPost[]>('curator_list_room_posts', {}, signal),
+  retry: false,
+})
+
+export const curatorBuddyPostsOptions = (owner: string) => queryOptions({
+  queryKey: ['hunt', owner, 'curator-buddy-posts'],
+  queryFn: ({ signal }) => call<CuratorBuddyPost[]>('curator_list_buddy_posts', {}, signal),
+  retry: false,
+})
+
+export const reviewRoomPost = (id: string, decision: PostReviewDecision) =>
+  call<null>('curator_review_room_post', { p_id: id, p_decision: decision })
+
+export const reviewBuddyPost = (id: string, decision: PostReviewDecision) =>
+  call<null>('curator_review_buddy_post', { p_id: id, p_decision: decision })
 
 export const isCurator=(signal?:AbortSignal)=>call<boolean>('curation_role',{},signal)
 export type QueueStatus = 'pending' | 'needs_changes' | 'approved' | 'dismissed' | 'expired'

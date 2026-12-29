@@ -2,9 +2,16 @@
 .dev-button{min-height:32px;padding:0 8px;border:1px solid #dac7be;border-radius:8px;background:#fffaf6;color:#863c2f;font-size:12px;font-weight:700;cursor:pointer}
 .dev-button:disabled{cursor:wait;opacity:.65}
 .dev-button svg{display:block;width:15px;height:15px}
-.dev-unpublish [role="alert"]{flex-basis:100%;color:#863c2f;font-size:12px}
+.dev-unpublish [role="alert"],.dev-feature-home [role="alert"]{flex-basis:100%;color:#863c2f;font-size:12px}
 .detail-dev-actions{margin-top:12px}
 .dev-button[aria-pressed="true"]{background:#863c2f;color:#fff;border-color:#863c2f}
+.dev-feature-home{position:relative;display:inline-flex;align-items:center}
+.dev-feature-home .rating-star{width:15px;height:15px;color:inherit}
+.dev-feature-home .rating-star path{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.dev-feature-home [aria-pressed="true"] .rating-star path{fill:currentColor}
+.dev-feature-home .tbtn:disabled{cursor:wait;opacity:.65}
+.crumbbar .dev-feature-home .lbl{display:inline}
+.dev-feature-home [role="alert"]{position:absolute;z-index:2;top:calc(100% + 4px);right:0;width:max-content;max-width:12rem;padding:6px 8px;border:1px solid #dac7be;border-radius:8px;background:#fff}
 .dev-review-list { width: 100%; min-height: 0; overflow: auto; padding: 20px 16px 40px; }
 .dev-review-row {
   align-items: start;

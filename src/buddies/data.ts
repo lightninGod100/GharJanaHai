@@ -40,7 +40,9 @@ export type BuddyInput = Pick<BuddyCard, 'display_name' | 'role_blurb' | 'prefer
 
 type Connection = { id: string; state: ContactState }
 export type BuddyRequest = Connection & { intro_note: string; created_at: string }
-export type OwnedBuddy = BuddyCard & { state: 'active' | 'closed'; expires_at: string; requests: BuddyRequest[] }
+export const buddyStateLabels = { active: 'Active', closed: 'Closed', pending_review: 'Pending review', rejected: 'Rejected' } as const
+export const ownedBuddiesKey = (owner: string) => ['hunt', owner, 'owned-buddies'] as const
+export type OwnedBuddy = BuddyCard & { state: keyof typeof buddyStateLabels; expires_at: string; requests: BuddyRequest[] }
 
 async function call<T>(name: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<T> {
   if (!supabase) throw new Error('Search buddies are unavailable.')

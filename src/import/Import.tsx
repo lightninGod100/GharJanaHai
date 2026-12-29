@@ -11,7 +11,7 @@ import { categories, formatMoney, type Category } from '../discover/catalog'
 import type { ChargeType, RentBasis } from '../domain/costs'
 import { compressSource } from './compress'
 import { IntakePreview } from '../curation/Preview'
-import { deleteSource, downloadSource, extractDraft, finishDraft, listDrafts, loadDraft, reviewCharges,
+import { deleteImportDraft, deleteSource, downloadSource, extractDraft, finishDraft, listDrafts, loadDraft, reviewCharges,
   saveDraft, sourceNames, uploadSource, type Draft, type DraftListItem, type InputKind, type Review } from './data'
 import './import.css'
 
@@ -21,6 +21,7 @@ const margins=['left','top','right','bottom'] as const
 const zeroCrop={left:0,top:0,right:0,bottom:0}
 const listKey=(owner:string)=>['hunt',owner,'imports'] as const
 const draftKey=(owner:string,id:string)=>[...listKey(owner),id] as const
+const attemptsKey=(owner:string)=>['hunt',owner,'import-action'] as const
 type ActionMode='ai'|'draft'|'hunt'
 const extractionSuccess='Details extracted — review and edit below.'
 const extractedInPage=new Set<string>()
@@ -35,11 +36,50 @@ const STANDARD_CHARGE_TYPES: ChargeType[] = [
 
 const QUICK_CITIES = ['Pune', 'Mumbai', 'Bengaluru', 'Hyderabad', 'Delhi NCR', 'Chennai']
 
-export function useImportSources(owner:string) {
-  return useQuery({queryKey:listKey(owner),queryFn:({signal})=>listDrafts(signal),retry:false})
+export function useImportSources(owner:string,enabled=true) {
+  return useQuery({queryKey:listKey(owner),queryFn:({signal})=>listDrafts(signal),enabled,retry:false})
 }
 
-export function ImportSources({entries}:{entries:DraftListItem[]}) {
+function DeleteDraftAction({owner,id,label='Delete',sourceKey,disabled,onDeleted}:{
+  owner:string;id:string;label?:string;sourceKey?:string|null;disabled?:boolean;onDeleted?:()=>void
+}) {
+  const cache=useQueryClient()
+  const [confirm,setConfirm]=useState(false)
+  const inFlight=useRef(false)
+  const action=useMutation({
+    mutationKey:attemptsKey(owner),
+    mutationFn:async()=>{
+      if (sourceKey) await deleteSource(sourceKey).catch(()=>undefined)
+      await deleteImportDraft(id)
+    },
+    onSuccess:async()=>{
+      const queryKey=listKey(owner)
+      await cache.cancelQueries({queryKey,exact:true})
+      cache.setQueryData<DraftListItem[]>(queryKey,entries=>entries?.filter(entry=>entry.id!==id))
+      cache.removeQueries({queryKey:draftKey(owner,id),exact:true})
+      extractedInPage.delete(id)
+      void cache.invalidateQueries({queryKey,exact:true})
+    },
+    onSettled:()=>{inFlight.current=false},
+  })
+  return <>
+    {confirm ? <div className="draft-delete-confirm">
+      <span>Delete this draft permanently?</span>
+      <button type="button" className="n2-btn-secondary n2-btn-sm" disabled={disabled || action.isPending} onClick={()=>{
+        if (inFlight.current) return
+        inFlight.current=true
+        action.mutate(undefined,{onSuccess:()=>{setConfirm(false);onDeleted?.()}})
+      }}>Confirm delete</button>
+      <button type="button" className="n2-btn-secondary n2-btn-sm" disabled={action.isPending} onClick={()=>{
+        action.reset()
+        setConfirm(false)
+      }}>Cancel</button>
+    </div> : <button type="button" className="n2-btn-secondary n2-btn-sm" disabled={disabled} onClick={()=>setConfirm(true)}>{label}</button>}
+    {action.isError && <ErrorState size="inline" kind="inline" title="Could not delete this draft." />}
+  </>
+}
+
+export function ImportSources({entries,deleteOwner}:{entries:DraftListItem[];deleteOwner?:string}) {
   const [open, setOpen] = useState(false)
   const drafts = entries.filter(entry => !entry.saved_lead_id)
   if (!drafts?.length) return null
@@ -62,18 +102,21 @@ export function ImportSources({entries}:{entries:DraftListItem[]}) {
     {open && <div id="private-import-drafts-list" className="draft-list">{drafts.map(entry => <div className="draft-chip" key={entry.id}>
       <b>{entry.title || sourceNames[entry.input_kind]}</b><span>{entry.status}</span>
       <Link to={`/import/${entry.id}`}>Review →</Link>
+      {deleteOwner && <DeleteDraftAction owner={deleteOwner} id={entry.id}/>}
     </div>)}</div>}
   </section>
 }
 
 export function ImportPage({owner,curation=false}:{owner:string;curation?:boolean}) {
   const {id}=useParams()
+  const list=useImportSources(owner,!curation && !id)
   const valid=id!==undefined && uuid.test(id)
   const loaded=useQuery({
     queryKey:draftKey(owner,id ?? ''),
     queryFn:({signal})=>loadDraft(id!,signal),enabled:valid,retry:false,
   })
-  if (!id) return <div className="import-desk"><Editor key="new" owner={owner} curation={curation}/></div>
+  if (!id) return <div className="import-desk"><Editor key="new" owner={owner} curation={curation}
+    recentDrafts={curation ? undefined : list.data}/></div>
   if (valid && loaded.isPending) return <p role="status">Loading import…</p>
   const back = curation ? { label: 'Back to curation', to: '/curator' } : { label: 'Back to My Hunt', to: '/hunt' }
   if (loaded.isError && !loaded.data) return <ErrorState size="page" kind="load" title="Couldn’t load this import"
@@ -115,12 +158,11 @@ function readAttempt(draft:string) {
   return {key,value}
 }
 
-function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boolean}) {
+function Editor({owner,draft,curation,recentDrafts}:{owner:string;draft?:Draft;curation:boolean;recentDrafts?:DraftListItem[]}) {
   const queryClient=useQueryClient()
   const navigate=useNavigate()
   const {state}=useRouteLocation()
-  const attemptsKey=['hunt',owner,'import-action'] as const
-  const working=useIsMutating({mutationKey:attemptsKey})>0
+  const working=useIsMutating({mutationKey:attemptsKey(owner)})>0
   const [createKey]=useState(()=>crypto.randomUUID())
   const [kind,setKind]=useState<InputKind>(draft?.input_kind ?? 'paste')
   const [text,setText]=useState(draft?.text ?? '')
@@ -195,7 +237,7 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
   }
 
   const action=useMutation({
-    mutationKey:attemptsKey,
+    mutationKey:attemptsKey(owner),
     mutationFn:async(mode:ActionMode)=>{
       const title=review.title?.trim() ?? ''
       const city=review.city?.trim() ?? ''
@@ -363,8 +405,12 @@ function Editor({owner,draft,curation}:{owner:string;draft?:Draft;curation:boole
           <span className="n2-status-tag">
             {savedLeadId ? 'Saved to My Hunt' : 'Private draft'}
           </span>
+          {!curation && draft && editable && <DeleteDraftAction owner={owner} id={draft.id}
+            label="Delete draft" sourceKey={privateKey} disabled={working || preparing}
+            onDeleted={()=>navigate('/import',{replace:true})}/>}
         </div>
       </header>
+      {recentDrafts && <ImportSources entries={recentDrafts} deleteOwner={owner}/>}
 
       <section
         className={`n2-drawer ${drawerOpen ? 'is-open' : 'is-collapsed'}`}

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createHash, randomUUID } from 'node:crypto'
 import { sampleJPEG } from '../import/fixtures'
-import { auth, cleanupEdge, handle, jwt, media, publicBucket, reviewedRoom, rpc } from './fixtures'
+import { approveRoomPost, auth, cleanupEdge, handle, jwt, media, publicBucket, reviewedRoom, rpc } from './fixtures'
 
 let tenant:Awaited<ReturnType<typeof auth>>
 let seeker:Awaited<ReturnType<typeof auth>>
@@ -18,7 +18,7 @@ afterAll(async()=>{
   for (const id of created) await rpc('manage_room',{p_listing:id,p_action:'unpublish'},jwt(tenant))
 },30_000)
 
-async function publish() {
+async function publish(approve = true) {
   const contract=reviewedRoom()
   const pair=await Promise.all([rpc('publish_room',contract,jwt(tenant)),rpc('publish_room',contract,jwt(tenant))])
   for (const row of pair) {
@@ -26,7 +26,9 @@ async function publish() {
     if (row.data.id) created.add(row.data.id)
   }
   expect(pair[0]!.data).toEqual(pair[1]!.data)
-  return pair[0]!.data.id as string
+  const id = pair[0]!.data.id as string
+  if (approve) expect((await approveRoomPost(id, second)).status).toBe(204)
+  return id
 }
 
 async function request(id:string,user:typeof seeker) {
@@ -84,7 +86,7 @@ it('S5-03 limits a seeker to ten unique paths, permits audited replay, and revok
 },80_000)
 
 it('S5-04 publishes only consented photo variants and removes authorized keys after withdrawal',async()=>{
-  const id=await publish()
+  const id=await publish(false)
   const hash=createHash('sha256').update(sampleJPEG).digest('hex')
   const args={p_listing:id,p_thumbnail_hash:hash,p_detail_hash:hash,p_mime:'image/jpeg'}
   const no=await rpc('reserve_room_photo',{...args,p_consent:false},jwt(tenant))
@@ -115,6 +117,8 @@ it('S5-04 publishes only consented photo variants and removes authorized keys af
   }
   body.set('position','4')
   expect((await upload()).status).toBe(400)
+  expect((await rpc('listing_photos',{p_ids:[id]})).data).toEqual({})
+  expect((await approveRoomPost(id, second)).status).toBe(204)
   const visible=await rpc('listing_photos',{p_ids:[id]})
   const photos=visible.data[id]
   expect(photos).toMatchObject({thumbnail_key:expect.stringContaining(hash),detail_key:expect.stringContaining(hash)})
