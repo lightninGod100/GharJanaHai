@@ -38,9 +38,11 @@ describe('analytics calculations', () => {
     expect(percent(2, 8)).toBe(25)
   })
 
-  it('aligns cache freshness to minute 7 of the next applicable hour', () => {
-    expect(new Date(nextRefresh(Date.parse('2026-12-22T08:03:00Z'))).toISOString()).toBe('2026-12-22T08:07:30.000Z')
-    expect(new Date(nextRefresh(Date.parse('2026-12-22T08:08:00Z'))).toISOString()).toBe('2026-12-22T09:07:30.000Z')
+  it('aligns cache freshness to the next three-hour refresh boundary', () => {
+    expect(new Date(nextRefresh(Date.parse('2026-12-22T08:03:00Z'))).toISOString()).toBe('2026-12-22T09:07:30.000Z')
+    expect(new Date(nextRefresh(Date.parse('2026-12-22T09:07:29Z'))).toISOString()).toBe('2026-12-22T09:07:30.000Z')
+    expect(new Date(nextRefresh(Date.parse('2026-12-22T09:07:30Z'))).toISOString()).toBe('2026-12-22T12:07:30.000Z')
+    expect(new Date(nextRefresh(Date.parse('2026-12-22T23:00:00Z'))).toISOString()).toBe('2026-12-23T00:07:30.000Z')
   })
 
   it('reconstructs daily total live alongside added and removed including churned exits', () => {

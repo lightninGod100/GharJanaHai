@@ -75,9 +75,9 @@ function useClock() {
 function Freshness({ timestamp }: { timestamp: string }) {
   const now = useClock()
   const minutes = Math.max(0, Math.floor((now - Date.parse(timestamp)) / 60_000))
-  return <time className="analytics-freshness" data-stale={minutes >= 90} dateTime={timestamp}
+  return <time className="analytics-freshness" data-stale={minutes >= 210} dateTime={timestamp}
     title={new Date(timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', timeZoneName: 'short' })}>
-    <i aria-hidden="true" />Last updated {count(minutes)}m ago · hourly snapshot
+    <i aria-hidden="true" />Last updated {count(minutes)}m ago · 3-hourly snapshot
   </time>
 }
 
@@ -624,7 +624,7 @@ function DashboardContent({ snapshot, captureQuery, pollQuery, tab, setTab }:
 
 function DashboardSkeleton({ activity }: { activity: ReactNode }) {
   return <>
-    <LoadingStatus>Loading hourly snapshot…</LoadingStatus>
+    <LoadingStatus>Loading analytics snapshot…</LoadingStatus>
     <div aria-busy="true">
       <div className="analytics-filters skel-wave" aria-hidden="true"><Bone w="min(410px, 80%)" kind="pill" /></div>
       <div className="analytics-kpis"><Repeat n={6}><div className="analytics-kpi skel-wave" aria-hidden="true">
@@ -731,7 +731,7 @@ export default function Dashboard() {
       </div>}
       <PipelineHealthAlerts userId={user?.id} />
       {query.data && <DashboardContent snapshot={query.data} captureQuery={captureQuery} pollQuery={pollQuery} tab={tab} setTab={setTab} />}
-      {query.isSuccess && !query.data && <p className="analytics-note">The first hourly snapshot is pending.</p>}
+      {query.isSuccess && !query.data && <p className="analytics-note">The first analytics snapshot is pending.</p>}
       {query.isPending ? <DashboardSkeleton activity={activity} /> : !query.data && activity}
       {!query.data && !query.isPending && <ChannelRoi
         asOf={new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata' }).format(new Date())} range="30d" city="" source="" />}

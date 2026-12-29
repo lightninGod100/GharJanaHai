@@ -2,6 +2,7 @@ import { findCity } from '../cities'
 
 const dayMs = 86_400_000
 const hourMs = 3_600_000
+const refreshInterval = 3 * hourMs
 const refreshOffset = 450_000
 
 export const ranges = ['7d', '30d', '90d', 'all'] as const
@@ -206,8 +207,8 @@ export function labelFor(key: string) {
 }
 
 export function nextRefresh(time: number) {
-  const currentHour = Math.floor(time / hourMs) * hourMs + refreshOffset
-  return currentHour > time ? currentHour : currentHour + hourMs
+  const currentRefresh = Math.floor(time / refreshInterval) * refreshInterval + refreshOffset
+  return currentRefresh > time ? currentRefresh : currentRefresh + refreshInterval
 }
 
 export function trackedDays(asOf: string, rows: TotalRow[]) {

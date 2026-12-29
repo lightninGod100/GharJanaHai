@@ -121,8 +121,10 @@ const polls = {
 }
 
 test('city cards show source-scoped totals and toggle the city filter', async ({ page }) => {
+  const now = new Date('2026-12-22T11:36:00Z')
+  await page.clock.setFixedTime(now)
   await offline(page)
-  await signIn(page)
+  await signIn(page, now.getTime())
   await page.route(backend.origin + '/**', route => {
     switch (new URL(route.request().url()).pathname.split('/').pop()) {
       case 'user': return route.fulfill({ json: user })
@@ -144,6 +146,9 @@ test('city cards show source-scoped totals and toggle the city filter', async ({
     }
   })
   await page.goto('/analytics')
+  const freshness = page.locator('.analytics-heading time')
+  await expect(freshness).toHaveAttribute('data-stale', 'false')
+  await expect(freshness).toHaveText('Last updated 209m ago · 3-hourly snapshot')
   const cards = page.getByRole('group', { name: 'Live listings by city' })
   const cityButtons = cards.getByRole('button')
   const surat = cards.getByRole('button', { name: /Surat/ })
@@ -189,9 +194,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
     test.use({ viewport, hasTouch: viewport.width === 390 })
 
     test('refreshes the snapshot and live sections while keeping existing data on failure', async ({ page }) => {
+      const now = new Date('2026-12-22T11:37:00Z')
+      await page.clock.setFixedTime(now)
       await offline(page)
-      await signIn(page)
-      const refreshedAt = '2026-12-22T08:12:00Z'
+      await signIn(page, now.getTime())
+      const refreshedAt = now.toISOString()
       const calls = new Map<string, number>()
       let releaseRefresh!: () => void
       const pendingRefresh = new Promise<void>(resolve => { releaseRefresh = resolve })
@@ -238,6 +245,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const refresh = header.getByRole('button', { name: 'Refresh data', exact: true })
       const live = page.locator('.analytics-kpis').getByText('Live Listings', { exact: true }).locator('..').locator('dd')
       await expect(freshness).toHaveAttribute('datetime', snapshot.generated_at)
+      await expect(freshness).toHaveAttribute('data-stale', 'true')
       await expect(live).toHaveText(/^10\b/)
       await refresh.evaluate(button => {
         const control = button as HTMLButtonElement
@@ -254,6 +262,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       }
 
       await expect(freshness).toHaveAttribute('datetime', refreshedAt)
+      await expect(freshness).toHaveAttribute('data-stale', 'false')
       await expect(live).toHaveText(/^25\b/)
       await expect(page.getByText(/newly_paused/)).toBeVisible()
       await expect(page.getByRole('row', { name: /refreshed_capture/ })).toBeVisible()
