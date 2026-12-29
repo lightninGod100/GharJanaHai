@@ -40,7 +40,6 @@ export function ExploreRouteSkeleton() {
         <Bone w="144px" />
         <Bone w="min(240px, 80%)" />
         <Bone w="164px" />
-        <Bone w="min(640px, 95%)" />
       </div>
       <div className="skel-explore-grid" aria-hidden="true">
         <Repeat n={8}><div className="skel-explore-card skel-wave" aria-hidden="true">

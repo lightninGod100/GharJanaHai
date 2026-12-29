@@ -6,6 +6,52 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('gharjanahai:disclaimer-v1', '1'))
 })
 
+for (const [width, height, columns] of [
+  [1600, 900, 4],
+  [1440, 900, 4],
+  [1280, 720, 4],
+  [1279, 720, 3],
+  [999, 720, 2],
+  [390, 844, 1],
+] as const) {
+  test('Explore rail aligns cards and controls at ' + width, async ({ page }) => {
+    const { url } = devEnv()
+    await page.setViewportSize({ width, height })
+    const listings = page.waitForResponse(response => response.url() === url + '/rest/v1/rpc/discover')
+    await page.goto(width === 1600 ? '/explore?rail=home' : '/explore')
+    expect((await listings).ok()).toBe(true)
+    const cards = page.locator('#list .card')
+    await expect(cards.nth(3)).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    await expect(page.getByRole('group', { name: 'Explore rail preview' })).toHaveCount(0)
+    await expect(page.locator('.chips')).toBeHidden()
+
+    const readEdges = (selector: string) => page.locator(selector).evaluate(element => {
+      const { left, right, width } = element.getBoundingClientRect()
+      return { left, right, width }
+    })
+    const [navbar, filters, grid] = await Promise.all([
+      readEdges('.explore-page .o1-inner'),
+      readEdges('.cmd-row'),
+      readEdges('#list'),
+    ])
+    const railWidth = width <= 760 ? width - 56 : Math.min(width * 0.92, 1380)
+    expect(navbar.width).toBeCloseTo(railWidth, 1)
+    expect(filters).toEqual(navbar)
+    expect(grid).toEqual(navbar)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+    expect(await page.locator('#list').evaluate(element =>
+      getComputedStyle(element).gridTemplateColumns.split(' ').length,
+    )).toBe(columns)
+    await expect(cards.first().locator('.ph')).toHaveCSS('aspect-ratio', width <= 760 ? '16 / 10' : '3 / 2')
+    if (width === 1440) {
+      for (let index = 0; index < 4; index++) {
+        await expect(cards.nth(index).locator('.ledger')).toBeInViewport({ ratio: 1 })
+      }
+    }
+  })
+}
+
 test('Explore keeps the live pin set out of the DOM and promotes a hovered listing', async ({ page }) => {
   const { url } = devEnv()
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -84,8 +130,12 @@ for (const [width, height] of [[320, 800], [360, 800], [390, 844], [760, 844]] a
     await sheet.getByRole('button', { name: 'Apply budget' }).click()
     await expect(page).toHaveURL(url =>
       url.searchParams.get('min_rent') === '12000' && url.searchParams.get('max_rent') === '16000')
-    await sheet.getByRole('button', { name: 'Furnished', exact: true }).click()
-    await sheet.getByRole('button', { name: 'Social & direct (free)', exact: true }).click()
+    const furnished = sheet.getByRole('button', { name: 'Furnished', exact: true })
+    await furnished.click()
+    await expect(furnished).toHaveAttribute('aria-pressed', 'true')
+    const social = sheet.getByRole('button', { name: 'Social & direct (free)', exact: true })
+    await social.click()
+    await expect(social).toHaveAttribute('aria-pressed', 'true')
     await sheet.getByRole('button', { name: 'Close filters' }).click()
     await expect(page.locator('#allBadge')).toHaveText('3')
     const stickyOffsetMatches = () => page.locator('.explore-page').evaluate(root =>
@@ -472,6 +522,7 @@ for (const width of [1440, 390]) {
     const baner = picker.getByRole('button', { name: 'Baner', exact: true })
     const wakad = picker.getByRole('button', { name: 'Wakad', exact: true })
     await baner.click()
+    await expect(baner).toHaveAttribute('aria-pressed', 'true')
     await wakad.click()
     await expect(picker).toBeVisible()
     await expect(baner).toHaveAttribute('aria-pressed', 'true')
@@ -480,6 +531,7 @@ for (const width of [1440, 390]) {
     await baner.click()
     await expect(baner).toHaveAttribute('aria-pressed', 'false')
     await baner.click()
+    await expect(baner).toHaveAttribute('aria-pressed', 'true')
 
     await search.fill('  Near the station  ')
     await search.press('Enter')
@@ -514,13 +566,14 @@ test('Explore category and furnishing selections update chips, drawer and URL', 
   const bar = (await filters.boundingBox())!
   const rail = (await row.boundingBox())!
   expect(bar.x).toBeGreaterThan(city.x + city.width)
-  expect(rail.x + rail.width - bar.x - bar.width).toBe(28)
+  expect(bar.x + bar.width).toBeCloseTo(rail.x + rail.width, 1)
 
   const all = filters.getByRole('button', { name: 'All', exact: true })
   const rooms = filters.getByRole('button', { name: 'Rooms', exact: true })
   const flats = filters.getByRole('button', { name: 'Full Flats', exact: true })
   const pgs = filters.getByRole('button', { name: 'PGs', exact: true })
   await rooms.click()
+  await expect(rooms).toHaveAttribute('aria-pressed', 'true')
   await rooms.click()
   await expect(rooms).toHaveAttribute('aria-pressed', 'true')
   await flats.click()
@@ -535,14 +588,14 @@ test('Explore category and furnishing selections update chips, drawer and URL', 
   const furnished = drawer.getByRole('button', { name: 'Furnished', exact: true })
   const unknown = drawer.getByRole('button', { name: 'Not stated', exact: true })
   await furnished.click()
-  await unknown.click()
   await expect(furnished).toHaveAttribute('aria-pressed', 'true')
+  await unknown.click()
   await expect(unknown).toHaveAttribute('aria-pressed', 'true')
   await expect.poll(() => new URL(page.url()).searchParams.get('furnishing')).toBe('furnished,unknown')
   await drawer.getByRole('button', { name: 'Close filters' }).click()
   const chips = page.locator('.chips')
   const clearAll = (await chips.getByRole('button', { name: 'Clear all' }).boundingBox())!
-  expect(rail.x + rail.width - clearAll.x - clearAll.width).toBeCloseTo(28, 0)
+  expect(clearAll.x + clearAll.width).toBeCloseTo(rail.x + rail.width, 1)
   await page.getByRole('button', { name: 'Remove Furnishing: Not stated' }).click()
   await expect.poll(() => new URL(page.url()).searchParams.get('furnishing')).toBe('furnished')
 

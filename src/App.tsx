@@ -44,6 +44,12 @@ export default function App() {
   return <ErrorBoundary variant="page" resetKey={pathname + search}><TestimonialProvider><AppRoutes /></TestimonialProvider></ErrorBoundary>
 }
 
+function ExploreRoute() {
+  return <div className="explore-layout">
+    <Suspense fallback={<ExploreRouteSkeleton />}><Discovery /></Suspense>
+  </div>
+}
+
 function AnalyticsAccess() {
   const { ready, user } = useAuth()
   const { isDev, checking, error, retrying, refetch } = useDevStatus()
@@ -92,7 +98,7 @@ function AppRoutes() {
       <Suspense fallback={<RouteSkeleton />}>
         <Routes location={page}>
           <Route path="/" element={<Home />} />
-          <Route path="/explore" element={<Suspense fallback={<ExploreRouteSkeleton />}><Discovery /></Suspense>} />
+          <Route path="/explore" element={<ExploreRoute />} />
           <Route path="/waitlist" element={<Waitlist />} />
           <Route path="/listing/:id" element={<ListingDetail kind="vacancy" />} />
           <Route path="/place/:id" element={<ListingDetail kind="place" />} />

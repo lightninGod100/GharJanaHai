@@ -106,7 +106,7 @@
 }
 
 :is(.explore-page, .skel-explore) .ghj-nav-root .o1-inner {
-  width: min(1544px, calc(100% - 56px));
+  width: var(--explore-rail-width);
 }
 
 /* editorial hairline that spans the content column only (glass state) */

@@ -23,27 +23,27 @@ The production app's anonymous `city_summary` RPC returned public enablement and
 
 ## Verified Codex telemetry summary
 
-The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 20:20 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
+The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 22:13 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
 
 | Measure | Recorded total |
 | --- | --- |
-| Codex sessions | 184 |
-| Active Codex execution time | 24.23 hours (1,453.85 minutes) |
-| Turns | 281 |
-| Assistant responses | 870 |
-| Total tokens | 634,862,675 |
-| Input tokens | 632,321,177 |
-| Cached input tokens | 615,995,904 (97.4% input cache hit) |
-| Output tokens | 2,541,498 |
-| Reasoning output tokens | 467,769 |
+| Codex sessions | 188 |
+| Active Codex execution time | 24.60 hours (1,475.82 minutes) |
+| Turns | 285 |
+| Assistant responses | 886 |
+| Total tokens | 644,707,167 |
+| Input tokens | 642,134,218 |
+| Cached input tokens | 625,584,610 (97.4% input cache hit) |
+| Output tokens | 2,572,949 |
+| Reasoning output tokens | 473,030 |
 
 ### Models and reasoning effort breakdown
 
 | Model and effort | Sessions |
 | --- | ---: |
-| `gpt-6.2-sol (medium)` | 161 |
+| `gpt-6.2-sol (medium)` | 164 |
 | `gpt-6.2-sol (low)` | 11 |
-| `gpt-6.3-astra (medium)` | 10 |
+| `gpt-6.3-astra (medium)` | 11 |
 | `gpt-6.2-astra (medium)` | 1 |
 | `gpt-6.3-astra (low)` | 1 |
 
@@ -51,8 +51,8 @@ The figures come from the pre-extracted Codex session telemetry. The first and l
 
 | Recorded tool | Calls | Role in the workflow |
 | --- | ---: | --- |
-| `exec` | 5,395 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
-| `wait` | 1,160 | Collected results from longer-running commands. |
+| `exec` | 5,503 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
+| `wait` | 1,190 | Collected results from longer-running commands. |
 | `wait_agent` | 103 | Waited for delegated implementation, design, or review results. |
 | `send_message` | 74 | Shared evidence and findings between delegated sessions. |
 | `followup_task` | 11 | Requested targeted revisions and verification. |
@@ -99,7 +99,7 @@ Zero indicates a date with no sessions in this telemetry export. The engineering
 | 2026-12-26 | 36 |
 | 2026-12-27 | 15 |
 | 2026-12-28 | 19 |
-| 2026-12-29 | 38 |
+| 2026-12-29 | 42 |
 
 ## Eight-stage lifecycle coverage
 
@@ -139,6 +139,7 @@ The Dec 26–29 entries reference Git commits or recorded local verification. Ea
 - Fixed false `rent_unconfirmed` holds by excluding furniture resale prices and prioritizing a single explicit `Rent:` amount. In Waterwoods, the parser now picks up ₹21,750 rent alongside a separate 30K furniture resale price. All 1,003 ingest unit tests passed, and replay found zero false positives. Deployed `ingest-poll` and `chrome-push`, then ran live `recheck_pending_ingest`. It scanned 695 requests, **published 7**, and recorded zero failures. [Commit `c0839ff`](https://github.com/lightninGod100/GharJanaHai/commit/c0839ff) · [Normalizer](supabase/functions/_shared/ingest/normalize.ts) · [Unit tests](tests/ingest/curation-reduction.unit.test.ts)
 - Added a **Refresh data** button beside the freshness pill on `/analytics`. The dev-only `dev_refresh_analytics()` RPC shares the hourly cron lock and sets a 60-second `statement_timeout`. The button reloads the snapshot, Pipeline Health Alerts, Capture Pushes, Automated Polls, and Channel ROI. All 16 Playwright tests passed. [Refresh RPC](supabase/migrations/20261229110000_dev_refresh_analytics_rpc.sql) · [Timeout](supabase/migrations/20261229120000_dev_refresh_analytics_timeout.sql) · [Dashboard](src/analytics/Dashboard.tsx)
 - Polished the Honest charges section in Post a Room. Monthly rent, Maintenance, Security deposit, One-time setup, and Brokerage start empty with `placeholder="0"` and accept only digits (`0–9`). Removed the `Not quoted` and `₹0` pills. Users can edit the brokerage amount, and the server sets `is_broker`. All 13 Playwright tests and the local Postgres brokerage test passed. [Brokerage migration](supabase/migrations/20261229130000_publish_room_allow_brokerage_amount.sql) · [Post a Room](src/post/PostRoom.tsx)
+- Compacted desktop Explore by about 10% after consulting Astra 6.3 Medium. The Navbar, filters, chips, results grid, and skeletons share `--explore-rail-width: min(92%, 1380px)`. Cards use 3:2 photos and tighter card and ledger spacing. Fixed the 1280px breakpoint in the 4→3→2→1 column layout. All six rail geometry checks, typecheck, and build passed. [Rail styles](src/base.css) · [Explore styles](src/discover/explore.css) · [Playwright](tests/layout/navbar-rail-alignment.spec.ts)
 
 ### 2026-12-28 · Ingest corrections, photo coverage, and recovery states
 
@@ -763,7 +764,7 @@ Verification performed: Codex checked all 27 approved requirement IDs against bo
 
 ## Complete chronological Codex session ledger
 
-All 184 sessions appear in start-time order (IST). Active time is shown as minutes and seconds. Tool counts are per session. Task text uses sanitized telemetry excerpts or verified task descriptions. An ellipsis indicates a truncated source excerpt, and rows marked **Task omitted by source truncation** contain only a generic instruction fragment.
+All 188 sessions appear in start-time order (IST). Active time is shown as minutes and seconds. Tool counts are per session. Task text uses sanitized telemetry excerpts or verified task descriptions. An ellipsis indicates a truncated source excerpt, and rows marked **Task omitted by source truncation** contain only a generic instruction fragment.
 
 | # | Start (IST) | Active | Model & Effort | Turns / Msgs | Tokens (Total / Out / Reason) | Tools | Task Summary |
 | ---: | --- | ---: | --- | ---: | ---: | --- | --- |
@@ -951,3 +952,7 @@ All 184 sessions appear in start-time order (IST). Active time is shown as minut
 | 182 | 2026-12-29 20:05 | 5:45 | `gpt-6.2-sol (medium)` | 1 / 4 | 2,962,258 / 7,307 / 1,050 | `exec` ×35, `wait` ×20 | Task omitted by source truncation |
 | 183 | 2026-12-29 20:15 | 1:44 | `gpt-6.2-sol (medium)` | 1 / 2 | 337,276 / 4,112 / 131 | `exec` ×9 | Task omitted by source truncation |
 | 184 | 2026-12-29 20:20 | 2:29 | `gpt-6.2-sol (medium)` | 1 / 3 | 741,955 / 3,364 / 316 | `exec` ×14, `wait` ×3 | Task omitted by source truncation |
+| 185 | 2026-12-29 20:31 | 1:37 | `gpt-6.2-sol (medium)` | 1 / 2 | 219,528 / 3,768 / 121 | `exec` ×6 | Task omitted by source truncation |
+| 186 | 2026-12-29 20:43 | 1:26 | `gpt-6.3-astra (medium)` | 1 / 3 | 252,802 / 2,633 / 19 | `exec` ×7 | Task omitted by source truncation |
+| 187 | 2026-12-29 20:48 | 7:47 | `gpt-6.2-sol (medium)` | 1 / 4 | 3,745,545 / 13,619 / 2,949 | `exec` ×38, `wait` ×12 | Task omitted by source truncation |
+| 188 | 2026-12-29 22:13 | 11:08 | `gpt-6.2-sol (medium)` | 1 / 7 | 5,626,617 / 11,431 / 2,172 | `exec` ×57, `wait` ×18 | Task omitted by source truncation |

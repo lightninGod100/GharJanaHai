@@ -177,7 +177,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const explore = await readRail(page, `.explore-page ${navbar}`)
       expectVerticalBounds(explore, homeNav, 'Explore navbar')
       expectVerticalBounds(await readRail(page, `.explore-page ${brand}`), homeBrand, 'Explore brand')
-      expect(explore.width).toBeCloseTo(Math.min(1544, viewport.width - 56), 0)
+      expect(explore.width).toBeCloseTo(viewport.width <= 760 ? viewport.width - 56 : Math.min(viewport.width * 0.92, 1380), 0)
       if (viewport.width === 1440) expect(explore.width).toBeGreaterThan(baseline.width)
       await expectNoOverflow(page)
     })

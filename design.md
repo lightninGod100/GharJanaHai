@@ -3,6 +3,7 @@
 - All new pages, modals, and screens **must** use solid white (`#ffffff`) as the default background. Ivory (`#fffcf7` and `#faf7f2`) is prohibited for these default backgrounds.
 - My Hunt uses white cards and dialogs, slate borders, and light slate insets for cost summaries. Form controls use a stronger slate border for visibility.
 - Error states use the approved [error-screen prototypes](prototypes/error-screens/index.html), the House font, and the home rail for full pages. Full-page errors use a white ground. Panel and inline errors use warm surfaces, with a red tint for form alerts.
+- Explore uses a shared desktop rail of `min(92%, 1380px)` and 28px mobile gutters across navigation, filters, results, and loading states.
 
 | Shared component | File | Variants |
 |---|---|---|

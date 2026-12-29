@@ -125,7 +125,8 @@ export function ExploreControls({city:activeCity,categories,locations,locationSe
     setLocationInput('')
   }
   const chips = Array.from(params).flatMap(([key, value]) => {
-    if (['open', 'city', 'pin', 'hub', 'q', 'category', 'furnishing', 'platform', 'photo_mode'].includes(key)) return []
+    if (key === 'furnishing') return []
+    if (!Object.hasOwn(filters, key) && key !== 'show_test' && key !== 'review') return []
     const label = chipLabel(key, value)
     return label === undefined ? [] : [{ key, label }]
   })

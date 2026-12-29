@@ -27,6 +27,30 @@
   :root { --home-rail-width: calc(100% - 36px); }
 }
 
+.explore-layout {
+  display: contents;
+  --explore-rail-width: min(92%, 1380px);
+  --explore-grid-columns: repeat(2, minmax(0, 1fr));
+  --explore-grid-gap: 16px;
+  --explore-photo-ratio: 3 / 2;
+}
+
+@media (min-width: 1000px) {
+  .explore-layout { --explore-grid-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@media (min-width: 1280px) {
+  .explore-layout { --explore-grid-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@media (max-width: 760px) {
+  .explore-layout {
+    --explore-rail-width: calc(100% - 56px);
+    --explore-grid-columns: minmax(0, 1fr);
+    --explore-photo-ratio: 16 / 10;
+  }
+}
+
 * { box-sizing: border-box; }
 body { margin: 0; }
 button, input, select { font: inherit; }
