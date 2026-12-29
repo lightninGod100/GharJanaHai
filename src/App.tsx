@@ -139,7 +139,7 @@ function AppRoutes() {
       <SiteFooter pagePath={pagePath} />
       {choosing && (
         <Suspense fallback={null}>
-          <Choose hasBackground={Boolean(background)} intent={signIn?.intent} />
+          <Choose background={background} intent={signIn?.intent} />
         </Suspense>
       )}
     </>

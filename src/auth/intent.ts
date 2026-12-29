@@ -7,8 +7,23 @@ const huntPath = new RegExp(`^/(?:account|analytics|post-search|hunt(?:/(?:new|$
 const tenantPath = /^\/(?:post|requests)$/i
 const pathnameOf = (path: string) => path.split(/[?#]/, 1)[0]?.replace(/\/+$/, '') ?? ''
 
-export type Intent = { kind: 'save'; source: CatalogRef } | { kind: 'hunt'; path: string } |
+function safeReturnPath(path: string) {
+  if (!path.startsWith('/') || path.startsWith('//') || /[\\\t\r\n]/.test(path)) return false
+  try {
+    const pathname = decodeURIComponent(new URL(path, 'https://app.invalid').pathname)
+    return !pathname.startsWith('//') && !pathname.includes('\\') &&
+      !/^\/(choose|auth\/callback)\/*$/i.test(pathname)
+  } catch {
+    return false
+  }
+}
+
+export type Intent = { kind: 'return'; path: string } | { kind: 'save'; source: CatalogRef } | { kind: 'hunt'; path: string } |
   {kind:'contact'|'report'|'reveal';source:CatalogRef;intro?:string} | { kind: 'explore'; path: '/explore' } | {kind:'tenant';path:string}
+
+export function returnIntent(path: string): Intent {
+  return { kind: 'return', path: safeReturnPath(path) ? path : '/' }
+}
 
 export function protectedIntent(path: string): Intent {
   return tenantPath.test(pathnameOf(path)) ? { kind: 'tenant', path } : { kind: 'hunt', path }
@@ -17,6 +32,9 @@ export function protectedIntent(path: string): Intent {
 export function readIntent(): Intent | null {
   try {
     const value = JSON.parse(sessionStorage.getItem(key) ?? 'null')
+    if (value?.kind === 'return' && typeof value.path === 'string' && safeReturnPath(value.path)) {
+      return { kind: 'return', path: value.path }
+    }
     if (value?.kind === 'save' && (value.source?.kind === 'vacancy' || value.source?.kind === 'place') &&
       typeof value.source.id === 'string' && uuidPattern.test(value.source.id)) {
       return { kind: 'save', source: { kind: value.source.kind, id: value.source.id } }
@@ -46,5 +64,7 @@ export function clearIntent() {
 }
 
 export function intentPath(intent: Intent | null) {
-  return !intent ? '/' : 'source' in intent ? catalogPath(intent.source) : intent.path
+  if (!intent) return '/'
+  if ('source' in intent) return catalogPath(intent.source)
+  return safeReturnPath(intent.path) ? intent.path : '/'
 }

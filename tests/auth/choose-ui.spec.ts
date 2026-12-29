@@ -216,8 +216,24 @@ test('the popup uses identical copy for every pending intent and clears the inte
   expect(errors).toEqual([])
 })
 
+for (const width of [1440, 390]) {
+  test(`Navbar sign-in returns to the full Explore URL at ${width}px`, async ({ page }) => {
+    const session = await hosted().signIn('OWNER')
+    const path = '/explore?city=pune#list'
+    await page.setViewportSize({ width, height: 844 })
+    await page.goto(path)
+    await expect(page.locator('#list')).toBeAttached()
+    const navbar = page.locator('.ghj-nav-root')
+    if (width === 390) await navbar.getByRole('button', { name: 'Open menu' }).click()
+    await navbar.getByRole('link', { name: 'Sign in', exact: true }).click()
+    await completeGoogleSignIn(page, session)
+    await expect(page).toHaveURL(path)
+    expect(await page.evaluate(() => sessionStorage.getItem('gharjanahai:save-intent'))).toBeNull()
+  })
+}
+
 for (const [entry, intent] of [
-  ['/choose', { kind: 'hunt', path: '/hunt' }],
+  ['/choose', { kind: 'return', path: '/' }],
   ['/post', { kind: 'tenant', path: '/post' }],
   ['/post-search', { kind: 'hunt', path: '/post-search' }],
   ['/hunt', { kind: 'hunt', path: '/hunt' }],

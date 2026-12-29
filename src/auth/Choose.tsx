@@ -1,9 +1,9 @@
 import { ErrorState } from '../components/ui/ErrorState'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Navbar } from '../components/Navbar'
-import { Link, Navigate, useNavigate } from 'react-router-dom'
+import { Link, Navigate, useNavigate, type Location } from 'react-router-dom'
 import { supabase } from '../supabase'
-import { clearIntent, intentPath, readIntent, setIntent, type Intent } from './intent'
+import { clearIntent, intentPath, readIntent, returnIntent, setIntent, type Intent } from './intent'
 import { useAuth } from './session'
 import './choose.css'
 
@@ -26,10 +26,15 @@ function AuthCard({ children, errorPage = false }: { children: ReactNode; errorP
   )
 }
 
-export function Choose({ hasBackground, intent }: { hasBackground: boolean; intent?: Intent }) {
+export function Choose({ background, intent }: { background?: Location; intent?: Intent }) {
   const { user, ready } = useAuth()
   const navigate = useNavigate()
-  const [pending] = useState(() => intent ?? (hasBackground ? null : readIntent()))
+  const [pending] = useState<Intent>(() => {
+    if (intent) return intent
+    if (!background) return readIntent() ?? returnIntent('/')
+    const { pathname, search, hash } = background
+    return returnIntent(pathname + search + hash)
+  })
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
   const dialogRef = useRef<HTMLDialogElement>(null)
@@ -52,8 +57,8 @@ export function Choose({ hasBackground, intent }: { hasBackground: boolean; inte
   function cancel() {
     if (submitting.current) return
     clearIntent()
-    if (hasBackground) navigate(-1)
-    else navigate(pending && 'source' in pending ? intentPath(pending) : '/', { replace: true })
+    if (background) navigate(-1)
+    else navigate('source' in pending ? intentPath(pending) : '/', { replace: true })
   }
 
   async function google() {
@@ -62,7 +67,7 @@ export function Choose({ hasBackground, intent }: { hasBackground: boolean; inte
     setWorking(true)
     setError('')
     try {
-      setIntent(pending ?? { kind: 'hunt', path: '/hunt' })
+      setIntent(pending)
       const result = await supabase.auth.signInWithOAuth({
         provider: 'google',
         options: { redirectTo: new URL('/auth/callback', window.location.origin).href },
