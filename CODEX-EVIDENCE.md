@@ -23,27 +23,27 @@ The production app's anonymous `city_summary` RPC returned public enablement and
 
 ## Verified Codex telemetry summary
 
-The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 14:35 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
+The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 17:33 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
 
 | Measure | Recorded total |
 | --- | --- |
-| Codex sessions | 168 |
-| Active Codex execution time | 23.19 hours (1,391.5 minutes) |
-| Turns | 265 |
-| Assistant responses | 818 |
-| Total tokens | 615,868,554 |
-| Input tokens | 613,436,245 |
-| Cached input tokens | 597,882,424 (97.5% input cache hit) |
-| Output tokens | 2,432,309 |
-| Reasoning output tokens | 454,002 |
+| Codex sessions | 176 |
+| Active Codex execution time | 23.69 hours (1,421.7 minutes) |
+| Turns | 273 |
+| Assistant responses | 842 |
+| Total tokens | 624,506,361 |
+| Input tokens | 622,021,794 |
+| Cached input tokens | 606,082,692 (97.4% input cache hit) |
+| Output tokens | 2,484,567 |
+| Reasoning output tokens | 459,362 |
 
 ### Models and reasoning effort breakdown
 
 | Model and effort | Sessions |
 | --- | ---: |
-| `gpt-6.2-sol (medium)` | 146 |
+| `gpt-6.2-sol (medium)` | 153 |
 | `gpt-6.2-sol (low)` | 11 |
-| `gpt-6.3-astra (medium)` | 9 |
+| `gpt-6.3-astra (medium)` | 10 |
 | `gpt-6.2-astra (medium)` | 1 |
 | `gpt-6.3-astra (low)` | 1 |
 
@@ -51,8 +51,8 @@ The figures come from the pre-extracted Codex session telemetry. The first and l
 
 | Recorded tool | Calls | Role in the workflow |
 | --- | ---: | --- |
-| `exec` | 5,112 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
-| `wait` | 1,120 | Collected results from longer-running commands. |
+| `exec` | 5,244 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
+| `wait` | 1,126 | Collected results from longer-running commands. |
 | `wait_agent` | 103 | Waited for delegated implementation, design, or review results. |
 | `send_message` | 74 | Shared evidence and findings between delegated sessions. |
 | `followup_task` | 11 | Requested targeted revisions and verification. |
@@ -99,7 +99,7 @@ Zero indicates a date with no sessions in this telemetry export. The engineering
 | 2026-12-26 | 36 |
 | 2026-12-27 | 15 |
 | 2026-12-28 | 19 |
-| 2026-12-29 | 22 |
+| 2026-12-29 | 30 |
 
 ## Eight-stage lifecycle coverage
 
@@ -120,6 +120,9 @@ The Dec 26–29 entries reference Git commits or recorded local verification. Ea
 
 ### 2026-12-29 · Progressive map pins, My Hunt, testimonials, and timestamped alerts
 
+- Fixed Postgres `57014` statement timeouts in `homepage_listings` for Pune’s 3,279 published listings. Migrations `20261229080000`–`20261229100000` introduced a three-tier indexed query that fills up to `LIMIT 12` from featured, photo-first, then non-photo listings. Live checks returned HTTP 200 in all six cities and confirmed dev-featured Pune homes appeared first. [Indexed query](supabase/migrations/20261229100000_homepage_listings_indexed_short_circuit.sql)
+- Audited Nearby Essentials in production with Astra 6.3 Medium. The `listing_commute_all_hubs` RPC returned HTTP 200 in all six cities. Coverage reached 97.7%–100% in Bengaluru, Hyderabad, Mumbai, Chennai, and Delhi NCR. Pune’s partial import was the sole data gap, with 166 POIs and 39.3% coverage.
+- Changed the outer canvases for `:root`, `/listing/:id`, `/place/:id`, `/waitlist`, and `/auth/callback` from ivory to solid `#ffffff`. All subcomponent styles were preserved. [Base styles](src/base.css) · [Detail styles](src/discover/detail.css) · [Page styles](src/pages/pages.css) · [Auth styles](src/auth/choose.css)
 - Added a curator approval gate for user posts. Submissions from `/post` and `/post-search` start in `pending_review` until curator approval. The separate **Room posts** and **Buddy posts** tabs in `/curator` show pending counts and provide Publish/Unpublish toggles, a City filter, an IST date picker, and ascending or descending date sorting. [Approval migration](supabase/migrations/20261229040000_user_post_curation_approval.sql) · [Publish toggle migration](supabase/migrations/20261229050000_curator_user_post_publish_toggle.sql) · [RoomPosts](src/curation/RoomPosts.tsx) · [BuddyPosts](src/curation/BuddyPosts.tsx) · [Queue](src/curation/Queue.tsx)
 - Enabled signed-in users to permanently delete their own posted, pending, or unpublished rooms in `/requests` and unfinished AI Import drafts in `/import`, with contact revocation and media cleanup preserved. [Owner delete migration](supabase/migrations/20261229060000_user_delete_room_and_import_draft.sql) · [Requests](src/connect/Requests.tsx) · [Import](src/import/Import.tsx)
 - Added a Homepage Feature toggle for dev and admin users to star and prioritize listings per city. The `homepage_listings` query sorts by `homepage_featured_at DESC` first, then applies the existing photo-first fallback order. [Homepage feature migration](supabase/migrations/20261229070000_dev_homepage_featured_listings.sql) · [DevFeatureHome](src/discover/DevFeatureHome.tsx) · [ExploreCard](src/discover/ExploreCard.tsx) · [ListingDetail](src/discover/ListingDetail.tsx)
@@ -755,7 +758,7 @@ Verification performed: Codex checked all 27 approved requirement IDs against bo
 
 ## Complete chronological Codex session ledger
 
-All 161 sessions appear in start-time order (IST). Active time is shown as minutes and seconds. Tool counts are per session. Task text uses sanitized telemetry excerpts or verified task descriptions. An ellipsis indicates a truncated source excerpt, and rows marked **Task omitted by source truncation** contain only a generic instruction fragment.
+All 176 sessions appear in start-time order (IST). Active time is shown as minutes and seconds. Tool counts are per session. Task text uses sanitized telemetry excerpts or verified task descriptions. An ellipsis indicates a truncated source excerpt, and rows marked **Task omitted by source truncation** contain only a generic instruction fragment.
 
 | # | Start (IST) | Active | Model & Effort | Turns / Msgs | Tokens (Total / Out / Reason) | Tools | Task Summary |
 | ---: | --- | ---: | --- | ---: | ---: | --- | --- |
@@ -927,3 +930,11 @@ All 161 sessions appear in start-time order (IST). Active time is shown as minut
 | 166 | 2026-12-29 13:38 | 9:04 | `gpt-6.2-sol (medium)` | 1 / 5 | 4,650,310 / 18,823 / 3,357 | `exec` ×39, `wait` ×13 | Added dev-only Homepage Feature controls |
 | 167 | 2026-12-29 14:12 | 8:40 | `gpt-6.3-astra (medium)` | 1 / 5 | 1,341,341 / 8,559 / 365 | `exec` ×30, `wait` ×4 | Audited pending requests flagged for unconfirmed rent |
 | 168 | 2026-12-29 14:35 | 9:37 | `gpt-6.2-sol (medium)` | 1 / 4 | 2,971,327 / 18,469 / 3,979 | `exec` ×31, `wait` ×12 | Fixed sourceRentEvidence Priorities 1–4 and verified replay |
+| 169 | 2026-12-29 15:08 | 1:44 | `gpt-6.2-sol (medium)` | 1 / 3 | 180,735 / 4,177 / 127 | `exec` ×5 | Task omitted by source truncation |
+| 170 | 2026-12-29 15:18 | 4:40 | `gpt-6.2-sol (medium)` | 1 / 3 | 1,264,470 / 9,507 / 1,492 | `exec` ×23, `wait` ×4 | Task omitted by source truncation |
+| 171 | 2026-12-29 15:24 | 2:48 | `gpt-6.2-sol (medium)` | 1 / 3 | 565,541 / 5,403 / 214 | `exec` ×15 | Task omitted by source truncation |
+| 172 | 2026-12-29 15:38 | 3:21 | `gpt-6.2-sol (medium)` | 1 / 3 | 555,387 / 7,675 / 1,324 | `exec` ×14, `wait` ×1 | Task omitted by source truncation |
+| 173 | 2026-12-29 15:48 | 3:21 | `gpt-6.3-astra (medium)` | 1 / 4 | 457,498 / 4,507 / 29 | `exec` ×14 | Task omitted by source truncation |
+| 174 | 2026-12-29 15:58 | 0:49 | `gpt-6.2-sol (medium)` | 1 / 1 | 251,169 / 1,416 / 0 | `exec` ×6 | Task omitted by source truncation |
+| 175 | 2026-12-29 16:03 | 11:27 | `gpt-6.2-sol (medium)` | 1 / 4 | 4,723,013 / 16,846 / 2,070 | `exec` ×44 | Task omitted by source truncation |
+| 176 | 2026-12-29 17:33 | 2:01 | `gpt-6.2-sol (medium)` | 1 / 3 | 639,994 / 2,727 / 104 | `exec` ×11, `wait` ×1 | Task omitted by source truncation |

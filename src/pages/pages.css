@@ -1,7 +1,7 @@
 @scope (.ed-page-root) to (.ghj-nav-root) {
   :scope {
     min-height: 100dvh;
-    background: #fffcf7;
+    background: #ffffff;
   }
 
   .ed-page-legal-root:scope,
