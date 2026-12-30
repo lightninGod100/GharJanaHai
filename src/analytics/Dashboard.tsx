@@ -9,7 +9,7 @@ import { Navbar } from '../components/Navbar'
 import { cityConfigs, findCity } from '../cities'
 import { supabase } from '../supabase'
 import { ComboBarLineChart, HorizontalStackedBars, MultiLineChart, seriesColor, StackedBarChart } from './charts'
-import { bucketDays, captureSource, dailyMetric, snapshotMetric, captureTime, count, filterRows, groupRows, inBuckets, inventoryTrendPoints, labelFor, nextRefresh, pct, percent, ranges,
+import { bucketDays, captureSource, dailyMetric, snapshotMetric, captureTime, count, filterRows, groupRows, inBuckets, inventoryTrendPoints, labelFor, nextRefresh, snapshotFreshness, pct, percent, ranges,
   pipelineAlerts, pollDuration, relativeCaptureTime, seriesPoints, sumRows, totalCaptureCounts, totalPollCounts, trackedDays, type CaptureActivity, type CaptureCounts, type DailyRow, type Metric, type PipelineHealth, type PollActivity, type PollCounts, type PollRun, type Range, type Snapshot, type SnapshotMetric, type TotalRow } from './model'
 import { Card } from './Card'
 import { ChannelRoi, ChannelRoiSkeleton } from './ChannelRoi'
@@ -19,7 +19,7 @@ import './analytics.css'
 const pipelineHealthQueryKey = 'dev-pipeline-health'
 const captureActivityQueryKey = 'dev-push-batches'
 const automatedPollsQueryKey = 'dev-ingest-runs'
-const liveQueryKeys = [pipelineHealthQueryKey, captureActivityQueryKey, automatedPollsQueryKey, channelRoiQueryKey]
+const liveQueryKeys = [pipelineHealthQueryKey, captureActivityQueryKey, automatedPollsQueryKey]
 
 type Row = DailyRow | TotalRow
 type Segment = 'source' | 'city'
@@ -74,10 +74,9 @@ function useClock() {
 
 function Freshness({ timestamp }: { timestamp: string }) {
   const now = useClock()
-  const minutes = Math.max(0, Math.floor((now - Date.parse(timestamp)) / 60_000))
-  return <time className="analytics-freshness" data-stale={minutes >= 210} dateTime={timestamp}
+  return <time className="analytics-freshness" dateTime={timestamp}
     title={new Date(timestamp).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', timeZoneName: 'short' })}>
-    <i aria-hidden="true" />Last updated {count(minutes)}m ago · 3-hourly snapshot
+    <i aria-hidden="true" />{snapshotFreshness(timestamp, now)}
   </time>
 }
 
@@ -657,7 +656,7 @@ export default function Dashboard() {
   const queryClient = useQueryClient()
   const [tab, setTab] = useState<ActivityTab>('capture')
   const [refreshing, setRefreshing] = useState(false)
-  const [refreshFailed, setRefreshFailed] = useState(false)
+  const [refreshError, setRefreshError] = useState<string | null>(null)
   const refreshLock = useRef(false)
   const captureQuery = useCaptureActivity(user?.id)
   const pollQuery = useAutomatedPolls(user?.id)
@@ -683,7 +682,8 @@ export default function Dashboard() {
     if (refreshLock.current || !user || !supabase) return
     refreshLock.current = true
     setRefreshing(true)
-    setRefreshFailed(false)
+    setRefreshError(null)
+    let section = 'analytics data'
     try {
       const { data, error } = await supabase.rpc('dev_refresh_analytics')
       if (error || !data) throw error ?? new Error('Refresh returned no analytics snapshot')
@@ -695,8 +695,17 @@ export default function Dashboard() {
       ])
       queryClient.setQueryData<Snapshot>(snapshotKey, data)
       await Promise.all(liveQueries.map(filters => queryClient.invalidateQueries(filters)))
+
+      section = 'Channel ROI'
+      const roiKey = [channelRoiQueryKey, user.id]
+      let roi = await supabase.rpc('dev_refresh_channel_roi')
+      // Older servers refresh both snapshots in the first RPC.
+      if (roi.error?.code === 'PGRST202') roi = await supabase.rpc('dev_channel_roi')
+      if (roi.error || !roi.data) throw roi.error ?? new Error('Refresh returned no Channel ROI snapshot')
+      await queryClient.cancelQueries({ queryKey: roiKey, exact: true })
+      queryClient.setQueryData(roiKey, roi.data)
     } catch {
-      setRefreshFailed(true)
+      setRefreshError(`Could not refresh ${section}.`)
     } finally {
       refreshLock.current = false
       setRefreshing(false)
@@ -725,8 +734,8 @@ export default function Dashboard() {
           </button>
         </div>
       </header>
-      {refreshFailed && <div className="analytics-refresh-error">
-        <ErrorState size="inline" kind="inline" title="Could not refresh analytics data."
+      {refreshError && <div className="analytics-refresh-error">
+        <ErrorState size="inline" kind="inline" title={refreshError}
           description="Select Refresh data to try again." />
       </div>}
       <PipelineHealthAlerts userId={user?.id} />

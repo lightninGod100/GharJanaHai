@@ -147,8 +147,8 @@ test('city cards show source-scoped totals and toggle the city filter', async ({
   })
   await page.goto('/analytics')
   const freshness = page.locator('.analytics-heading time')
-  await expect(freshness).toHaveAttribute('data-stale', 'false')
-  await expect(freshness).toHaveText('Last updated 209m ago · 3-hourly snapshot')
+  await expect(freshness).not.toHaveAttribute('data-stale')
+  await expect(freshness).toHaveText('Last updated 209m ago · On-demand snapshot')
   const cards = page.getByRole('group', { name: 'Live listings by city' })
   const cityButtons = cards.getByRole('button')
   const surat = cards.getByRole('button', { name: /Surat/ })
@@ -200,6 +200,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await signIn(page, now.getTime())
       const refreshedAt = now.toISOString()
       const calls = new Map<string, number>()
+      const errors: string[] = []
+      page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+      page.on('pageerror', error => errors.push(error.message))
+      let releaseRoi!: () => void
+      const pendingRoi = new Promise<void>(resolve => { releaseRoi = resolve })
       let releaseRefresh!: () => void
       const pendingRefresh = new Promise<void>(resolve => { releaseRefresh = resolve })
       await page.route(backend.origin + '/**', async route => {
@@ -212,7 +217,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           case 'dev_analytics': return route.fulfill({ json: snapshot })
           case 'dev_refresh_analytics':
             expect(route.request().method()).toBe('POST')
-            if (attempt > 1) return route.fulfill({ status: 503, json: { message: 'Unavailable' } })
+            if (attempt === 2) return route.fulfill({ status: 503, json: { message: 'Unavailable' } })
             await pendingRefresh
             return route.fulfill({ json: {
               ...snapshot, generated_at: refreshedAt, live_now: 25,
@@ -229,7 +234,14 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
           case 'dev_recent_ingest_runs': return route.fulfill({ json: attempt === 1 ? polls : {
             ...polls, runs: [{ ...polls.runs[0], handle: 'refreshed_poll' }],
           } })
-          case 'dev_channel_roi': return route.fulfill({ json: attempt === 1 ? channelSnapshot : {
+          case 'dev_channel_roi':
+            return route.fulfill({ json: channelSnapshot })
+          case 'dev_refresh_channel_roi':
+            expect(route.request().method()).toBe('POST')
+            if (attempt === 2) return route.fulfill({ status: 503, json: { message: 'Unavailable' } })
+            if (attempt === 3) return route.fulfill({ status: 404, json: { code: 'PGRST202' } })
+            await pendingRoi
+            return route.fulfill({ json: {
             ...channelSnapshot, channels: [{ ...channelSnapshot.channels[0], label: 'Refreshed housing group' },
               ...channelSnapshot.channels.slice(1)],
           } })
@@ -245,7 +257,7 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       const refresh = header.getByRole('button', { name: 'Refresh data', exact: true })
       const live = page.locator('.analytics-kpis').getByText('Live Listings', { exact: true }).locator('..').locator('dd')
       await expect(freshness).toHaveAttribute('datetime', snapshot.generated_at)
-      await expect(freshness).toHaveAttribute('data-stale', 'true')
+      await expect(freshness).not.toHaveAttribute('data-stale')
       await expect(live).toHaveText(/^10\b/)
       await refresh.evaluate(button => {
         const control = button as HTMLButtonElement
@@ -257,22 +269,35 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
         await expect(busy).toBeDisabled()
         await expect(busy).toHaveAttribute('aria-busy', 'true')
         await expect(live).toHaveText(/^10\b/)
+        expect(calls.has('dev_refresh_channel_roi')).toBe(false)
       } finally {
         releaseRefresh()
       }
 
       await expect(freshness).toHaveAttribute('datetime', refreshedAt)
-      await expect(freshness).toHaveAttribute('data-stale', 'false')
+      await expect(freshness).not.toHaveAttribute('data-stale')
       await expect(live).toHaveText(/^25\b/)
       await expect(page.getByText(/newly_paused/)).toBeVisible()
       await expect(page.getByRole('row', { name: /refreshed_capture/ })).toBeVisible()
-      await expect(page.getByText('Refreshed housing group', { exact: true })).toBeVisible()
+      try {
+        await expect.poll(() => calls.get('dev_refresh_channel_roi')).toBe(1)
+        await expect(header.getByRole('button', { name: 'Refreshing…' })).toBeDisabled()
+        await expect(page.getByText('Housing group', { exact: true })).toBeVisible()
+        await expect(freshness).toHaveText('Last updated 0m ago · On-demand snapshot')
+      } finally {
+        releaseRoi()
+      }
+      const refreshedGroup = page.getByText('Refreshed housing group', { exact: true })
+      await expect(refreshedGroup).toBeVisible()
       await page.getByRole('button', { name: 'Automated Polls', exact: true }).click()
       const refreshedPoll = page.getByRole('row', { name: /refreshed_poll/ })
       await expect(refreshedPoll).toBeVisible()
       await expect(refresh).toBeEnabled()
       expect(calls.get('dev_refresh_analytics')).toBe(1)
       expect(calls.get('dev_analytics')).toBe(1)
+      expect(calls.get('dev_channel_roi')).toBe(1)
+      expect(errors).toEqual([])
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
 
       await refresh.click()
       await expect(page.getByRole('alert').filter({ hasText: 'Could not refresh analytics data.' })).toBeVisible()
@@ -281,6 +306,20 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await expect(live).toHaveText(/^25\b/)
       await expect(refreshedPoll).toBeVisible()
       expect(calls.get('dev_refresh_analytics')).toBe(2)
+      expect(calls.get('dev_refresh_channel_roi')).toBe(1)
+
+      await refresh.click()
+      await expect(page.getByText('Could not refresh Channel ROI.')).toBeVisible()
+      await expect(refreshedGroup).toBeVisible()
+      await expect(live).toHaveText(/^25\b/)
+      expect(calls.get('dev_channel_roi')).toBe(1)
+
+      await refresh.click()
+      await expect(refresh).toBeEnabled()
+      await expect(page.getByText('Housing group', { exact: true })).toBeVisible()
+      await expect(page.locator('.analytics-refresh-error')).toHaveCount(0)
+      expect(calls.get('dev_refresh_channel_roi')).toBe(3)
+      expect(calls.get('dev_channel_roi')).toBe(2)
       await expect(page.locator('.analytics-page')).toHaveCSS('background-color', 'rgb(255, 255, 255)')
       expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
     })
@@ -419,7 +458,11 @@ for (const viewport of [{ width: 1440, height: 900 }, { width: 390, height: 844 
       await pollsTab.click()
       await expect(nobroker).toBeVisible()
 
+      // The 30s stale time does not trigger a fetch. Automated polls run every 120s.
       await page.clock.fastForward(30_001)
+      expect(pollCalls).toBe(1)
+      await expect(nobroker).toContainText('2 Published')
+      await page.clock.fastForward(90_000)
       await expect(nobroker).toContainText('3 Published')
       const refresh = activity.getByRole('button', { name: 'Refresh', exact: true })
       await expect(refresh).toBeEnabled()

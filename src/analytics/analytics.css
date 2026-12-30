@@ -53,7 +53,6 @@
   background: #ebf2eb;
   font-size: .75rem;
 }
-.analytics-freshness[data-stale="true"] { color: #79450c; background: #fff1d6; border-color: #e0c496; }
 .analytics-freshness i, .analytics-swatch, .analytics-legend i {
   display: inline-block;
   width: 8px;

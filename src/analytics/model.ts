@@ -206,6 +206,11 @@ export function labelFor(key: string) {
     (separator ? ' ' : '') + letter.toUpperCase())
 }
 
+export function snapshotFreshness(timestamp: string, now: number) {
+  const minutes = Math.max(0, Math.floor((now - Date.parse(timestamp)) / 60_000))
+  return `Last updated ${count(minutes)}m ago · On-demand snapshot`
+}
+
 export function nextRefresh(time: number) {
   const currentRefresh = Math.floor(time / refreshInterval) * refreshInterval + refreshOffset
   return currentRefresh > time ? currentRefresh : currentRefresh + refreshInterval

@@ -179,6 +179,18 @@ begin
   exception when insufficient_privilege then
     if sqlerrm <> 'Dev access required' then raise; end if;
   end;
+  begin
+    perform public.dev_refresh_analytics();
+    raise exception 'Regular user refreshed analytics';
+  exception when sqlstate '42501' then
+    if sqlerrm <> 'Dev access required' then raise; end if;
+  end;
+  begin
+    perform public.dev_refresh_channel_roi();
+    raise exception 'Regular user refreshed Channel ROI';
+  exception when sqlstate '42501' then
+    if sqlerrm <> 'Dev access required' then raise; end if;
+  end;
 end
 $$;
 
@@ -215,6 +227,26 @@ begin
     cross join unnest(array['private.analytics_daily', 'private.analytics_snapshot']) as rel(table_name)
     where has_table_privilege(api.role_name, rel.table_name, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
   ) then raise exception 'An API role has direct analytics table privileges'; end if;
+end
+$$;
+
+-- Refresh from empty snapshots as the authenticated test developer.
+delete from private.analytics_snapshot;
+delete from private.channel_roi_snapshot;
+set local role authenticated;
+do $$
+declare
+  result jsonb;
+begin
+  result := public.dev_refresh_analytics();
+  if result->>'generated_at' is null or result is distinct from public.dev_analytics()
+    or public.dev_channel_roi()->>'generated_at' is not null then
+    raise exception 'Analytics refresh must update only analytics';
+  end if;
+  result := public.dev_refresh_channel_roi();
+  if result->>'generated_at' is null or result is distinct from public.dev_channel_roi() then
+    raise exception 'Channel ROI refresh did not return the new snapshot';
+  end if;
 end
 $$;
 rollback;

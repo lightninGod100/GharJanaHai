@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dailyMetric, snapshotMetric, type Snapshot, bucketDays, filterRows, inventoryTrendPoints, nextRefresh, percent, seriesPoints, stackSegments, trackedDays, captureSource, captureTime, relativeCaptureTime, pollDuration, totalPollCounts } from './model'
+import { dailyMetric, snapshotMetric, type Snapshot, bucketDays, filterRows, inventoryTrendPoints, snapshotFreshness, nextRefresh, percent, seriesPoints, stackSegments, trackedDays, captureSource, captureTime, relativeCaptureTime, pollDuration, totalPollCounts } from './model'
 
 describe('analytics calculations', () => {
   it('uses inclusive windows, Monday weeks, and the snapshot day at Kolkata midnight', () => {
@@ -38,7 +38,13 @@ describe('analytics calculations', () => {
     expect(percent(2, 8)).toBe(25)
   })
 
-  it('aligns cache freshness to the next three-hour refresh boundary', () => {
+  it('shows on-demand snapshot age without a scheduled expiry', () => {
+    const at = '2026-12-22T08:07:00Z'
+    expect(snapshotFreshness(at, Date.parse(at) - 1)).toBe('Last updated 0m ago \u00b7 On-demand snapshot')
+    expect(snapshotFreshness(at, Date.parse(at) + 210 * 60_000)).toBe('Last updated 210m ago \u00b7 On-demand snapshot')
+  })
+
+  it('aligns background snapshot reads to the next three-hour cache boundary', () => {
     expect(new Date(nextRefresh(Date.parse('2026-12-22T08:03:00Z'))).toISOString()).toBe('2026-12-22T09:07:30.000Z')
     expect(new Date(nextRefresh(Date.parse('2026-12-22T09:07:29Z'))).toISOString()).toBe('2026-12-22T09:07:30.000Z')
     expect(new Date(nextRefresh(Date.parse('2026-12-22T09:07:30Z'))).toISOString()).toBe('2026-12-22T12:07:30.000Z')
