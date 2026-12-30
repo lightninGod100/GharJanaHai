@@ -3,7 +3,7 @@ import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/reac
 import { LoadingStatus } from '../components/Skeleton'
 import { ErrorState } from '../components/ui/ErrorState'
 import { HOMEPAGE_TESTIMONIAL_LIMIT, homepageTestimonialsKey } from '../testimonials'
-import { curatorTestimonialsOptions, updateTestimonial, type CuratorTestimonial, type TestimonialUpdate } from './data'
+import { tabCountsKey, curatorTestimonialsOptions, updateTestimonial, type CuratorTestimonial, type TestimonialUpdate } from './data'
 
 export function CuratorTestimonials({ owner, reviews }: {
   owner: string
@@ -35,6 +35,8 @@ function TestimonialReview({ owner, review, slot }: { owner: string; review: Cur
         status: updated.status, reviewed_at: updated.reviewed_at,
       } : row))
       if (changes.p_curator_tag !== undefined) setTagDraft(null)
+      void client.invalidateQueries({ queryKey })
+      void client.invalidateQueries({ queryKey: tabCountsKey(owner) })
       void client.invalidateQueries({ queryKey: homepageTestimonialsKey })
     },
   })

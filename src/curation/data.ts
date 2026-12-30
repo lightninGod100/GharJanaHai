@@ -37,6 +37,12 @@ type ModerationFields = { show_on_home: boolean; status: TestimonialStatus; revi
 export type CuratorTestimonial = PublicTestimonial & ModerationFields & { is_signed_in: boolean }
 export type TestimonialUpdate = { p_show_on_home?: boolean; p_curator_tag?: string; p_status?: TestimonialStatus }
 
+export const curatorQueryOptions = { staleTime: 30_000, refetchOnWindowFocus: false, retry: 1 }
+export const tabCountsKey = (owner: string) => ['hunt', owner, 'curator-tab-counts']
+type TabCounts = Record<'incomplete' | 'reports' | 'room_posts' | 'buddy_posts' | 'testimonials', number>
+export const getTabCounts = (showTest: boolean, city: CitySlug | undefined, signal: AbortSignal) =>
+  call<TabCounts>('curator_tab_counts', { p_show_test: showTest, p_city: city ?? null }, signal)
+
 export const curatorTestimonialsOptions = (owner: string) => ({
   queryKey: ['hunt', owner, 'curator-testimonials'] as const,
   queryFn: async ({ signal }: { signal: AbortSignal }) => {
@@ -44,7 +50,7 @@ export const curatorTestimonialsOptions = (owner: string) => ({
     if (!Array.isArray(rows)) throw new Error('Invalid testimonials response.')
     return rows
   },
-  retry: false,
+  ...curatorQueryOptions,
 })
 
 export const updateTestimonial = (id: string, changes: TestimonialUpdate) =>
@@ -70,13 +76,13 @@ export type PostReviewDecision = 'approve' | 'reject' | 'publish' | 'unpublish'
 export const curatorRoomPostsOptions = (owner: string) => queryOptions({
   queryKey: ['hunt', owner, 'curator-room-posts'],
   queryFn: ({ signal }) => call<CuratorRoomPost[]>('curator_list_room_posts', {}, signal),
-  retry: false,
+  ...curatorQueryOptions,
 })
 
 export const curatorBuddyPostsOptions = (owner: string) => queryOptions({
   queryKey: ['hunt', owner, 'curator-buddy-posts'],
   queryFn: ({ signal }) => call<CuratorBuddyPost[]>('curator_list_buddy_posts', {}, signal),
-  retry: false,
+  ...curatorQueryOptions,
 })
 
 export const reviewRoomPost = (id: string, decision: PostReviewDecision) =>
@@ -93,11 +99,17 @@ export type QueueFilters = { status: QueueStatus; q?: string; platform?: Platfor
 type CityCount = { city: CitySlug; count: number }
 type FlagCount = { flag: string; count: number }
 type CityQueue<T> = { items: T[]; filtered_total: number; available_cities: CityCount[] }
-type IncompleteQueue = CityQueue<IncompleteIngest> & { available_flags: FlagCount[] }
+const pageSize = 20
+type IncompleteQueue = Omit<CityQueue<IncompleteIngest>, 'filtered_total'> & {
+  filtered_total: number | null
+  available_flags: FlagCount[]
+  next_cursor?: number | null
+}
+export type IncompleteCursor = number | IncompleteQueue
 export type QueuePage = {
   items: QueueItem[]
   next_cursor: QueueCursor | null
-  counts: Record<Exclude<QueueStatus, 'dismissed' | 'expired'> | 'filtered_total', number> & { dismissed?: number; expired?: number }
+  counts: Record<Exclude<QueueStatus, 'dismissed' | 'expired'> | 'filtered_total', number> & { dismissed?: number; expired?: number } | null
   available_flags: FlagCount[]
   available_platforms?: { platform: Platform; count: number }[]
   available_cities?: CityCount[]
@@ -116,18 +128,22 @@ export const reportOptions = (owner: string, includeTest?: boolean, city?: CityS
     const items = await getReports(signal)
     return { items, filtered_total: items.length, available_cities: [] }
   },
-  staleTime: 0,
-  refetchOnWindowFocus: true,
-  retry: false as const,
+  ...curatorQueryOptions,
 })
 export const getQueue = (filters: QueueFilters, cursor: QueueCursor | null, signal?: AbortSignal) =>
-  call<QueuePage>('list_curation_v2', { p_query: { ...filters, cursor } }, signal)
+  call<QueuePage>('list_curation_v2', { p_query: { ...filters, cursor, limit: pageSize } }, signal)
 export const getCurationDetail = (id: string, signal?: AbortSignal) =>
   call<CurationDetail | null>('get_curation_detail', { p_request_id: id }, signal)
-export const getIncompleteIngest = (includeTest: boolean, city: CitySlug | undefined, flag: string | undefined, sort?: QueueSort, signal?: AbortSignal) =>
-  call<IncompleteQueue>('curator_incomplete_ingest', {
-    p_include_test: includeTest, p_city: city ?? null, p_flag: flag, p_sort: sort ?? 'fetched_desc',
-  }, signal)
+export async function getIncompleteIngest(includeTest: boolean, city: CitySlug | undefined, flag: string | undefined,
+  sort: QueueSort, cursor: IncompleteCursor, signal: AbortSignal) {
+  // The first call works on both schemas. Older servers return up to 100 items without a cursor.
+  const page = typeof cursor === 'number' ? await call<IncompleteQueue>('curator_incomplete_ingest', {
+    p_include_test: includeTest, p_city: city ?? null, p_flag: flag, p_sort: sort,
+    ...(cursor ? { p_offset: cursor, p_limit: pageSize } : {}),
+  }, signal) : cursor
+  const remaining = page.items.length > pageSize ? { ...page, items: page.items.slice(pageSize) } : undefined
+  return { ...page, items: page.items.slice(0, pageSize), nextPage: page.next_cursor ?? remaining }
+}
 export const getShare=(lead:string,signal?:AbortSignal)=>call<ShareStatus|null>('share_status',{p_lead:lead},signal)
 export const curationLocalities=(signal?:AbortSignal)=>call<Location[]>('tenant_localities',{},signal)
 export const pgPlaces=(locality:string,signal?:AbortSignal)=>call<PgPlace[]>('curation_pg_places',{p_locality:locality},signal)

@@ -193,3 +193,43 @@ test('fetch dates and sorting follow the Curation URL across all tabs', async ({
     fixtureQuery(`delete from private.ingest_sources where id = '${source}'`)
   }
 })
+
+for (const width of [1440, 390]) for (const tab of ['pending', 'incomplete']) {
+  test(`curator loads only the active ${tab} queue at ${width}px`, async ({ page }) => {
+    const { session } = await auth('CURATOR')
+    await page.setViewportSize({ width, height: width === 390 ? 844 : 900 })
+    await page.addInitScript(({ key, session }) => {
+      localStorage.setItem(key, JSON.stringify(session))
+      localStorage.setItem('gharjanahai:disclaimer-v1', '1')
+    }, { key: `sb-${devRef}-auth-token`, session })
+    const errors: string[] = []
+    const requests: string[] = []
+    page.on('pageerror', error => errors.push(error.message))
+    page.on('console', message => { if (message.type() === 'error') errors.push(message.text()) })
+    page.on('request', request => {
+      if (request.method() === 'POST' && request.url().includes('/rpc/')) requests.push(new URL(request.url()).pathname.split('/').pop()!)
+    })
+    await page.goto(tab === 'pending' ? '/curator' : '/curator?status=incomplete')
+    const status = page.locator('.curation-count')
+    await expect(status).toBeVisible({ timeout: 15000 })
+    const active = tab === 'pending' ? 'list_curation_v2' : 'curator_incomplete_ingest'
+    expect(requests).toContain(active)
+    for (const rpc of ['list_curation_v2', 'curator_incomplete_ingest', 'dev_listing_report_queue',
+      'curator_list_room_posts', 'curator_list_buddy_posts', 'curator_list_testimonials']) {
+      if (rpc !== active) expect(requests).not.toContain(rpc)
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+    if (tab === 'incomplete') {
+      await expect(status).toHaveText(/Showing \d+ of \d+ imports/, { timeout: 15000 })
+      const imports = page.locator('article.curation-incomplete')
+      const total = Number((await status.innerText()).split(' ')[3])
+      await expect(imports).toHaveCount(Math.min(total, 20))
+      if (total > 20) {
+        await imports.last().scrollIntoViewIfNeeded()
+        await expect(imports).toHaveCount(Math.min(total, 40))
+      }
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)).toBe(0)
+    expect(errors).toEqual([])
+  })
+}

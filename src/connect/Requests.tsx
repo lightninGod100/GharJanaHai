@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { buddyStateLabels, ownedBuddiesKey, decideBuddyConnect, deleteSearchBuddy, formatBuddyBudget, mySearchBuddies, type OwnedBuddy } from '../buddies/data'
 import { ListingReports } from '../curation/Queue'
-import { curatorRoomPostsOptions } from '../curation/data'
+import { curatorBuddyPostsOptions, curatorRoomPostsOptions, tabCountsKey } from '../curation/data'
 import { RoomPhoto, uploadRoomPhoto } from '../post/RoomPhoto'
 import { calculateCosts } from '../domain/costs'
 import { fetchDetail, formatMoney } from '../discover/catalog'
@@ -36,7 +36,8 @@ export function Requests({owner}:{owner:string}) {
     await cache.cancelQueries({queryKey:key})
     cache.setQueryData<OwnedListing[]>(key,rooms=>rooms?.filter(room=>room.id!==id))
     setStatus('Room deleted')
-    await Promise.all([refresh(),cache.invalidateQueries({queryKey:curatorRoomPostsOptions(owner).queryKey})])
+    await Promise.all([refresh(), cache.invalidateQueries({queryKey:curatorRoomPostsOptions(owner).queryKey}),
+      cache.invalidateQueries({queryKey:tabCountsKey(owner)})])
   }
   const rooms=query.data??[]
   const requests=rooms.flatMap(item=>item.requests)
@@ -77,6 +78,8 @@ function FlatSearches({owner}: {owner: string}) {
     await Promise.all([
       cache.invalidateQueries({queryKey: key}),
       cache.invalidateQueries({queryKey: ['home', 'buddies']}),
+      cache.invalidateQueries({queryKey: curatorBuddyPostsOptions(owner).queryKey}),
+      cache.invalidateQueries({queryKey: tabCountsKey(owner)}),
     ])
   }
 

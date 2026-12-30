@@ -80,6 +80,10 @@ begin
   end if;
 
   foreach city_slug in array array['pune', 'bengaluru', 'hyderabad'] loop
+    if public.curator_tab_counts(false, city_slug)->'reports' is distinct from public.dev_listing_report_queue(false, city_slug)->'filtered_total'
+      or public.curator_tab_counts(false, city_slug)->'incomplete' is distinct from public.curator_incomplete_ingest(false, city_slug)->'filtered_total'
+    then raise exception 'Badge counts disagree with queue totals for %', city_slug;
+    end if;
     filtered := public.list_curation_v2(jsonb_build_object('city', city_slug));
     if jsonb_array_length(filtered->'items') <> 1
       or filtered#>>'{items,0,city}' is distinct from city_slug
@@ -105,8 +109,9 @@ begin
   ));
   if first_page#>>'{counts,filtered_total}' <> '2' or next_page#>>'{items,0,city}' <> 'bengaluru'
     or next_page#>>'{items,0,id}' is not distinct from first_page#>>'{items,0,id}'
-    or next_page->'next_cursor' <> 'null' or next_page->'available_cities' <> first_page->'available_cities'
-  then raise exception 'Cursor did not retain city filter and facets';
+    or next_page->'next_cursor' <> 'null' or next_page->'available_cities' is distinct from '[]'::jsonb
+    or next_page->'counts' is distinct from 'null'::jsonb
+  then raise exception 'Cursor lost the city filter or recomputed facets';
   end if;
 
   if public.list_curation_v2('{"city":"hyderabad","show_test":true}')#>>'{counts,pending}' <> '2' then
@@ -117,7 +122,7 @@ begin
   if filtered#>>'{items,0,city}' is distinct from 'bengaluru'
     or filtered#>>'{filtered_total}' <> '1'
     or filtered->'available_cities' <> '[{"city":"pune","count":101},{"city":"bengaluru","count":1},{"city":"hyderabad","count":1}]'
-    or jsonb_array_length(public.curator_incomplete_ingest()) <> 100
+    or jsonb_array_length(public.curator_incomplete_ingest()) <> 20
     or public.curator_incomplete_ingest(false) is distinct from public.curator_incomplete_ingest(false, null)->'items'
   then raise exception 'Incomplete filtering must precede the limit and preserve legacy calls: %', filtered;
   end if;
@@ -160,8 +165,8 @@ declare
   function_signature text;
 begin
   foreach function_signature in array array[
-    'public.list_curation_v2(jsonb)', 'public.curator_incomplete_ingest(boolean)',
-    'public.curator_incomplete_ingest(boolean,text,text,text)', 'public.dev_listing_report_queue(boolean)',
+    'public.list_curation_v2(jsonb)', 'public.curator_tab_counts(boolean,text)', 'public.curator_incomplete_ingest(boolean)',
+    'public.curator_incomplete_ingest(boolean,text,text,text,integer,integer)', 'public.dev_listing_report_queue(boolean)',
     'public.dev_listing_report_queue(boolean,text,text)'
   ] loop
     if has_function_privilege('anon', function_signature, 'EXECUTE')

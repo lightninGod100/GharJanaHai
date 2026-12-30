@@ -1,7 +1,7 @@
 import type { UseQueryResult } from '@tanstack/react-query'
 import { buddyStateLabels, formatBuddyBudget, ownedBuddiesKey, seekerModeLabels } from '../buddies/data'
 import { findCity } from '../cities'
-import { curatorBuddyPostsOptions, reviewBuddyPost, type CuratorBuddyPost, type PostReviewDecision } from './data'
+import { tabCountsKey, curatorBuddyPostsOptions, reviewBuddyPost, type CuratorBuddyPost, type PostReviewDecision } from './data'
 import { PostReviewCard, PostReviewList, type PostReviewFilters } from './PostReview'
 
 const postActions: Record<CuratorBuddyPost['state'], readonly PostReviewDecision[]> = {
@@ -18,7 +18,7 @@ export function BuddyPosts({ owner, posts, filters }: {
   return <PostReviewList label="Buddy posts" posts={posts} filters={filters} render={post => (
     <PostReviewCard key={post.id} title={post.display_name} location={findCity(post.city_slug)?.name ?? post.city_slug}
       createdAt={post.created_at} status={buddyStateLabels[post.state]} actions={postActions[post.state]}
-      queryKey={queryKey} refreshKeys={[ownedBuddiesKey(owner), ['home', 'buddies']]}
+      queryKey={queryKey} refreshKeys={[tabCountsKey(owner), ownedBuddiesKey(owner), ['home', 'buddies']]}
       review={decision => reviewBuddyPost(post.id, decision)}>
       <div className="curation-chips">
         <span className="curation-chip platform">{seekerModeLabels[post.seeker_mode]}</span>

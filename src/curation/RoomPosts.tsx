@@ -3,7 +3,7 @@ import { photoURL } from '../connect/data'
 import { chargeAmount, type ChargeType } from '../domain/costs'
 import { formatMoney } from '../discover/catalog'
 import { formatBhk } from '../listingLayout'
-import { curatorRoomPostsOptions, reviewRoomPost, type CuratorRoomPost, type PostReviewDecision } from './data'
+import { tabCountsKey, curatorRoomPostsOptions, reviewRoomPost, type CuratorRoomPost, type PostReviewDecision } from './data'
 import { PostReviewCard, PostReviewList, type PostReviewFilters } from './PostReview'
 
 const roomStates: Record<string, string> = {
@@ -31,7 +31,7 @@ export function RoomPosts({ owner, posts, filters }: {
   return <PostReviewList label="Room posts" posts={posts} filters={filters} render={post => (
     <PostReviewCard key={post.id} title={post.title} location={[post.locality, post.city_name].join(', ')}
       createdAt={post.created_at} status={roomStates[post.state] ?? post.state} actions={postActions[post.state] ?? []}
-      queryKey={queryKey} refreshKeys={[
+      queryKey={queryKey} refreshKeys={[tabCountsKey(owner),
         ['hunt', owner, 'owned-listings'], ['explore'], ['public-catalog'], ['public-listing', 'vacancy', post.id],
         ['home', 'vacancies'], ['city-summary'], ['listing-photos'],
       ]} review={decision => reviewRoomPost(post.id, decision)}>

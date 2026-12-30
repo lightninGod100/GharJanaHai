@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { ErrorBoundary } from '../components/ErrorBoundary'
 import { ErrorState } from '../components/ui/ErrorState'
 import { formatMoney, platforms } from '../discover/catalog'
-import { claimShare, curationKey, decideShare, getCurationDetail, listingAction, type QueueItem } from './data'
+import { tabCountsKey, claimShare, curationKey, decideShare, getCurationDetail, listingAction, type QueueItem } from './data'
 import { categoryLabel, flagLabel, httpsUrl, postedLabel, rentLabel } from './presentation'
 
 type Props = { owner: string; item: QueueItem; close: () => void; fallbackFocus: RefObject<HTMLHeadingElement | null> }
@@ -107,6 +107,7 @@ function ReviewContents({ owner, item, close, busy, setBusy, locked }: Omit<Prop
       if (claim) setClaimed(true)
       await Promise.all([
         cache.invalidateQueries({ queryKey: curationKey(owner) }),
+        cache.invalidateQueries({ queryKey: tabCountsKey(owner) }),
         ...(claim ? [] : [
           cache.invalidateQueries({ queryKey: ['public-catalog'] }),
           cache.invalidateQueries({ queryKey: ['public-listing'] }),

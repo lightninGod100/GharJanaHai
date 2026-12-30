@@ -6,7 +6,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 import { Link, NavLink, useSearchParams } from 'react-router-dom'
 import { cities, findCity, type CitySlug } from '../cities'
 import { platforms, type Platform } from '../discover/catalog'
-import { curationKey, curatorBuddyPostsOptions, curatorRoomPostsOptions, curatorTestimonialsOptions, getIncompleteIngest, getQueue, isCurator, reportOptions, resolveReport, type QueueCursor, type QueueItem, type QueueSort, type QueueStatus } from './data'
+import { curatorQueryOptions, getTabCounts, tabCountsKey, curationKey, curatorBuddyPostsOptions, curatorRoomPostsOptions, curatorTestimonialsOptions, getIncompleteIngest, getQueue, isCurator, reportOptions, resolveReport, type IncompleteCursor, type QueueCursor, type QueueItem, type QueueSort, type QueueStatus } from './data'
 import { categoryLabel, fetchedLabel, flagLabel, httpsUrl, postedLabel, rentLabel } from './presentation'
 import { ReviewDialog } from './ReviewDialog'
 import { CuratorTestimonials } from './Testimonials'
@@ -84,25 +84,38 @@ export function CuratorQueue({ owner }: { owner: string }) {
     initialPageParam: null as QueueCursor | null,
     queryFn: ({ pageParam, signal }) => getQueue(filters, pageParam, signal),
     getNextPageParam: page => page.next_cursor ?? undefined,
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-    retry: false,
+    ...curatorQueryOptions,
+    enabled: mainTab,
   })
-  const incomplete = useQuery({
+  const incomplete = useInfiniteQuery({
     queryKey: ['hunt', owner, 'incomplete-ingest', showTest, city, incompleteFlag, sort],
-    queryFn: ({ signal }) => getIncompleteIngest(showTest, city, incompleteFlag, sort, signal),
-    staleTime: 0,
-    refetchOnWindowFocus: true,
-    retry: false,
+    initialPageParam: 0 as IncompleteCursor,
+    queryFn: ({ pageParam, signal }) => getIncompleteIngest(showTest, city, incompleteFlag, sort, pageParam, signal),
+    getNextPageParam: page => page.nextPage,
+    ...curatorQueryOptions,
+    enabled: tab === 'incomplete',
   })
-  const reports = useQuery(reportOptions(owner, showTest, city, sort))
-  const testimonials = useQuery(curatorTestimonialsOptions(owner))
-  const roomPosts = useQuery(curatorRoomPostsOptions(owner))
-  const buddyPosts = useQuery(curatorBuddyPostsOptions(owner))
-  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError } = queue
+  const incompleteFirst = incomplete.data?.pages[0]
+  // Local Vite can preview against the previous schema. The cursor also signals the new RPC is installed.
+  const [hasCounts, setHasCounts] = useState(!import.meta.env.DEV || import.meta.env.VITE_CURATOR_TAB_COUNTS === 'true')
+  useEffect(() => {
+    if (incompleteFirst && 'next_cursor' in incompleteFirst) setHasCounts(true)
+  }, [incompleteFirst])
+  const badges = useQuery({
+    enabled: hasCounts,
+    queryKey: [...tabCountsKey(owner), showTest, city],
+    queryFn: ({ signal }) => getTabCounts(showTest, city, signal),
+    ...curatorQueryOptions,
+  })
+  const reports = useQuery({ ...reportOptions(owner, showTest, city, sort), enabled: tab === 'reports' })
+  const testimonials = useQuery({ ...curatorTestimonialsOptions(owner), enabled: tab === 'testimonials' })
+  const roomPosts = useQuery({ ...curatorRoomPostsOptions(owner), enabled: tab === 'room_posts' })
+  const buddyPosts = useQuery({ ...curatorBuddyPostsOptions(owner), enabled: tab === 'buddy_posts' })
+  const { fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, isFetchingNextPage } = mainTab ? queue : incomplete
+  const incompleteItems = incomplete.data?.pages.flatMap(page => page.items) ?? []
   const first = queue.data?.pages[0]
   const items = queue.data?.pages.flatMap(page => page.items) ?? []
-  const incompleteTotal = incomplete.data?.available_cities.reduce(
+  const incompleteTotal = incompleteFirst?.available_cities.reduce(
     (total, entry) => total + (!city || entry.city === city ? entry.count : 0), 0,
   )
   const counts = {
@@ -112,13 +125,14 @@ export function CuratorQueue({ owner }: { owner: string }) {
     testimonials: testimonials.data?.length,
     room_posts: roomPosts.data?.filter(post => post.state === 'pending_review').length,
     buddy_posts: buddyPosts.data?.filter(post => post.state === 'pending_review').length,
+    ...badges.data,
   }
   const activeFilters = !!(selectedCity || showTest || sort === 'fetched_asc' || (issueTab && flag) || (mainTab && (search || q || selectedPlatform)))
-  const availableFlags = mainTab ? first?.available_flags : incomplete.data?.available_flags
+  const availableFlags = mainTab ? first?.available_flags : incompleteFirst?.available_flags
   const availablePlatforms = first?.available_platforms
   const platformCounts = new Map(availablePlatforms?.map(({ platform, count }) => [platform, count]))
   const availableCities = postTab ? undefined : mainTab ? first?.available_cities
-    : tab === 'incomplete' ? incomplete.data?.available_cities : reports.data?.available_cities
+    : tab === 'incomplete' ? incompleteFirst?.available_cities : reports.data?.available_cities
   const cityCounts = new Map(availableCities?.map(({ city, count }) => [city, count]))
 
   useEffect(() => {
@@ -134,13 +148,13 @@ export function CuratorQueue({ owner }: { owner: string }) {
   }, [params, q, search, setParams])
 
   useEffect(() => {
-    if (!mainTab || !sentinel.current || !hasNextPage || isFetching || isFetchNextPageError) return
+    if (!issueTab || !sentinel.current || !hasNextPage || isFetching || isFetchNextPageError) return
     const observer = new IntersectionObserver(entries => {
       if (entries.some(entry => entry.isIntersecting)) void fetchNextPage({ cancelRefetch: false })
     }, { rootMargin: '400px' })
     observer.observe(sentinel.current)
     return () => observer.disconnect()
-  }, [fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, mainTab])
+  }, [fetchNextPage, hasNextPage, isFetching, isFetchNextPageError, issueTab, mainTab])
 
   function update(values: Record<string, string>) {
     const next = new URLSearchParams(params)
@@ -219,7 +233,8 @@ export function CuratorQueue({ owner }: { owner: string }) {
               update({ show_test: event.target.checked ? '1' : '' })
             }}/>Show test data</label>
           {activeFilters && <button className="hunt-secondary" type="button" onClick={clear}>Clear</button>}
-          {mainTab && first && <span className="curation-count" role="status">Showing {items.length} of {first.counts.filtered_total} listings</span>}
+          {mainTab && first?.counts && <span className="curation-count" role="status">Showing {items.length} of {first.counts.filtered_total} listings</span>}
+          {tab === 'incomplete' && incompleteFirst?.filtered_total != null && <span className="curation-count" role="status">Showing {incompleteItems.length} of {incompleteFirst.filtered_total} imports</span>}
         </>}
       </div>}
     </div>
@@ -230,15 +245,12 @@ export function CuratorQueue({ owner }: { owner: string }) {
       {queue.isError && !isFetchNextPageError && <QueueError retry={() => void queue.refetch()} retrying={queue.isRefetching}/>}
       {queue.isSuccess && items.length === 0 && <EmptyQueue clear={activeFilters ? clear : undefined}/>}
       {items.map(item => <QueueRow key={item.id} item={item} open={() => setSelection(item)}/>)}
-      {hasNextPage && <div ref={sentinel} className="curation-sentinel" aria-hidden="true"/>}
-      {queue.isFetchingNextPage && <p role="status">Loading more listings&#8230;</p>}
-      {isFetchNextPageError && <QueueError retry={() => void fetchNextPage()}/>}
     </section>}
     {tab === 'incomplete' && <section className="curation-results" aria-label="Incomplete imports" aria-busy={incomplete.isPending || undefined}>
       {incomplete.isPending && <PendingRows count={6} />}
-      {incomplete.isError && <QueueError retry={() => void incomplete.refetch()} retrying={incomplete.isFetching}/>}
-      {incomplete.data?.items.length === 0 && <EmptyQueue/>}
-      {incomplete.data?.items.map(item => {
+      {incomplete.isError && !isFetchNextPageError && <QueueError retry={() => void incomplete.refetch()} retrying={incomplete.isFetching}/>}
+      {incomplete.isSuccess && incompleteItems.length === 0 && <EmptyQueue/>}
+      {incompleteItems.map(item => {
         const url = httpsUrl(item.canonical_url)
         return <article className="curation-incomplete" key={item.id}>
           <header className="curation-incomplete-header">
@@ -251,6 +263,11 @@ export function CuratorQueue({ owner }: { owner: string }) {
         </article>
       })}
     </section>}
+    {issueTab && <>
+      {hasNextPage && <div ref={sentinel} className="curation-sentinel" aria-hidden="true"/>}
+      {isFetchingNextPage && <PendingRows count={3} />}
+      {isFetchNextPageError && <QueueError retry={() => void fetchNextPage()}/>}
+    </>}
     {tab === 'reports' && <ListingReports owner={owner} showState includeTest={showTest} city={city} sort={sort}/>}
     {tab === 'room_posts' && <RoomPosts owner={owner} posts={roomPosts} filters={postFilters} />}
     {tab === 'buddy_posts' && <BuddyPosts owner={owner} posts={buddyPosts} filters={postFilters} />}
@@ -327,6 +344,7 @@ export function ListingReports({ owner, showState = false, includeTest, city, so
           cache.invalidateQueries({ queryKey: ['hunt', owner, 'reports'] }),
           cache.invalidateQueries({ queryKey: ['dev-listing-reviews'] }),
           cache.invalidateQueries({ queryKey: curationKey(owner) }),
+          cache.invalidateQueries({ queryKey: tabCountsKey(owner) }),
           cache.invalidateQueries({ queryKey: ['public-catalog'] }),
           cache.invalidateQueries({ queryKey: ['public-listing'] }),
           cache.invalidateQueries({ queryKey: ['hunt', owner, 'owned-listings'] }),
