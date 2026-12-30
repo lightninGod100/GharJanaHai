@@ -1,16 +1,15 @@
 # GharJanaHai
 
-**Live app** [gharjanahai.pages.dev](https://gharjanahai.pages.dev)
+[Open GharJanaHai](https://gharjanahai.com) · [Codex Evidence Pack](CODEX-EVIDENCE.md)
 
-GharJanaHai helps renters find flats, rooms, and PGs, see the full move-in
-cost, and compare commutes before visiting. Built for GeeksforGeeks × OpenAI
-Build with Codex.
+GharJanaHai helps renters compare flats, rooms and PGs in Pune, Bengaluru,
+Hyderabad, Mumbai, Chennai and Delhi NCR. Check move-in costs and commute
+times before booking a visit.
 
 ## What renters can do
 
-- **Explore six cities.** Browse source-linked rentals in Pune, Bengaluru,
-  Hyderabad, Mumbai, Chennai, and Delhi NCR. All six cities are live in
-  production, and Home shows current listing counts.
+- **Explore live listings.** Browse source-linked rentals on a map or in a
+  list. Home shows current listing counts for each city.
 - **Compare complete costs.** Separate rent, maintenance, deposit, setup
   fees, and brokerage. Strict filters require confirmed details, such as an
   attached washroom. Approximate pins and unconfirmed PG availability are
@@ -36,11 +35,9 @@ Build with Codex.
 - The ingest photo pipeline ranks up to three approved, distinct photos per
   listing, prioritizes rooms and interiors, and stores images in Cloudflare R2
   when configured. Position zero provides the cover.
-- The **Curation City filter** scopes review, incomplete intake, and reports.
-  **Channel ROI analytics** tracks scanned, published, and wasted items by
-  city and source channel. Pipeline Health Alerts on `/analytics` show
-  timestamped issues for operators. A shared `<ErrorState>` component gives
-  users consistent feedback and recovery actions when a page or section fails.
+- Curators review submissions and reports by city. Operators can refresh
+  Analytics and Channel ROI separately to see how many listings each source
+  contributes and check pipeline health.
 
 ## Stack and access
 
@@ -70,6 +67,8 @@ write fixtures to hosted Dev.
 
 ## Submission evidence
 
-The [Codex Evidence Pack](CODEX-EVIDENCE.md) records lifecycle coverage,
-engineering milestones, verification, and all 154 Codex sessions. See
-[requirements](requirement.md) and the [implementation spec](implementation-spec.md) for scope and contracts.
+For the GeeksforGeeks × OpenAI **Build with Codex: One-Month Challenge**,
+the [Codex Evidence Pack](CODEX-EVIDENCE.md) documents the eight development
+stages, release milestones, verification results and session ledger.
+See the [requirements](requirement.md) and [implementation spec](implementation-spec.md)
+for scope and contracts.

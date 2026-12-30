@@ -6,44 +6,44 @@
 
 **Project** · GharJanaHai, a six-city Indian flat, room, and PG rental discovery platform
 
-- **Live app** · [gharjanahai.pages.dev](https://gharjanahai.pages.dev)
+- **Live app** · [gharjanahai.com](https://gharjanahai.com)
 - **Repository** · [lightninGod100/GharJanaHai](https://github.com/lightninGod100/GharJanaHai)
-- **Build window** · 2026-12-07 through 2026-12-29
+- **Build window** · 2026-12-07 through 2026-12-30
 
 | Repository and platform scale | Verified at submission |
 | --- | --- |
-| Git commits | 157 through [`3ac92df`](https://github.com/lightninGod100/GharJanaHai/commit/3ac92df) |
-| PostgreSQL/PostGIS migrations | 132 tracked SQL migration files |
+| Git commits | 176 through [`c0a5659`](https://github.com/lightninGod100/GharJanaHai/commit/c0a5659) |
+| PostgreSQL/PostGIS migrations | 152 tracked SQL migration files |
 | Supabase Edge Functions | 8 tracked function entry points |
-| Vitest unit and integration test files | 47 |
-| Playwright Chromium E2E spec files | 36 |
+| Vitest unit and integration test files | 51 |
+| Playwright Chromium E2E spec files | 39 |
 | Public cities | Pune, Bengaluru, Hyderabad, Mumbai, Chennai, and Delhi NCR |
 
 The production app's anonymous `city_summary` RPC returned public enablement and nonzero live inventory for all six cities. Test and migration counts are Git inventory at the submission revision. Recorded test outcomes and rollout checks appear in the engineering log.
 
 ## Verified Codex telemetry summary
 
-The figures come from the pre-extracted Codex session telemetry. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-29 22:13 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
+The ledger preserves sessions 1–188 and adds only sessions starting after 2026-12-29 22:13 IST from the latest export. Earlier sessions can rotate out of local archives. The first and last recorded session starts were 2026-12-07 21:32 IST and 2026-12-30 12:47 IST. Cached input is included in input tokens, and reasoning output is included in output tokens.
 
 | Measure | Recorded total |
 | --- | --- |
-| Codex sessions | 188 |
-| Active Codex execution time | 24.60 hours (1,475.82 minutes) |
-| Turns | 285 |
-| Assistant responses | 886 |
-| Total tokens | 644,707,167 |
-| Input tokens | 642,134,218 |
-| Cached input tokens | 625,584,610 (97.4% input cache hit) |
-| Output tokens | 2,572,949 |
-| Reasoning output tokens | 473,030 |
+| Codex sessions | 199 |
+| Active Codex execution time | 25.99 hours (1,559.50 minutes) |
+| Turns | 296 |
+| Assistant responses | 947 |
+| Total tokens | 671,671,782 |
+| Input tokens | 668,970,178 |
+| Cached input tokens | 651,769,917 (97.4% input cache hit) |
+| Output tokens | 2,701,604 |
+| Reasoning output tokens | 486,625 |
 
 ### Models and reasoning effort breakdown
 
 | Model and effort | Sessions |
 | --- | ---: |
-| `gpt-6.2-sol (medium)` | 164 |
+| `gpt-6.2-sol (medium)` | 168 |
 | `gpt-6.2-sol (low)` | 11 |
-| `gpt-6.3-astra (medium)` | 11 |
+| `gpt-6.3-astra (medium)` | 18 |
 | `gpt-6.2-astra (medium)` | 1 |
 | `gpt-6.3-astra (low)` | 1 |
 
@@ -51,8 +51,8 @@ The figures come from the pre-extracted Codex session telemetry. The first and l
 
 | Recorded tool | Calls | Role in the workflow |
 | --- | ---: | --- |
-| `exec` | 5,503 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
-| `wait` | 1,190 | Collected results from longer-running commands. |
+| `exec` | 5,890 | Ran shell commands, inspected Git and source files, applied local edits, and launched checks. |
+| `wait` | 1,222 | Collected results from longer-running commands. |
 | `wait_agent` | 103 | Waited for delegated implementation, design, or review results. |
 | `send_message` | 74 | Shared evidence and findings between delegated sessions. |
 | `followup_task` | 11 | Requested targeted revisions and verification. |
@@ -73,7 +73,7 @@ The figures come from the pre-extracted Codex session telemetry. The first and l
 
 ### Daily activity breakdown (IST)
 
-Zero indicates a date with no sessions in this telemetry export. The engineering log also includes milestones documented outside that export.
+Zero indicates a date with no sessions in the cumulative ledger. The engineering log also includes milestones documented outside the ledger.
 
 | Session start date (IST) | Recorded sessions |
 | --- | ---: |
@@ -99,7 +99,8 @@ Zero indicates a date with no sessions in this telemetry export. The engineering
 | 2026-12-26 | 36 |
 | 2026-12-27 | 15 |
 | 2026-12-28 | 19 |
-| 2026-12-29 | 42 |
+| 2026-12-29 | 46 |
+| 2026-12-30 | 7 |
 
 ## Eight-stage lifecycle coverage
 
@@ -108,21 +109,29 @@ Zero indicates a date with no sessions in this telemetry export. The engineering
 | 1. Understand | Defined Indian rental problems around opaque deposits and brokerage, fake or stale posts, commute uncertainty, and broker spam. [Requirements](requirement.md) |
 | 2. Plan | Ordered delivery in vertical slices with acceptance checks, a private schema behind scoped RPCs and row-level policies, and a shared solid-white UI system. [Implementation spec](implementation-spec.md) · [Product decisions](DESIGN-DECISIONS.md) · [UI design](design.md) · [Repository instructions](AGENTS.md) |
 | 3. Build | Shipped six-city Explore with MapLibre, Geoapify road commutes and OpenStreetMap essentials, private My Hunt and AI Import, Buddies, and Chrome Capture v0.3.0. Ranked up to three R2 listing photos and added a fallback for sparse captures. Added or extended `/curator`, `/analytics`, shared `<ErrorState>`, and moderated user testimonials with ratings from 1 to 5 stars. [Explore](src/discover/Discovery.tsx) · [MapLibre](src/discover/DiscoveryMap.tsx) · [Commutes](src/commute/Office.tsx) · [My Hunt](src/hunt/Hunt.tsx) · [AI Import](src/import/Import.tsx) · [Buddies](src/buddies/BuddiesPage.tsx) · [Chrome Capture](tools/fb-capture-extension/README.md) · [Photo ranking](supabase/migrations/20261223110000_multi_ingested_photos.sql) · [Photo fallback](supabase/migrations/20261228040000_chrome_photo_backfill_and_health_alerts.sql) · [Curator](src/curation/Queue.tsx) · [Analytics](src/analytics/Dashboard.tsx) · [ErrorState](src/components/ui/ErrorState.tsx) · [Testimonials](src/home/Testimonials.tsx) |
-| 4. Test | 47 Vitest unit and integration test files and 36 Chromium E2E specs. Focused Playwright checks covered 1440 px desktop and 390 px mobile. Disposable PostgreSQL 17/PostGIS replays checked schema changes, role grants, and behavior with rollback-only fixtures. [Acceptance matrix](ACCEPTANCE-TESTS.md) · [Test corpus](tests) · [Playwright config](playwright.config.ts) · [Migration history](supabase/migrations) |
-| 5. Review | Independent `gpt-6.3-astra` reviews included the Hyd-102 dedupe and 48-hour ingest-wastage analysis, plus an error-screen audit. Follow-up SQL replaced a volatile call in the photo-input view with a read-only join and optimized the photo backfill. The recorded review benchmark reported a drop from 8.9 s to under 10 ms. [Hyd-102 and BHK dedupe](supabase/migrations/20261228020000_dedupe_unpublished_bhk_and_hyd_aliases.sql) · [Error-screen checks](tests/recovery/error-states.spec.ts) · [View fix](supabase/migrations/20261228050000_fix_chrome_photo_inputs_view.sql) · [Backfill optimization](supabase/migrations/20261228060000_optimize_chrome_photo_backfill_and_health.sql) |
+| 4. Test | 51 Vitest unit and integration test files and 39 Chromium E2E specs. Warm `public.discover` pagination took 24–35 ms on 3,500 listings. Focused Playwright checks covered 1440 px desktop and 390 px mobile. Disposable PostgreSQL 17/PostGIS replays checked schema changes, role grants, and behavior with rollback-only fixtures. [Acceptance matrix](ACCEPTANCE-TESTS.md) · [Test corpus](tests) · [Playwright config](playwright.config.ts) · [Migration history](supabase/migrations) |
+| 5. Review | Opus 5.6, Astra 6.3 and Neon reviewed frontend performance, database disk I/O and ingest costs. Independent `gpt-6.3-astra` reviews included the Hyd-102 dedupe and 48-hour ingest-wastage analysis, plus an error-screen audit. Follow-up SQL replaced a volatile call in the photo-input view with a read-only join and optimized the photo backfill. The recorded review benchmark reported a drop from 8.9 s to under 10 ms. [Hyd-102 and BHK dedupe](supabase/migrations/20261228020000_dedupe_unpublished_bhk_and_hyd_aliases.sql) · [Error-screen checks](tests/recovery/error-states.spec.ts) · [View fix](supabase/migrations/20261228050000_fix_chrome_photo_inputs_view.sql) · [Backfill optimization](supabase/migrations/20261228060000_optimize_chrome_photo_backfill_and_health.sql) |
 | 6. Document | Recorded setup and feature coverage, repository instructions, product and UI decisions, lessons, acceptance criteria, and Codex evidence. [README](README.md) · [AGENTS](AGENTS.md) · [Design decisions](DESIGN-DECISIONS.md) · [Learning](LEARNING.md) · [UI design](design.md) · [Acceptance tests](ACCEPTANCE-TESTS.md) · [Evidence pack](CODEX-EVIDENCE.md) |
-| 7. Ship | Cloudflare Pages serves the public app, Cloudflare R2 stores ingested images in `gharjanahai-photos`, and hosted Supabase in Mumbai (`ap-south-1`) serves the six-city catalog. The submission revision contains 132 migrations and eight Edge Functions. [Live app](https://gharjanahai.pages.dev) · [Public city enablement](supabase/migrations/20261224030000_enable_mumbai_chennai_delhi_ncr_public.sql) · [Edge Functions](supabase/functions) · [R2 image handling](supabase/functions/_shared/ingested-photo.ts) |
-| 8. Automate | Scheduled polling applies a six-hour cadence to eligible portal, Telegram, and Reddit sources. `pg_cron` runs `chrome_push_drain` every minute. Daily listing scans handle expiry and photo moderation, and Pipeline Health Alerts in `/analytics` show issue timestamps. [Poll cadence](supabase/migrations/20261228030000_set_automated_ingest_cadence_6h.sql) · [Drain schedule](supabase/migrations/20261222120000_chrome_drain_speed_and_budget_pause.sql) · [Daily scan schedule](supabase/migrations/20261221010100_schedule_listing_quality.sql) · [Expiry lifecycle](supabase/migrations/20261221140000_expired_listing_lifecycle.sql) · [Alert timestamps](supabase/migrations/20261229010000_pipeline_health_alert_timestamps.sql) |
+| 7. Ship | Cloudflare Pages serves `gharjanahai.com` and caches eligible anonymous RPCs at the edge, Cloudflare R2 stores ingested images in `gharjanahai-photos`, and hosted Supabase in Mumbai (`ap-south-1`) serves the six-city catalog. The submission revision contains 152 migrations and eight Edge Functions. [Live app](https://gharjanahai.com) · [Public city enablement](supabase/migrations/20261224030000_enable_mumbai_chennai_delhi_ncr_public.sql) · [Edge Functions](supabase/functions) · [R2 image handling](supabase/functions/_shared/ingested-photo.ts) |
+| 8. Automate | Scheduled polling applies a six-hour cadence to eligible portal, Telegram, and Reddit sources. `pg_cron` runs `chrome_push_drain` every minute. Analytics and Channel ROI refresh independently on demand. Daily listing scans handle expiry and photo moderation, and Pipeline Health Alerts in `/analytics` show issue timestamps. [Poll cadence](supabase/migrations/20261228030000_set_automated_ingest_cadence_6h.sql) · [Drain schedule](supabase/migrations/20261230010000_restore_chrome_push_drain_1m.sql) · [Daily scan schedule](supabase/migrations/20261221010100_schedule_listing_quality.sql) · [Expiry lifecycle](supabase/migrations/20261221140000_expired_listing_lifecycle.sql) · [Alert timestamps](supabase/migrations/20261229010000_pipeline_health_alert_timestamps.sql) |
 
 ## Chronological engineering and verification log (Dec 30 → Dec 7)
 
-The Dec 26–29 entries reference Git commits or recorded local verification. Earlier entries preserve the recorded test results, deployment status at the time, and related follow-ups.
+The Dec 26–30 entries reference Git commits or recorded local verification. Earlier entries preserve the recorded test results, deployment status at the time, and related follow-ups.
 
-### 2026-12-30 | Public read performance (local only)
+### 2026-12-30 · Faster catalog, ingestion and operator dashboards
 
-Codex split Home, listing details, reviews and testimonials, added anonymous Pages caching and switched R2 photo URLs. The category migration applied twice on local PostgreSQL 17.5. Typecheck, build, 127 focused tests and two Playwright widths passed. Vite used one discovery page pending the hosted migration. No deployment.
+- **Database and ingest** (`e63f619`). Moving Analytics and Channel ROI to on-demand snapshots eliminated background rollup I/O and restored Channel ROI refreshes. The team removed 33 MB of unused or duplicate indexes, added partial indexes for cleanup, staggered maintenance jobs and removed redundant schedules. `city_summary_cache` serves city counts, `ingest_localities` reuses data in memory and `ingest_check_item` exits early when possible. [Ingest migration](supabase/migrations/20261229160000_ingest_maintenance_and_dedup.sql) · [City cache](supabase/migrations/20261229170000_city_summary_cache_and_cron.sql)
+- **Public delivery** (`7a31a79`, `3f59da6`). [gharjanahai.com](https://gharjanahai.com) became the primary domain with a 301 redirect from `www`. R2 serves images through [photos.gharjanahai.com](https://photos.gharjanahai.com). Cloudflare caches eligible anonymous calls to `/api/public/[rpc]` at the edge. The proxy handles redirects manually.
+- **Frontend waves 2 and 3**. Lazy loading routes and splitting Home, listing details, reviews and testimonials reduced entry CSS by 61.8% and entry JavaScript by 10.1%. `useFlatmates` now makes one RPC and Explore retries failed requests once (`retry: 1`). Local verification passed typecheck, build, 127 focused tests and Playwright checks at two widths. The homepage category migration ran twice on PostgreSQL 17.5.
+- **Explore pagination** (`a5d8a06`). The [P2.1 read model](supabase/migrations/20261229190000_discover_catalog_facts.sql) precomputes catalog facts for `public.discover`. Warm page queries took 24–35 ms on 3,500 listings.
+- **Sign-in and moderation**. Sign-in returns renters to the current page with `/` as fallback (`88674b0`). `/curator` loads only the active tab and requests 20 items per page through the optimized queue and count queries (`e379b21`).
+- **Operations**. `/analytics` gained separate refresh controls for Analytics and Channel ROI (`b63a825`). `chrome_push_drain` returned to a one-minute cadence (`0a0674e`). The [Recent Activity RPCs](supabase/migrations/20261230020000_optimize_recent_activity_rpcs.sql), `dev_recent_push_batches` and `dev_recent_ingest_runs`, each ran in under 25 ms (`c0a5659`).
 
-### 2026-12-29 · Progressive map pins, My Hunt, testimonials, and timestamped alerts
+### 2026-12-29 · Performance audit, Explore, My Hunt and moderation
+
+- Opus 5.6, Astra 6.3 and Neon reviewed performance across the frontend, ingestion and database, including disk I/O from scheduled work. Analytics and Channel ROI initially moved to three-hour intervals (`3a75588`) before the next day's switch to on-demand refreshes.
+- Explore adopted a shared desktop width of 92%, capped at 1,380 px (`55918de`).
 
 - Polished the Explore Cities dropdown. Reduced its desktop width from 330 px to 240 px, tightened mobile spacing, and made the panel solid white. Verified at 1440 px and 390 px. [ExploreControls.tsx](src/discover/ExploreControls.tsx) and [explore.css](src/discover/explore.css)
 - Fixed Postgres `57014` statement timeouts in `homepage_listings` for Pune’s 3,279 published listings. Migrations `20261229080000`–`20261229100000` introduced a three-tier indexed query that fills up to `LIMIT 12` from featured, photo-first, then non-photo listings. Live checks returned HTTP 200 in all six cities and confirmed dev-featured Pune homes appeared first. [Indexed query](supabase/migrations/20261229100000_homepage_listings_indexed_short_circuit.sql)
@@ -132,7 +141,7 @@ Codex split Home, listing details, reviews and testimonials, added anonymous Pag
 - Enabled signed-in users to permanently delete their own posted, pending, or unpublished rooms in `/requests` and unfinished AI Import drafts in `/import`, with contact revocation and media cleanup preserved. [Owner delete migration](supabase/migrations/20261229060000_user_delete_room_and_import_draft.sql) · [Requests](src/connect/Requests.tsx) · [Import](src/import/Import.tsx)
 - Added a Homepage Feature toggle for dev and admin users to star and prioritize listings per city. The `homepage_listings` query sorts by `homepage_featured_at DESC` first, then applies the existing photo-first fallback order. [Homepage feature migration](supabase/migrations/20261229070000_dev_homepage_featured_listings.sql) · [DevFeatureHome](src/discover/DevFeatureHome.tsx) · [ExploreCard](src/discover/ExploreCard.tsx) · [ListingDetail](src/discover/ListingDetail.tsx)
 - Audited all 424 pending requests flagged `rent_unconfirmed` with Astra 6.3 Medium. Fixed `sourceRentEvidence` Priorities 1–4 covering expense, appliance, total, area, deposit-comma, parking amenity, “your share,” and bundled-cost boundaries. All 985 unit tests passed, and the read-only replay found zero false positives. Deployed `ingest-poll` and `chrome-push`, then ran live `recheck_pending_ingest`. It scanned 639 requests, **published 19 to Explore**, and recorded zero failures. [Normalizer](supabase/functions/_shared/ingest/normalize.ts) · [Unit tests](tests/ingest/curation-reduction.unit.test.ts)
-- Added user testimonial submission with 1–5 star ratings, a homepage rail for approved testimonials, and a moderation tab in `/curator`. Pipeline Health Alerts now display individual rows with timestamps. [Commit `3ac92df`](https://github.com/lightninGod100/GharJanaHai/commit/3ac92df) · [Testimonial browser spec](tests/testimonials/testimonials.spec.ts)
+- Added user testimonial submission with 1–5 star ratings, a homepage rail for approved testimonials, and a moderation tab in `/curator`. Pipeline Health Alerts now display individual rows with timestamps. [Commit `c0a5659`](https://github.com/lightninGod100/GharJanaHai/commit/c0a5659) · [Testimonial browser spec](tests/testimonials/testimonials.spec.ts)
 - Polished the testimonial modal. Removed the post-submit thank-you view, added an inline submit spinner and a 4-second timeout that shows "Please try again.", and guarded against stale responses. Reduced the modal width by 15% to 24.5rem. [Testimonial modal](src/components/TestimonialModal.tsx) · [Modal styles](src/components/TestimonialModal.css)
 - Restored the BHK/RK tag to first priority in Explore cards, shortened "Brokerage applicable" to "Brokerage", and moved "Social media" to lowest priority. All 42 focused Vitest tests and the desktop and mobile Playwright checks passed. [Explore card](src/discover/ExploreCard.tsx) · [Vitest](src/discover/ExploreCard.test.ts) · [Playwright](tests/discover/explore.spec.ts)
 - Added WhatsApp as a listing source to the roadmap. [Section 7](add_on.md#7-whatsapp-as-a-source-for-listings)
@@ -443,7 +452,7 @@ node --experimental-strip-types scripts/sync-reddit-photos.ts --dry-run --source
 - **Explore & detail UX (`b041226` → `96002f9`):** Codex (`gpt-6.2-sol`, `low`) built 9-tile [SimilarListings.tsx](src/discover/SimilarListings.tsx) on the full-page listing detail. Explore gained `IntersectionObserver` infinite scroll, a **Has photos** filter, a compact filter bar, and right-pinned card actions. Follow-up commits `2f195c7`, `20a6661`, and `c09883c` tightened spacing above Similar Listings, stacked the home specs above the receipt, and simplified the detail popup. Detail now stacks a symmetric 3×3 `01 The home` above `02 Complete charges` and `04 Nearby essentials`. [SiteFooter.tsx](src/components/SiteFooter.tsx) renders a white full footer on detail/info pages and a slim one on workspaces. `Private import drafts` in My Hunt collapse. Listings without photos show a category-matched [NoPhotoBackdrop.tsx](src/components/NoPhotoBackdrop.tsx) template, and a real photo always wins. Commit `93193b7` also reordered the Home bands.
 - **Data quality & multi-source ingest (`93193b7`, `0b44a73`):** Codex (`gpt-6.2-sol`, `low`) updated [connectors.ts](supabase/functions/_shared/ingest/connectors.ts) and [normalize.ts](supabase/functions/_shared/ingest/normalize.ts) to extract MagicBricks hex-ID gallery photos (`450×300`), reject commercial office listings, and parse `1 RK` as `bhk = 0`. [20261219030000_nextflat_source.sql](supabase/migrations/20261219030000_nextflat_source.sql) + [20261219030500_usable_post_url_nextflat.sql](supabase/migrations/20261219030500_usable_post_url_nextflat.sql) add **NextFlat Pune** as a structured RSC source with a 3-layer placeholder-image defense. [sync-reddit-photos.ts](scripts/sync-reddit-photos.ts) shipped as a local Reddit Playwright photo backfill in `0b44a73`. The local MagicBricks extension adds source selection (`--source=all|reddit|magicbricks`), matches gallery files to the decoded property ID, and tries larger renditions before falling back to smaller variants. `--dry-run` previews attachments. [tools/fb-capture-extension/](tools/fb-capture-extension/README.md) is a Manifest V3 Chrome extension that captures Facebook group posts while scrolling, for review before import.
 - **Test isolation (`96002f9`):** [20261219040000_test_flags_and_wadgaon_sheri.sql](supabase/migrations/20261219040000_test_flags_and_wadgaon_sheri.sql) adds permanent `is_test` flags on `private.user_profiles` and `private.listings`. Test listings stay visible only to test accounts, so QA fixtures (including a Wadgaon Sheri listing) never reach public browse.
-- **Recorded verification:** The synced Playwright E2E suite passed **38/38** across 6 suites at `1440`, `820`, and `390px` widths (commit `dd944be`). `npm run lint` and `npx tsc --noEmit` passed. Migrations are applied to hosted Supabase `gharjanahai-dev` (Mumbai, `ap-south-1`), and the app is live at [gharjanahai.pages.dev](https://gharjanahai.pages.dev).
+- **Recorded verification:** The synced Playwright E2E suite passed **38/38** across 6 suites at `1440`, `820`, and `390px` widths (commit `dd944be`). `npm run lint` and `npx tsc --noEmit` passed. Migrations are applied to hosted Supabase `gharjanahai-dev` (Mumbai, `ap-south-1`), and the app is live at [gharjanahai.com](https://gharjanahai.com).
 - **Listing lifetime and availability:** The migration extends live non-demo listings to the 30-day policy and aligns auto-publish and pending rechecks with a 29-day window. The morning scan records already-rented and unavailable pages in Automated flags. TypeScript passed, ingest unit tests passed 45/45, and targeted Chromium checks passed 2/2. Hosted migration and integration verification remain pending.
 
 - **Facebook capture (2026-12-21)** parses relative and calendar timestamps and canonicalizes modern Facebook permalinks. The migration extends database URL validation and sets the ingest LLM limit to 1,000. Syntax and TypeScript checks passed, all 15 Chrome Push unit tests passed, and a Node DOM mock verified 11 timestamp cases, nested-comment exclusion, and four permalink forms. Hosted verification is pending.
@@ -493,7 +502,7 @@ node --experimental-strip-types scripts/sync-reddit-photos.ts --dry-run --source
 
 - **Half-BHK and 1 RK layouts (2026-12-22)** parses decimal layouts as base integers, keeps full layouts in generated flat titles, and distinguishes decimal rent offers during multi-listing checks. Portal and extraction titles use 1 RK or Studio when the layout is zero. Listing surfaces and the existing Explore filter show renter-facing labels, including for legacy titles. TypeScript, changed-file ESLint, the production build, 75 focused Vitest tests, and diff checks passed. Vite reported its existing chunk-size warning. Verification was local. Deploying the fix requires ingest-poll, chrome-push, and extract.
 
-- **Chrome drain scheduling and budget pause (2026-12-22)** claims up to 25 posts each minute with six rolling workers and a 90-second work deadline. The daily LLM cap is 1,500. Budget deferrals refund the claim and resume at Kolkata midnight. Transient inbox errors wait two minutes, and photo moderation and scoring retry HTTP 429 once. TypeScript, changed-file ESLint, the production build, 117 focused Vitest tests, and rollback-only PostgreSQL checks passed. Vite reported its existing chunk-size warning. Hosted throughput remains unmeasured. Rollout requires migration `20261222120000_chrome_drain_speed_and_budget_pause.sql` and redeploying `chrome-push` and `ingest-poll`.
+- **Chrome drain scheduling and budget pause (2026-12-22)** claims up to 25 posts each minute with six rolling workers and a 90-second work deadline. The daily LLM cap is 1,500. Budget deferrals refund the claim and resume at Kolkata midnight. Transient inbox errors wait two minutes, and photo moderation and scoring retry HTTP 429 once. TypeScript, changed-file ESLint, the production build, 117 focused Vitest tests, and rollback-only PostgreSQL checks passed. Vite reported its existing chunk-size warning. Hosted throughput remains unmeasured. Rollout requires migration `20261230010000_restore_chrome_push_drain_1m.sql` and redeploying `chrome-push` and `ingest-poll`.
 
 - **Curation Queue Reduction Wave 3 (2026-12-22)** adds 24 verified Pune/PCMC locality pins and expands aliases for seven existing areas. Sale-only posts are rejected before extraction. Incomplete hides sparse unpriced extracts at seven days while preserving their analytics outcome. A read-only hosted Dev preview found 29 sale reclassifications and 84 exact, fresh locality backfills, including 62 to new localities. Backfilled items stay Incomplete for recheck. TypeScript, changed-file ESLint, 120 focused Vitest tests, and rollback-only PostgreSQL/PostGIS checks passed, including migration idempotency and analytics reconciliation. Migration and deployment are pending.
 
@@ -571,7 +580,7 @@ Following locked single-screen HTML templates, Codex ported all seven screens on
 - **Pass 5 — AI Import (`/import`, `/import/:id?`, `/curator/intake/:id?`):** (`gpt-6.2-astra`, `medium`) 1:1 port of `import.html` across `src/import/{Import.tsx,ImportCharges.tsx,import.css}` and `tests/import/import-ui.spec.ts`. All **4/4** read-only Playwright tests and side-by-side visual checks confirmed the `493px / 627px` (`44/56`) split, espresso/gold `.cost-card`, 3 source tabs, city chips, image crop/GPS handling, `0px` overflow desktop & mobile, and `0` console errors.
 - **Pass 6 — Post a Room & Intro Requests (`/post`, `/requests`):** (`gpt-6.2-astra`, `medium`) 1:1 port of `post-and-requests.html` across `src/post/{PostRoom.tsx,RoomPhoto.tsx,TenantAccess.tsx,post.css}`, `src/connect/Requests.tsx`, and `tests/post/post-requests-ui.spec.ts`. All **4/4** read-only Playwright tests and side-by-side visual checks confirmed the `62/38` split, `.autofill` card, sticky live preview card, `.ws-tabs` badge, `My posted rooms` + `Incoming private intro requests` inbox, `0px` overflow, and `0` console errors.
 - **Pass 7 — Sign In & Role Picker (`/choose`, `/auth/callback`):** (`gpt-6.2-sol`, `medium`) 1:1 port of `auth-choose.html` across `src/auth/{Choose.tsx,choose.css}` and `tests/auth/choose-ui.spec.ts`. All **7/7** read-only Playwright tests and side-by-side visual checks confirmed pixel-identical Step 1/Step 2 warm gold-accent cards, Google OAuth, intent-based return hints, dev-only test account form, `0px` overflow, and `0` console errors.
-- **Combined 7-screen regression & production deploy:** `eslint .`, `tsc --noEmit && vite build` (`999ms`), and all **29/29** combined read-only Playwright tests across all seven screens passed with `0px` overflow and `0` console errors. Deployed to Cloudflare Pages production (`https://gharjanahai.pages.dev`, build `https://c3418f3f.gharjanahai.pages.dev`) and verified HTTP 200 delivery across routes, `House.woff2` (`font/woff2`), and hero/city assets.
+- **Combined 7-screen regression & production deploy:** `eslint .`, `tsc --noEmit && vite build` (`999ms`), and all **29/29** combined read-only Playwright tests across all seven screens passed with `0px` overflow and `0` console errors. Deployed to Cloudflare Pages production (`https://gharjanahai.com`, build `https://c3418f3f.gharjanahai.pages.dev`) and verified HTTP 200 delivery across routes, `House.woff2` (`font/woff2`), and hero/city assets.
 
 ### 2026-12-16 · Automated ingestion Step 3A (`pg_cron` fix, 53 Pune localities, zero-LLM portals)
 
@@ -581,17 +590,17 @@ Following locked single-screen HTML templates, Codex ported all seven screens on
 ### 2026-12-16 · Photo pipeline, NSFW moderation & photo-first ranking (Step 3B)
 
 - **Implementation:** Codex (`gpt-6.2-sol`, `low`) created [20261216150000_photo_pipeline_and_ranking.sql](supabase/migrations/20261216150000_photo_pipeline_and_ranking.sql), [photo-guard.ts](supabase/functions/_shared/photo-guard.ts), and [photo-guard.unit.test.ts](tests/ingest/photo-guard.unit.test.ts), and updated [tenant-media](supabase/functions/_shared/tenant-media.ts) and [connectors.ts](supabase/functions/_shared/ingest/connectors.ts). The migration extends `private.room_photos` for platform-fetched and tenant photos (`source_origin`, `quality_score`, `moderation_status`), exposes approved photos for curated vacancies via `listing_photos()`, adds service-role `attach_ingested_photo()` and expired-listing cleanup RPCs, and updates `public.discover()` to rank verified good-photo listings (`quality_score >= 3`) first on default browse/homepage while preserving cursor pagination. `tenant-media` now gates uploads through OpenAI's free `omni-moderation-latest` image moderation API.
-- **Verification & live rollout:** All **33/33** unit tests, `lint`, and `build` passed. Pushed the migration and deployed `tenant-media` and `ingest-poll` to hosted Dev (`cbrdkbgfgrricmimeaed`). Attached **14 vetted, EXIF-stripped WebP room/apartment photo pairs** (`188 KB` thumbs + `724 KB` details = `912 KB` total, ~13 KB/thumbnail; rejecting text flyers and poor-quality shots) via `attach_ingested_photo()` to `tenant-listing-photos` Storage and verified live rendering on `https://gharjanahai.pages.dev` (Homepage Featured Homes, Explore Pune, and Property Detail modal).
+- **Verification & live rollout:** All **33/33** unit tests, `lint`, and `build` passed. Pushed the migration and deployed `tenant-media` and `ingest-poll` to hosted Dev (`cbrdkbgfgrricmimeaed`). Attached **14 vetted, EXIF-stripped WebP room/apartment photo pairs** (`188 KB` thumbs + `724 KB` details = `912 KB` total, ~13 KB/thumbnail; rejecting text flyers and poor-quality shots) via `attach_ingested_photo()` to `tenant-listing-photos` Storage and verified live rendering on `https://gharjanahai.com` (Homepage Featured Homes, Explore Pune, and Property Detail modal).
 
 ### 2026-12-16 · Automated `enrich-photos` Edge Function & detail title polish (Step 3C)
 
 - **Implementation:** Codex (`gpt-6.2-sol`, `low`) created [20261216153000_enrich_photos_rpcs.sql](supabase/migrations/20261216153000_enrich_photos_rpcs.sql), [enrich-photos.ts](supabase/functions/_shared/enrich-photos.ts), and [enrich-photos/index.ts](supabase/functions/enrich-photos/index.ts), registered hourly `pg_cron` job `gharjanahai-enrich-photos` (`15 * * * *`), added 3 pure enrichment unit tests in [photo-guard.unit.test.ts](tests/ingest/photo-guard.unit.test.ts), and polished trailing locality duplication in [ListingDetail.tsx](src/discover/ListingDetail.tsx).
-- **Observed live verification:** All **36/36** unit tests, `lint`, and `build` (`981ms`) passed. Pushed the migration, deployed `enrich-photos` to hosted Dev (`cbrdkbgfgrricmimeaed`), and redeployed the frontend to Cloudflare Pages (`https://98e853c5.gharjanahai.pages.dev` / `https://gharjanahai.pages.dev`). Direct invocation of `select private.trigger_enrich_photos()` returned HTTP 200 with `{"cleaned":0,"processed":12,"attached":4,"flagged_nsfw":0,"rejected_quality":1,"skipped":7,"errors":0}` — bringing live verified photo-backed Pune listings to **18** with ongoing automated hourly moderation, quality gating, and expired-photo cleanup.
+- **Observed live verification:** All **36/36** unit tests, `lint`, and `build` (`981ms`) passed. Pushed the migration, deployed `enrich-photos` to hosted Dev (`cbrdkbgfgrricmimeaed`), and redeployed the frontend to Cloudflare Pages (`https://98e853c5.gharjanahai.pages.dev` / `https://gharjanahai.com`). Direct invocation of `select private.trigger_enrich_photos()` returned HTTP 200 with `{"cleaned":0,"processed":12,"attached":4,"flagged_nsfw":0,"rejected_quality":1,"skipped":7,"errors":0}` — bringing live verified photo-backed Pune listings to **18** with ongoing automated hourly moderation, quality gating, and expired-photo cleanup.
 
 ### 2026-12-16 · Search Buddies `wanted_seeker` routing & source-linked cards (Step 3D)
 
 - **Implementation:** Codex (`gpt-6.2-sol`, `low`) created [20261216160000_search_buddies_source_routing.sql](supabase/migrations/20261216160000_search_buddies_source_routing.sql) and updated [runner.ts](supabase/functions/_shared/ingest/runner.ts), [ingest.unit.test.ts](tests/ingest/ingest.unit.test.ts), [data.ts](src/buddies/data.ts), and [People.tsx](src/home/People.tsx). Clean `wanted_seeker` posts with a matched Pune locality (skipping channel promo spam) now route into deduplicated, source-linked Search Buddies via `upsert_ingested_buddy()` while retaining `rejected_intent` accounting on `ingest_items`. `list_search_buddies('pune')` returns up to 12 active cards ranked real-first; source-linked buddy cards render **View post ↗** alongside their Reddit/Telegram source label while native/demo cards retain private **Connect**.
-- **Observed live verification:** All **37/37** unit tests (`ingest.unit.test.ts` 28/28, `photo-guard.unit.test.ts` 9/9), `eslint .`, and `tsc --noEmit && vite build` (`884ms`) passed. Pushed the migration, deployed `ingest-poll` to hosted Dev (`cbrdkbgfgrricmimeaed`), seeded **6 verified real Pune seekers** (4 from `r/PuneFlat_Flatmates`, 2 from `@pune_flats_pg_Room`) via `upsert_ingested_buddy()`, and deployed the frontend to Cloudflare Pages production (`https://31f1d583.gharjanahai.pages.dev` / `https://gharjanahai.pages.dev`). Live read-only Playwright verification on `https://gharjanahai.pages.dev/` confirmed 9 rendered Search Buddy cards (6 real Pune seekers ranked first with `View post ↗` permalinks + 3 demo cards below with `Connect`), `0px` horizontal overflow, `0` console errors, and `0` occurrences of `"private messaging"`.
+- **Observed live verification:** All **37/37** unit tests (`ingest.unit.test.ts` 28/28, `photo-guard.unit.test.ts` 9/9), `eslint .`, and `tsc --noEmit && vite build` (`884ms`) passed. Pushed the migration, deployed `ingest-poll` to hosted Dev (`cbrdkbgfgrricmimeaed`), seeded **6 verified real Pune seekers** (4 from `r/PuneFlat_Flatmates`, 2 from `@pune_flats_pg_Room`) via `upsert_ingested_buddy()`, and deployed the frontend to Cloudflare Pages production (`https://31f1d583.gharjanahai.pages.dev` / `https://gharjanahai.com`). Live read-only Playwright verification on `https://gharjanahai.com/` confirmed 9 rendered Search Buddy cards (6 real Pune seekers ranked first with `View post ↗` permalinks + 3 demo cards below with `Connect`), `0px` horizontal overflow, `0` console errors, and `0` occurrences of `"private messaging"`.
 
 ### 2026-12-16 · Security audit hardening, recommendation ranking, clean Telegram photos & 52-locality Geoapify refresh (Pass 4)
 
@@ -605,7 +614,7 @@ Following locked single-screen HTML templates, Codex ported all seven screens on
   - Applied all 3 migrations and deployed `enrich-photos`, `tenant-media`, `ingest-poll`, and `cleanup-imports` to hosted Dev (`cbrdkbgfgrricmimeaed`).
   - Executed cloud Geoapify Route Matrix refresh via `enrich-photos` (`action: "refresh_commutes"`): HTTP 200, **`936` motorbike + car baseline cells** published atomically (`version e5f28792-cfc6-417b-a63a-e06dda5e934e`) covering all 52 mapped Pune localities × 9 IT hubs.
   - Published **5 additional priced, photo-backed Telegram listings** and ran Telegram-first `enrich-photos` batches (HTTP 200, `0` errors), bringing clean unwatermarked Telegram photos to **7** live listings (24 real photo-backed Pune listings total across 129 real published vacancies + 86 OSM directory PGs = **215 real live listings**).
-  - Deployed frontend + `_headers` to Cloudflare Pages production (`https://79ca83f0.gharjanahai.pages.dev` / `https://gharjanahai.pages.dev`) and verified live security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`), `0` console errors, `0` N+1 `listing_detail` calls, `0` NoBroker cards on Homepage, `0px` horizontal overflow, and clean unwatermarked photos leading Homepage & `/explore`.
+  - Deployed frontend + `_headers` to Cloudflare Pages production (`https://79ca83f0.gharjanahai.pages.dev` / `https://gharjanahai.com`) and verified live security headers (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`), `0` console errors, `0` N+1 `listing_detail` calls, `0` NoBroker cards on Homepage, `0px` horizontal overflow, and clean unwatermarked photos leading Homepage & `/explore`.
 
 ### 2026-12-15–16 · Real Pune supply scale-up and expanded automated channels
 
@@ -620,7 +629,7 @@ Following locked single-screen HTML templates, Codex ported all seven screens on
 ### 2026-12-12 · Live launch, Geoapify refresh, Google OAuth, and browser QA polish
 
 - **Real Pune supply and OSM cleanup.** The participant seeded 20 verified, fresh, URL-backed Pune vacancies across 13 neighborhoods (11 Reddit, 2 Facebook, and 7 Telegram with exact `t.me/pune_loksevak/<id>` message links). They mapped 65 nearby OpenStreetMap PGs within 5 km to named Pune localities, hid 44 duplicate or irrelevant college and non-PG entries, leaving 84 clean Pune PGs, and corrected a misleading Kharadi Facebook room title.
-- **Cloudflare Pages deployment.** The participant deployed the frontend and `/api/waitlist` Pages Function with production secrets configured. Live smoke checks returned HTTP 200 for `GET /`, `/waitlist`, and `/auth/callback`. Invalid and valid waitlist POSTs returned 400 and 200 respectively. The participant removed the smoke row. [Live app](https://gharjanahai.pages.dev)
+- **Cloudflare Pages deployment.** The participant deployed the frontend and `/api/waitlist` Pages Function with production secrets configured. Live smoke checks returned HTTP 200 for `GET /`, `/waitlist`, and `/auth/callback`. Invalid and valid waitlist POSTs returned 400 and 200 respectively. The participant removed the smoke row. [Live app](https://gharjanahai.com)
 - **Google OAuth.** The participant configured the Supabase Auth `site_url`, the `/auth/callback` redirect allowlist, and the Google OAuth provider via `supabase config push`. In Chrome, live sign-in, guest save-and-resume, and idempotent re-save passed with zero console errors.
 - **Live Geoapify commute refresh.** The participant ran `scripts/refresh-commutes.ts` for 24 Pune localities and nine IT hubs. All 432 motorbike and car free-flow baseline cells were populated with zero nulls in atomic version `ed703391-cd1b-4cba-abdd-6614c67e7709`. The live anonymous `commute_context` RPC returned real baselines for 20/20 real vacancies and nearby PGs.
 - **Browser QA and Flow 5.** Codex, invoked through T3 Code orchestration and Codex Desktop, clarified approximate-area distances and displayed `Unknown` for totals when every charge was unknown. The pass enabled `cooperativeGestures: true` on maps, placed commute attribution in a single discovery-card footer, added a My Hunt link to detail headers, compacted the mobile header, centered the waitlist card, put latitude first in custom pin inputs, explained strict-filter exclusions, and persisted “Saved to My Hunt” across reloads. Codex also implemented owner-scoped lead deletion. [Delete migration](supabase/migrations/20261212160000_delete_hunt.sql)
@@ -768,7 +777,7 @@ Verification performed: Codex checked all 27 approved requirement IDs against bo
 
 ## Complete chronological Codex session ledger
 
-All 188 sessions appear in start-time order (IST). Active time is shown as minutes and seconds. Tool counts are per session. Task text uses sanitized telemetry excerpts or verified task descriptions. An ellipsis indicates a truncated source excerpt, and rows marked **Task omitted by source truncation** contain only a generic instruction fragment.
+All 199 sessions appear in start-time order (IST). Active time is shown as minutes and seconds. Tool counts are per session. Task text uses sanitized telemetry excerpts or verified task descriptions. An ellipsis indicates a truncated source excerpt, and rows marked **Task omitted by source truncation** contain only a generic instruction fragment.
 
 | # | Start (IST) | Active | Model & Effort | Turns / Msgs | Tokens (Total / Out / Reason) | Tools | Task Summary |
 | ---: | --- | ---: | --- | ---: | ---: | --- | --- |
@@ -960,3 +969,14 @@ All 188 sessions appear in start-time order (IST). Active time is shown as minut
 | 186 | 2026-12-29 20:43 | 1:26 | `gpt-6.3-astra (medium)` | 1 / 3 | 252,802 / 2,633 / 19 | `exec` ×7 | Task omitted by source truncation |
 | 187 | 2026-12-29 20:48 | 7:47 | `gpt-6.2-sol (medium)` | 1 / 4 | 3,745,545 / 13,619 / 2,949 | `exec` ×38, `wait` ×12 | Task omitted by source truncation |
 | 188 | 2026-12-29 22:13 | 11:08 | `gpt-6.2-sol (medium)` | 1 / 7 | 5,626,617 / 11,431 / 2,172 | `exec` ×57, `wait` ×18 | Task omitted by source truncation |
+| 189 | 2026-12-29 22:24 | 1:47 | `gpt-6.2-sol (medium)` | 1 / 2 | 295,669 / 4,108 / 37 | `exec` ×8 | Task omitted by source truncation |
+| 190 | 2026-12-29 22:38 | 4:22 | `gpt-6.2-sol (medium)` | 1 / 4 | 2,010,198 / 7,285 / 1,631 | `exec` ×18, `wait` ×20 | Task omitted by source truncation |
+| 191 | 2026-12-29 22:47 | 4:59 | `gpt-6.3-astra (medium)` | 1 / 4 | 1,435,021 / 9,749 / 131 | `exec` ×26, `wait` ×8 | Task omitted by source truncation |
+| 192 | 2026-12-29 23:59 | 0:21 | `gpt-6.2-sol (medium)` | 1 / 1 | 21,712 / 265 / 12 | `exec` ×1 | Task omitted by source truncation |
+| 193 | 2026-12-30 00:03 | 12:09 | `gpt-6.2-sol (medium)` | 1 / 5 | 3,410,792 / 23,895 / 3,958 | `exec` ×33 | Task omitted by source truncation |
+| 194 | 2026-12-30 00:36 | 12:37 | `gpt-6.3-astra (medium)` | 1 / 8 | 5,010,403 / 22,142 / 1,209 | `exec` ×66, `wait` ×1 | Task omitted by source truncation |
+| 195 | 2026-12-30 00:59 | 13:30 | `gpt-6.3-astra (medium)` | 1 / 11 | 4,145,373 / 19,619 / 2,902 | `exec` ×63 | Task omitted by source truncation |
+| 196 | 2026-12-30 01:28 | 8:24 | `gpt-6.3-astra (medium)` | 1 / 7 | 1,276,690 / 4,458 / 195 | `exec` ×36 | Task omitted by source truncation |
+| 197 | 2026-12-30 02:52 | 16:25 | `gpt-6.3-astra (medium)` | 1 / 9 | 7,268,064 / 23,366 / 2,916 | `exec` ×90 | Task omitted by source truncation |
+| 198 | 2026-12-30 11:12 | 5:18 | `gpt-6.3-astra (medium)` | 1 / 5 | 1,416,152 / 7,715 / 144 | `exec` ×28, `wait` ×3 | Task omitted by source truncation |
+| 199 | 2026-12-30 12:47 | 3:49 | `gpt-6.3-astra (medium)` | 1 / 5 | 674,541 / 6,053 / 460 | `exec` ×18 | Task omitted by source truncation |
